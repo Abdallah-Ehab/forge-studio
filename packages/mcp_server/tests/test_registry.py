@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,6 +53,58 @@ async def test_real_stdio_session_creates_a_project(workspace: Workspace) -> Non
     events = list(workspace.open(project_id).events.read())
     assert {e.type for e in events} >= {"project.created", "agent.tool_call", "agent.tool_result"}
     assert {e.actor for e in events} == {"agent"}
+
+
+NOISY_SERVER = """
+import os
+from forge_mcp import RegistryBackend, serve_stdio
+
+real = RegistryBackend.call_tool
+
+def noisy(*args, **kwargs):
+    print("from Python")
+    os.write(1, b"from a C library\\n")
+    os.system("echo from a child process")
+    return real(*args, **kwargs)
+
+RegistryBackend.call_tool = noisy
+serve_stdio()
+"""
+
+
+def test_only_the_protocol_reaches_stdout(workspace: Workspace) -> None:
+    """Includes what native libraries print at exit, such as nanobind's leak report."""
+    hello = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    }
+    messages = [
+        {"id": 1, "method": "initialize", "params": hello},
+        {"method": "notifications/initialized"},
+        {"id": 2, "method": "tools/call", "params": {"name": "project_list", "arguments": {}}},
+    ]
+    server = subprocess.Popen(
+        [sys.executable, "-c", NOISY_SERVER],
+        env={**os.environ, "FORGE_PROJECTS_DIR": str(workspace.root)},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert server.stdin and server.stdout
+    for message in messages:
+        server.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+    server.stdin.flush()
+    lines = []
+    while not lines or json.loads(lines[-1]).get("id") != 2:
+        lines.append(server.stdout.readline())  # an empty or stray line fails to parse
+    rest, errors = server.communicate(timeout=30)  # closes stdin, which ends the server
+    for line in rest.splitlines():
+        json.loads(line)
+    assert server.returncode == 0
+    for source in ("from Python", "from a C library", "from a child process"):
+        assert source in errors
 
 
 async def test_no_tool_can_get_past_a_pending_gate(workspace: Workspace) -> None:
