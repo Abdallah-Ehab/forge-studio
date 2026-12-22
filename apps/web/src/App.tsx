@@ -28,7 +28,7 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
   return (
     <div className="grid h-full grid-rows-[auto_1fr]">
       <Header mock={mock} />
-      <div className="grid min-h-0 grid-cols-[minmax(290px,360px)_minmax(0,1fr)_minmax(230px,300px)]">
+      <div className="grid min-h-0 grid-cols-[clamp(280px,22.5vw,360px)_minmax(0,1fr)_clamp(220px,18.75vw,300px)]">
         <AiPanel />
         <Workspace />
         <Inspector />
@@ -46,9 +46,9 @@ function Workspace() {
   const { tab, setTab, follow, setFollow } = useUi()
   const conn = useStudio((s) => s.conn)
   return (
-    <main className="flex min-h-0 min-w-0 flex-col">
+    <main className="@container flex min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 items-stretch border-b border-edge">
-        <div role="tablist" aria-label="Workspace" className="flex"
+        <div role="tablist" aria-label="Workspace" className="flex min-w-0 overflow-x-auto"
           onKeyDown={(e) => {
             const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
             if (!d) return
@@ -58,14 +58,14 @@ function Workspace() {
           }}>
           {TABS.map((t) => (
             <button key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === tab} aria-controls="view" tabIndex={t.id === tab ? 0 : -1} onClick={() => setTab(t.id)}
-              className={`relative px-4 py-2 whitespace-nowrap ${t.id === tab ? 'bg-screen font-semibold' : 'text-soft hover:text-ink'}`}>
+              className={`relative px-2.5 py-2 whitespace-nowrap @3xl:px-4 ${t.id === tab ? 'bg-screen font-semibold' : 'text-soft hover:text-ink'}`}>
               {t.label}
             </button>
           ))}
         </div>
-        <button aria-pressed={follow} onClick={() => setFollow(!follow)} title="Switch to whatever the agent is working on"
-          className={`mr-3 ml-auto flex items-center gap-1.5 self-center rounded px-2 py-0.5 text-sm whitespace-nowrap ${follow ? 'text-live' : 'text-soft hover:text-ink'}`}>
-          <Icon name="eye" />{follow ? 'Following the agent' : 'Follow the agent'}
+        <button aria-pressed={follow} aria-label={follow ? 'Following the agent' : 'Follow the agent'} onClick={() => setFollow(!follow)} title="Switch to whatever the agent is working on"
+          className={`mr-3 ml-auto flex shrink-0 items-center gap-1.5 self-center rounded px-2 py-0.5 text-sm whitespace-nowrap ${follow ? 'text-live' : 'text-soft hover:text-ink'}`}>
+          <Icon name="eye" /><span className="hidden @3xl:inline">{follow ? 'Following the agent' : 'Follow the agent'}</span>
         </button>
       </div>
       <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">

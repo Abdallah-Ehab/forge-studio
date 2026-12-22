@@ -83,7 +83,7 @@ export function place(c: ComponentInstance, at?: Pt): Placed {
 export interface NetPinAt { ref: string; pin: string; x: number; y: number; dir: Pt }
 /** One straight piece of wire. `far` lists the pins on the `b` side, so current a→b is what flows into them. */
 export interface Piece { a: Pt; b: Pt; far: number[] }
-export interface Route { net: Net; pins: NetPinAt[]; pieces: Piece[]; ground: boolean }
+export interface Route { net: Net; pins: NetPinAt[]; pieces: Piece[]; ground: boolean; label: Pt | null }
 export interface Layout { placed: Placed[]; byRef: Map<string, Placed>; routes: Route[]; bounds: { x: number; y: number; w: number; h: number } }
 
 export const isGround = (n: Net): boolean => n.kind === 'ground' || n.name === '0' || n.name.toUpperCase() === 'GND'
@@ -323,6 +323,19 @@ export function layoutCircuit(circuit: Circuit, auto?: Map<string, Pt>): Layout 
     })
     return { net, id, pins, ground: isGround(net) }
   })
+  // A wire through a ground symbol would read as a short circuit.
+  const reserved = new Set(placed.flatMap((p) => p.pins.map((q) => board.cell(q))))
+  for (const n of nets) {
+    if (!n.ground) continue
+    for (const p of n.pins) {
+      for (let k = 1; k <= 3; k++) {
+        const at = { x: p.x + p.dir.x * k * GRID, y: p.y + p.dir.y * k * GRID }
+        if (at.x < x0 || at.y < y0 || at.x > x1 || at.y > y1) continue
+        const cell = board.cell(at)
+        if (!reserved.has(cell)) board.blocked[cell] = 1
+      }
+    }
+  }
   const span = (pins: Pt[]): number => pins.reduce((a, p) => a + dist(p, pins[0]!), 0)
   const routed = new Map<number, Piece[]>()
   for (const n of [...nets].sort((a, b) => span(a.pins) - span(b.pins))) {
@@ -333,10 +346,46 @@ export function layoutCircuit(circuit: Circuit, auto?: Map<string, Pt>): Layout 
     } else routed.set(n.id, hinted.length === circuit.components.length && n.net.route.length
       ? fromHint(n.net, n.pins) ?? routeNet(board, n.pins, n.id) : routeNet(board, n.pins, n.id))
   }
+  const labels = placeLabels(nets.filter((n) => !n.ground).map((n) => ({ name: n.net.name, pieces: routed.get(n.id)! })), placed)
   return {
     placed, byRef, bounds: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 },
-    routes: nets.map((n) => ({ net: n.net, pins: n.pins, ground: n.ground, pieces: routed.get(n.id)! })),
+    routes: nets.map((n) => ({ net: n.net, pins: n.pins, ground: n.ground, pieces: routed.get(n.id)!, label: labels.get(n.net.name) ?? null })),
   }
+}
+
+type Rect = [x0: number, y0: number, x1: number, y1: number]
+const hits = (a: Rect, b: Rect): boolean => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
+
+/** Net names go along a horizontal piece where they cover no symbol and no other name, and cross the fewest wires. */
+function placeLabels(nets: { name: string; pieces: Piece[] }[], placed: Placed[]): Map<string, Pt> {
+  const solid: Rect[] = placed.flatMap((p): Rect[] => [
+    [p.box.x0, p.box.y0, p.box.x1, p.box.y1],
+    labelBeside(p) ? [p.box.x1, p.y - 16, p.box.x1 + 70, p.y + 14] : [p.x - 34, p.box.y0 - 34, p.x + 34, p.box.y0 - 2],
+  ])
+  const wires = nets.flatMap((n) => n.pieces.map((p) => ({
+    net: n.name, r: [Math.min(p.a.x, p.b.x) - 1, Math.min(p.a.y, p.b.y) - 1, Math.max(p.a.x, p.b.x) + 1, Math.max(p.a.y, p.b.y) + 1] as Rect,
+  })))
+  const out = new Map<string, Pt>()
+  for (const n of nets) {
+    const half = n.name.length * 3.6 + 3
+    let best: { at: Pt; r: Rect; cost: number } | null = null
+    for (const p of n.pieces) {
+      const len = Math.abs(p.a.x - p.b.x)
+      if (p.a.y !== p.b.y || len < half * 1.5) continue
+      const x0 = Math.min(p.a.x, p.b.x)
+      for (const share of [0.5, 0.3, 0.7]) {
+        for (const y of [p.a.y - 6, p.a.y + 14]) {
+          const x = x0 + len * share
+          const r: Rect = [x - half, y - 9, x + half, y + 2]
+          if (solid.some((s) => hits(r, s))) continue
+          const cost = wires.filter((w) => w.net !== n.name && hits(r, w.r)).length * 100 + (y > p.a.y ? 30 : 0) + Math.abs(share - 0.5) * 20 - Math.min(len, 200) / 10
+          if (!best || cost < best.cost) best = { at: { x, y }, r, cost }
+        }
+      }
+    }
+    if (best) { out.set(n.name, best.at); solid.push(best.r) }
+  }
+  return out
 }
 
 /**

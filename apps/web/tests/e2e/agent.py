@@ -1,4 +1,4 @@
-"""An external agent for the live tests: a separate process that uses Forge over MCP stdio, as Claude Code would.
+"""An external agent for the live tests: a separate process that uses Forge over MCP stdio.
 
 Reads one JSON line per call, `{"name": ..., "args": {...}}`, and prints one JSON line per result.
 """

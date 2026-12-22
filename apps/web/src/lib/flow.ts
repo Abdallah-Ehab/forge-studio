@@ -123,17 +123,17 @@ export class FlowModel {
   }
 }
 
-export interface Sprites { dot: HTMLCanvasElement; heat: HTMLCanvasElement }
+/** Bitmaps, because drawing from a canvas takes a snapshot of it for every one of the thousand dots. */
+export interface Sprites { dot: ImageBitmap; heat: ImageBitmap }
 export function makeSprites(): Sprites {
-  const radial = (stops: [number, string][]): HTMLCanvasElement => {
-    const c = document.createElement('canvas')
-    c.width = c.height = 64
+  const radial = (stops: [number, string][]): ImageBitmap => {
+    const c = new OffscreenCanvas(64, 64)
     const x = c.getContext('2d')!
     const g = x.createRadialGradient(32, 32, 0, 32, 32, 32)
     for (const [at, col] of stops) g.addColorStop(at, col)
     x.fillStyle = g
     x.fillRect(0, 0, 64, 64)
-    return c
+    return c.transferToImageBitmap()
   }
   return {
     dot: radial([[0, 'rgba(255,244,200,1)'], [0.42, 'rgba(240,207,86,1)'], [0.55, 'rgba(240,207,86,.35)'], [1, 'rgba(240,207,86,0)']]),

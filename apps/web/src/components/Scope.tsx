@@ -45,15 +45,15 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, s
       stroke: '#b9c2c3', font: '11px B612', grid: { stroke: '#1b3138', width: 1 }, ticks: { show: false }, gap: 4,
     }
     const u = new uPlot({
-      width: el.clientWidth || 300, height: el.clientHeight || 120, legend: { show: false }, padding: [8, 12, 0, 0],
+      width: el.clientWidth || 300, height: el.clientHeight || 120, legend: { show: false }, padding: [8, 24, 0, 0],
       scales: { x: { time: false } },
-      axes: [{ ...axis, size: 24, values: (_, v) => v.map((x) => `${x} ${small ? 'ms' : 's'}`) }, { ...axis, size: 62, values: (_, v) => v.map((x) => si(x, unit)) }],
+      axes: [{ ...axis, size: 24, values: (_, v) => v.map((x) => `${x} ${small ? 'ms' : 's'}`) }, { ...axis, size: 74, values: (_, v) => v.map((x) => si(x, unit)) }],
       cursor: { points: { size: 8 }, drag: { x: false, y: false }, sync: { key: `scope-${run.runId}` }, y: false },
       series: [{}, ...traces.map((t): uPlot.Series => ({ label: t.channel, stroke: TRACES[t.slot], width: 2, points: { show: false } }))],
       hooks: { setCursor: [(p) => setHover(p.cursor.idx ?? null)] },
     }, latest.current, el)
     const line = document.createElement('div')
-    line.style.cssText = 'position:absolute;top:0;bottom:0;width:1px;background:#edf0ee;pointer-events:none'
+    line.style.cssText = 'position:absolute;top:0;bottom:0;width:1px;background:#edf0ee;pointer-events:none;will-change:transform'
     u.over.appendChild(line)
     head.current = line
     u.over.addEventListener('click', () => {
@@ -70,23 +70,25 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, s
   useEffect(() => playback.onTick((t) => {
     const u = plot.current
     if (u && head.current && u.data[0].length) head.current.style.transform = `translateX(${u.valToPos(small ? t * 1000 : t, 'x')}px)`
+  }), [playback, small])
+  useEffect(() => playback.onReadout((t) => {
     if (hover === null) for (const [ch, el] of readouts.current) el.textContent = si(run.value(ch, t) * scale, unit)
-  }), [playback, run, unit, small, hover, scale])
+  }), [playback, run, unit, hover, scale])
   useEffect(() => {
     if (hover === null) { playback.kick(); return }
     for (const [ch, el] of readouts.current) el.textContent = si(run.value(ch, hover * run.dt) * scale, unit)
   }, [hover, run, unit, scale, playback])
 
   return (
-    <section aria-label={title} data-testid={`scope-${unit}`} className="grid min-h-0 grid-cols-[190px_1fr] border-t border-edge">
+    <section aria-label={title} data-testid={`scope-${unit}`} className="grid min-h-0 grid-cols-[200px_1fr] border-t border-edge">
       <div className="overflow-y-auto bg-panel px-3 py-2">
         <h3 className="text-sm font-semibold">{title}</h3>
         <ul className="mt-1">
           {traces.map((t) => (
-            <li key={t.channel} className="flex items-center gap-2 text-sm">
+            <li key={t.channel} className="flex items-center gap-1.5 text-sm">
               <span className="h-0.5 w-3.5 shrink-0" style={{ background: TRACES[t.slot] }} />
               <span className="min-w-0 truncate" title={t.channel}>{traceLabel(t.channel)}</span>
-              <span className="ml-auto font-read text-xs whitespace-nowrap" ref={(el) => { if (el) readouts.current.set(t.channel, el); else readouts.current.delete(t.channel) }} />
+              <span className="ml-auto h-4 w-[74px] shrink-0 text-right font-read text-xs leading-4 whitespace-nowrap [contain:strict]" ref={(el) => { if (el) readouts.current.set(t.channel, el); else readouts.current.delete(t.channel) }} />
               {onRemove && <button className="px-1 text-dim hover:text-ink" aria-label={`Remove ${t.channel}`} onClick={() => onRemove(t.channel)}>×</button>}
             </li>
           ))}

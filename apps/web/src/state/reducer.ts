@@ -41,6 +41,8 @@ export interface StudioState {
   partVersion: Record<string, number>
   assembly: Assembly | null
   interference: Interference[]
+  /** The last check's result was too large for its event, so it has to be read from the project's files. */
+  interferenceMissing: boolean
   feed: FeedItem[]
   agent: 'none' | 'running' | 'idle' | 'stopped'
   /** Arrival time (ms) of things that appeared live; replayed history isn't listed, so it doesn't animate. */
@@ -53,7 +55,7 @@ export const emptyCircuit: Circuit = { name: 'main', components: [], nets: [], r
 export function initialState(): StudioState {
   return {
     project: null, requirements: [], proposals: {}, pending: null, decisions: [], circuit: emptyCircuit, runs: {},
-    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, interference: [], feed: [],
+    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, interference: [], interferenceMissing: false, feed: [],
     agent: 'none', fresh: {}, lastSeq: 0,
   }
 }
@@ -67,11 +69,10 @@ const placeholderRun = (d: EventPayloads['sim.started'], ts: string): SimRun => 
   created_at: ts, completed_at: null,
 })
 
-function readInterference(result: Record<string, unknown> | null): Interference[] | null {
-  const raw = result?.interferences ?? result?.interference ?? result?.collisions
-  if (!Array.isArray(raw)) return null
-  return raw.filter((r): r is Interference =>
-    typeof r === 'object' && r !== null && typeof (r as Interference).a === 'string' && typeof (r as Interference).b === 'string')
+/** Overlaps in the output of `assembly_check_interference`, or null when it holds none we can read. */
+export function readInterference(result: unknown): Interference[] | null {
+  const list = (result as { report?: { interferences?: unknown } } | null)?.report?.interferences
+  return Array.isArray(list) ? (list as Interference[]) : null
 }
 
 /**
@@ -134,14 +135,20 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
           status: e.data.ok ? 'ok' : 'error', seconds: e.data.duration_s, error: e.data.error ?? undefined,
         })
         if (e.data.ok && e.data.name === 'assembly_check_interference') {
-          s.interference = readInterference(e.data.result) ?? s.interference
+          s.interference = readInterference(e.data.result) ?? []
+          s.interferenceMissing = e.data.truncated
         }
         break
       }
       case 'workflow.stage_changed':
         if (s.project) s.project = { ...s.project, stage: e.data.to_stage, stale_stages: e.data.stale_stages }
         if (e.data.to_stage !== 'AWAITING_APPROVAL') {
-          s.feed.push({ ...base, kind: 'stage', from: e.data.from_stage, to: e.data.to_stage, reason: e.data.reason })
+          const item: FeedItem = { ...base, kind: 'stage', from: e.data.from_stage, to: e.data.to_stage, reason: e.data.reason }
+          // A tool call that opens a stage belongs under its heading, though the call is logged first.
+          // A simulation's own card can already be below it.
+          const open = s.feed.findLastIndex((f) => f.kind === 'tool' && f.status === 'running')
+          if (open >= 0) s.feed.splice(open, 0, item)
+          else s.feed.push(item)
         }
         break
       case 'proposal.created': s.proposals[e.data.id] = e.data; mark(`proposal:${e.data.id}`); break
@@ -215,6 +222,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         if (!s.parts[e.data.id]) s.partOrder = [...s.partOrder, e.data.id]
         s.parts[e.data.id] = e.data
         s.partVersion[e.data.id] = e.seq
+        if (e.type === 'cad.part_updated') { s.interference = []; s.interferenceMissing = false }
         mark(`part:${e.data.id}`)
         break
       case 'assembly.changed': {
@@ -222,6 +230,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         for (const i of e.data.instances) if (!known.has(i.id)) mark(`inst:${i.id}`)
         s.assembly = e.data
         s.interference = [] // found on the previous geometry
+        s.interferenceMissing = false
         break
       }
       case 'error':

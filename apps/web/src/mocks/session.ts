@@ -182,9 +182,11 @@ function motion(s: Script, id: string, title: string, ratio: number): void {
     x.push('sim.completed', makeRun(id, 'mujoco', title, {
       verdict: ok ? 'pass' : 'fail',
       checks: [
-        check('Tilt reaches 45°', Q(45, 'degree'), Q(deg, 'degree'), deg >= 44, { joint_id: 'tilt', requirement_ids: ['R1', 'R3'], refs: ['cradle'], message: ok ? '' : 'The tilt motor stalls and the camera drops.' }),
-        check('Tilt torque within the motor’s limit', Q(Math.round(sim.avail * 1000), 'mN*m'), Q(Math.round(sim.peakReq * 1000), 'mN*m'), ok, { joint_id: 'tilt', requirement_ids: ['R1'] }),
-        check('Pan reaches 90°', Q(90, 'degree'), Q(90, 'degree'), true, { joint_id: 'pan', requirement_ids: ['R2'] }),
+        // As in real runs: checks that measure a requirement come first and carry its id, the others carry none.
+        check('R1: payload of camera', Q(300, 'g'), Q(300, 'g'), true, { requirement_ids: ['R1'], refs: ['camera'] }),
+        check('R2: highest_position of pan', Q(90, 'degree'), Q(90, 'degree'), true, { joint_id: 'pan', requirement_ids: ['R2'] }),
+        check('R3: highest_position of tilt', Q(45, 'degree'), Q(deg, 'degree'), deg >= 44, { joint_id: 'tilt', requirement_ids: ['R3'], message: ok ? '' : 'The tilt motor stalls and the camera drops.' }),
+        check('tilt: torque available', Q(Math.round(sim.avail * 1000), 'mN*m'), Q(Math.round(sim.peakReq * 1000), 'mN*m'), ok, { joint_id: 'tilt', refs: ['tilt_motor'] }),
       ],
       markers: ok ? [] : [{ t: Q(Number(sim.stallAt!.toFixed(2)), 's'), kind: 'stall', message: 'Tilt motor stalls', ref: 'tilt_motor' }],
       assumptions: ['Rigid parts', 'Friction in the tilt bearings taken as 4 mN·m'],
@@ -246,7 +248,7 @@ export function buildActs(): Act[] {
     if (part) a4.tool('cad_create_part', 'Create part', { name: mockPart(part).name }, (s) => s.push('cad.part_created', mockPart(part), 250))
     buildAssembly(a4, mockAssembly(false, i + 1), id)
   })
-  a4.tool('assembly_check_interference', 'Check for collisions', {}, undefined, { interferences: [] })
+  a4.tool('assembly_check_interference', 'Check for collisions', {}, undefined, { report: { ok: true, interferences: [] } })
     .stage('MECH_DESIGN', 'MECH_SIM')
   motion(a4, 'motion-1', 'Direct drive', 1)
   a4.think('Required torque passes the limit as the tilt speeds up. The hand calculation left out the cradle, and its centre of mass is further out than assumed.')
@@ -256,7 +258,9 @@ export function buildActs(): Act[] {
     a4.tool('cad_create_part', 'Create part', { name: mockPart(id).name }, (s) => s.push('cad.part_created', mockPart(id), 250))
   }
   buildAssembly(a4, mockAssembly(true), 'tilt_gear')
-  a4.tool('assembly_check_interference', 'Check for collisions', {}, undefined, { interferences: [{ a: 'yoke', b: 'tilt_gear', volume: Q(214, 'mm^3') }] })
+  a4.tool('assembly_check_interference', 'Check for collisions', {}, undefined, {
+    report: { ok: false, interferences: [{ a: 'yoke', b: 'tilt_gear', volume: Q(214, 'mm^3'), center: { value: [0, -40.5, 94], unit: 'mm' }, joint_positions: {} }] },
+  })
     .say('The large gear touches the yoke arm by about 1 mm. That’s inside the clearance I can cut into the arm, so I’m noting it for the final part.')
     .stage('MECH_DESIGN', 'MECH_SIM')
   motion(a4, 'motion-2', '3:1 gears', 3)

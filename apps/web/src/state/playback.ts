@@ -52,6 +52,17 @@ export class Playback {
     return () => { this.tickers.delete(fn) }
   }
 
+  /** Like `onTick`, but at most 15 times a second while playing. For text, which costs a layout and can't be read faster. */
+  onReadout(fn: (t: number) => void): () => void {
+    let next = 0
+    return this.onTick((t) => {
+      const now = performance.now()
+      if (this.playing && now < next) return
+      next = now + 1000 / 15
+      fn(t)
+    })
+  }
+
   /** Draw once more, for example after a resize or when new frames arrive. */
   kick = (): void => { if (!this.raf && typeof requestAnimationFrame === 'function') this.raf = requestAnimationFrame(this.frame) }
 

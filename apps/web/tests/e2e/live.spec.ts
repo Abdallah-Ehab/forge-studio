@@ -1,23 +1,24 @@
 // Against a real `forge serve` (which serves the built UI) and a real agent process over MCP stdio.
-import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { execFile, spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { expect, lastSeq, test } from './helpers'
+import { promisify } from 'node:util'
+import { dotVelocity, FlowModel } from '../../src/lib/flow'
+import { RunFrames } from '../../src/lib/frames'
+import { layoutCircuit, pinTerm } from '../../src/lib/graph'
+import { applyEvents, initialState } from '../../src/state/reducer'
+import type { ForgeEvent } from '../../src/types/forge'
+import { expect, lastSeq, openTab, test } from './helpers'
+import { BASE, BIN, ForgeServer } from './server'
 
-const PORT = 5185
-const BASE = `http://127.0.0.1:${PORT}`
-const BIN = join(import.meta.dirname, '../../../../.venv/bin')
 type Result = { ok: boolean; data: Record<string, any> } // eslint-disable-line
 
-let dir: string
-let env: NodeJS.ProcessEnv
-let server: ChildProcess
+let server: ForgeServer
 let agent: Agent
 
 class Agent {
-  private readonly proc = spawn(join(BIN, 'python'), [join(import.meta.dirname, 'agent.py')], { env, stdio: ['pipe', 'pipe', 'ignore'] })
+  private readonly proc = spawn(join(BIN, 'python'), [join(import.meta.dirname, 'agent.py')], { env: server.env, stdio: ['pipe', 'pipe', 'ignore'] })
   private readonly lines = createInterface({ input: this.proc.stdout! })[Symbol.asyncIterator]()
   async read(): Promise<Result> {
     const { value, done } = await this.lines.next()
@@ -31,25 +32,15 @@ class Agent {
   stop(): void { this.proc.stdin!.end(); this.proc.kill() }
 }
 
-const exited = (p: ChildProcess) => new Promise<void>((done) => { if (p.exitCode !== null || p.signalCode) done(); else p.once('exit', () => done()) })
-async function serve(): Promise<void> {
-  server = spawn(join(BIN, 'forge'), ['serve', '--port', String(PORT)], { env, stdio: 'ignore' })
-  await expect.poll(() => fetch(`${BASE}/api/projects`).then((r) => r.status, () => 0), { timeout: 30_000 }).toBe(200)
-}
-async function stopServer(): Promise<void> { server.kill(); await exited(server) }
-
 test.beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'forge-live-'))
-  // The signing key goes in the temp folder too, so tests never touch the user's.
-  env = { ...process.env, FORGE_PROJECTS_DIR: join(dir, 'projects'), FORGE_CONFIG_DIR: join(dir, 'config') }
-  await serve()
+  server = await ForgeServer.create()
+  await server.start()
   agent = new Agent()
   await agent.read()
 })
 test.afterAll(async () => {
   agent?.stop()
-  if (server) await stopServer()
-  await rm(dir, { recursive: true, force: true })
+  await server?.remove()
 })
 
 const requirement = { id: 'R1', text: 'Carries a 300 g camera', category: 'performance', target: { value: 300, unit: 'g' }, comparator: 'ge' }
@@ -143,17 +134,84 @@ test('requirement edits go through the tool endpoint', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'At least 0.5 kg' })).toBeVisible()
 })
 
+test('M1: after G1 the reference circuit appears part by part, and its real currents drive the dots', async ({ page }) => {
+  test.setTimeout(180_000)
+  const { stdout } = await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'reference.py')])
+  const design = JSON.parse(stdout) as { requirements: object[]; build: { name: string; args: Record<string, unknown> }[]; run: Record<string, unknown> }
+  const id = await newProject('Reference')
+  const ok = async (name: string, args: object) => { const r = await agent.call(name, { project_id: id, ...args }); expect(r.ok, name).toBe(true); return r.data }
+  await ok('requirements_set', { requirements: design.requirements })
+  await page.goto(`${BASE}/?project=${id}`)
+  await propose(id, 'Layouts')
+  await page.getByTestId('gate-card').getByRole('button', { name: 'Approve concept' }).click()
+  await expect(page.getByTestId('gate-card')).toBeHidden()
+
+  await openTab(page, 'Schematic')
+  const parts = page.locator('[data-ref]')
+  const nets = new Set<string>()
+  let count = 0
+  for (const { name, args } of design.build) {
+    await ok(name, args)
+    if (name === 'circuit_add_component') await expect(parts).toHaveCount(++count)
+    if (name === 'circuit_connect') {
+      nets.add(args.net as string)
+      await expect(page.locator(`[data-net="${args.net as string}"]`).first()).toBeAttached()
+    }
+  }
+  expect([count, nets.size]).toEqual([13, 12])
+  await expect(parts).toHaveCount(13) // arranging sends every part again
+
+  const { run } = await ok('spice_run', design.run)
+  await openTab(page, 'Circuit sim')
+  await expect(page.getByTestId('transport')).toHaveAttribute('data-run', run.id)
+  await expect(page.getByText(/no current data/)).toHaveCount(0)
+  await page.getByRole('log').getByRole('button', { name: new RegExp(run.title) }).click()
+  const details = page.getByTestId('run-details')
+  for (const c of run.checks) await expect(details).toContainText(c.name)
+  for (const a of run.assumptions) await expect(details).toContainText(a)
+  await expect(page.getByTestId('scope-A')).toContainText('M2 VCC') // its supply pin, not the signal pin that comes first
+  await page.screenshot({ path: test.info().outputPath('m1.png') })
+
+  // The drawn dots come from this model. Compare it with the recorded pin currents, not with itself.
+  const log = (await readFile(join(server.projectDir(id), 'events.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as ForgeEvent)
+  const batches = log.flatMap((e) => (e.type === 'sim.frame_batch' ? [e.data] : []))
+  const frames = new RunFrames(run.id, run.kind, batches[0]!.channels, batches[0]!.t0, batches[0]!.dt)
+  for (const b of batches) frames.append(b)
+  const layout = layoutCircuit(applyEvents(initialState(), log).circuit)
+  const model = new FlowModel(layout, frames)
+  expect(model.unknown).toBe(0)
+  const has = (ch: string) => frames.index.has(ch)
+  const peak = Math.max(...frames.range('I(').map(Math.abs))
+  let moving = 0
+  for (const t of [0.2, 0.5, 0.9].map((f) => f * frames.duration)) {
+    layout.routes.forEach((r, n) => {
+      for (const p of r.pins) {
+        const term = pinTerm(layout.byRef.get(p.ref)!.c, p.pin, has)!
+        const into = term.sign * frames.value(term.channel, t)
+        let drawn = 0
+        for (const f of model.nets[n]!.pieces) {
+          if (f.piece.a.x === p.x && f.piece.a.y === p.y) drawn -= model.current(f, t)
+          if (f.piece.b.x === p.x && f.piece.b.y === p.y) drawn += model.current(f, t)
+        }
+        expect(Math.abs(drawn - into), `${p.ref}.${p.pin} on ${r.net.name}`).toBeLessThan(peak * 1e-3)
+        if (Math.abs(into) > peak * 0.01) { moving++; expect(Math.sign(dotVelocity(drawn, peak))).toBe(Math.sign(into)) }
+      }
+    })
+  }
+  expect(moving).toBeGreaterThan(20)
+})
+
 test.describe('server restart', () => {
   test.use({ allowErrors: [/WebSocket connection to|Failed to load resource/] })
   test('the page catches up after the server restarts', async ({ page }) => {
     const id = await newProject('Restart')
     await page.goto(`${BASE}/?project=${id}`)
     await expect(page.getByTestId('connection')).toHaveText('Live')
-    await stopServer()
+    await server.stop()
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'reconnecting')
     await agent.call('requirements_set', { project_id: id, requirements: [requirement] }) // while the UI is offline
     const before = await lastSeq(page)
-    await serve()
+    await server.start()
     await expect(page.getByTestId('connection')).toHaveAttribute('data-state', 'open', { timeout: 20_000 })
     await expect.poll(() => lastSeq(page)).toBeGreaterThan(before)
     await expect(page.getByTestId('tool-call').filter({ hasText: 'Set requirements' })).toHaveCount(1)

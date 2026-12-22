@@ -26,6 +26,11 @@ export function jointPositions(a: Assembly, run: RunFrames, t: number): Map<stri
     const v = run.value(`q(${j.id})`, t)
     if (Number.isFinite(v)) q.set(j.id, v)
   }
+  return coupled(a, q)
+}
+
+/** Adds the positions of geared, belted and screw-driven joints that follow from the given ones. */
+export function coupled(a: Assembly, q: Map<string, number>): Map<string, number> {
   for (const c of a.joints) {
     if (!COUPLINGS.has(c.kind) || !c.driver_joint_id || !c.driven_joint_id) continue
     // Travel of the driven joint per unit of driver travel.

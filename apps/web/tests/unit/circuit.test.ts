@@ -91,3 +91,29 @@ it('places a circuit without hints so that nothing overlaps', async () => {
   }
   expect(l.routes.filter((r) => !r.ground).every(connected)).toBe(true)
 })
+
+it('keeps other wires off ground symbols, and net names off symbols', () => {
+  const pin = (id: string, kind: 'passive' | 'ground' = 'passive') => ({ id, name: id, kind, footprint_pad: null, description: '' })
+  const part = (ref: string, x: number, y: number, category: 'power' | 'passive') => ({
+    ref, component_id: ref, category, value: null, params: {}, pins: [pin('a'), pin('b')], position: { x, y, rotation: 0 as const, mirrored: false },
+  })
+  // The supply's first pin faces away from the load, so the direct way back passes its ground pin.
+  const circuit = {
+    name: 'x', rails: [], subcircuits: [], components: [part('PS1', 5, 5, 'power'), part('R1', 20, 5, 'passive')],
+    nets: [
+      { name: '12V', kind: 'power' as const, route: [], pins: [{ ref: 'PS1', pin: 'a' }, { ref: 'R1', pin: 'a' }] },
+      { name: 'GND', kind: 'ground' as const, route: [], pins: [{ ref: 'PS1', pin: 'b' }, { ref: 'R1', pin: 'b' }] },
+    ],
+  }
+  const l = layoutCircuit(circuit)
+  const [supply, ground] = l.routes as [Route, Route]
+  const g = ground.pieces[0]!
+  for (const p of supply.pieces) {
+    const onRow = p.a.y === g.b.y && p.b.y === g.b.y
+    expect(onRow && Math.min(p.a.x, p.b.x) <= g.a.x && Math.max(p.a.x, p.b.x) >= g.b.x).toBe(false)
+  }
+  for (const q of l.placed) {
+    const at = supply.label!
+    expect(at.x > q.box.x0 && at.x < q.box.x1 && at.y > q.box.y0 && at.y < q.box.y1).toBe(false)
+  }
+})

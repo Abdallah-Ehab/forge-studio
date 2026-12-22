@@ -1,13 +1,14 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
-import { assemblyBounds, explodeOffsets, partBox, transformMatrix } from '@/lib/kinematics'
+import { assemblyBounds, coupled, explodeOffsets, Kinematics, metres, partBox, transformMatrix } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
-import { fmtQuantity, sig } from '@/lib/units'
-import { useStudio } from '@/state/studio'
+import { fmtQuantity, sig, toBase } from '@/lib/units'
+import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
-import type { Assembly, Part } from '@/types/forge'
+import { readInterference } from '@/state/reducer'
+import type { Assembly, Interference, Part, Quantity } from '@/types/forge'
 
 type Axis = 'off' | 'x' | 'y' | 'z'
 /** Assembly axes (Z-up) in scene coordinates. */
@@ -27,6 +28,28 @@ function lineUp(ids: string[], parts: Record<string, Part>): Assembly {
   }
 }
 
+/** Overlaps from the last check. A long list isn't in the event, so it's read from the file the tool writes. */
+function useInterference(): { list: Interference[]; unread: boolean } {
+  const projectId = useStudio((s) => s.projectId)
+  const list = useStudio((s) => s.view.interference)
+  const missing = useStudio((s) => s.view.interferenceMissing)
+  const [loaded, setLoaded] = useState<Interference[] | null>(null)
+  useEffect(() => {
+    setLoaded(null)
+    if (!missing || !projectId) return
+    let stale = false
+    api.file(projectId, 'mechanical/sim/interference.json')
+      .then((b) => { if (!stale) setLoaded(readInterference(JSON.parse(new TextDecoder().decode(b)))) }, () => undefined)
+    return () => { stale = true }
+  }, [missing, projectId])
+  return { list: missing ? (loaded ?? none) : list, unread: missing && !loaded }
+}
+const none: Interference[] = []
+
+const angle = (v: Quantity): Quantity => (v.unit === 'rad' ? { value: (v.value * 180) / Math.PI, unit: 'deg' } : v)
+const poseText = (x: Interference): string =>
+  Object.entries(x.joint_positions).map(([joint, v]) => `${humanize(joint).toLowerCase()} at ${fmtQuantity(angle(v))}`).join(', ')
+
 export default function CadView() {
   const view = useStudio((s) => s.view)
   const selection = useUi((s) => s.selection)
@@ -36,6 +59,10 @@ export default function CadView() {
   const [dims, setDims] = useState(false)
   const [fitKey, setFitKey] = useState(0)
   const groups = useRef(new Map<string, Group>())
+  const { list: overlaps, unread } = useInterference()
+  /** The overlap whose pose is shown. The check also moves the joints, so parts can be clear of each other at home. */
+  const [posed, setPosed] = useState<Interference | null>(null)
+  useEffect(() => setPosed(null), [overlaps])
 
   const assembly = useMemo(
     () => (view.assembly?.instances.length ? view.assembly : lineUp(view.partOrder, view.parts)),
@@ -43,12 +70,27 @@ export default function CadView() {
   )
   const bounds = useMemo(() => assemblyBounds(assembly, view.parts), [assembly, view.parts])
   const offsets = useMemo(() => explodeOffsets(assembly, view.parts), [assembly, view.parts])
-  const homes = useMemo(() => new Map(assembly.instances.map((i) => [i.id, transformMatrix(i.transform)])), [assembly])
+  const homes = useMemo(() => {
+    if (!posed) return new Map(assembly.instances.map((i) => [i.id, transformMatrix(i.transform)]))
+    const q = new Map(Object.entries(posed.joint_positions).map(([id, v]) => [id, toBase(v)]))
+    return new Kinematics(assembly).pose(coupled(assembly, q))
+  }, [assembly, posed])
   const place = useCallback((id: string) => {
     const m = homes.get(id)?.clone() ?? new Matrix4()
     const o = offsets.get(id)
     return o && explode ? m.premultiply(new Matrix4().makeTranslation(o.clone().multiplyScalar(explode))) : m
   }, [homes, offsets, explode])
+
+  /** What the camera has to show, so that spread parts stay in view. */
+  const shown = useMemo(() => {
+    if (!explode) return bounds
+    const all = new Box3()
+    for (const i of assembly.instances) {
+      const b = partBox(view.parts[i.part_id])
+      if (b) all.union(b.applyMatrix4(place(i.id)))
+    }
+    return all
+  }, [assembly, view.parts, bounds, place, explode])
 
   const range = useMemo((): [number, number] => {
     if (axis === 'off' || bounds.isEmpty()) return [0, 1]
@@ -63,9 +105,9 @@ export default function CadView() {
   const tones = useMemo(() => {
     const m = new Map<string, Tone>()
     if (selected) m.set(selected, 'selected')
-    for (const x of view.interference) { m.set(x.a, 'clash'); m.set(x.b, 'clash') }
+    for (const x of posed ? [posed] : overlaps) { m.set(x.a, 'clash'); m.set(x.b, 'clash') }
     return m
-  }, [selected, view.interference])
+  }, [selected, overlaps, posed])
 
   const boxOf = (id: string): Box3 | null => {
     const i = assembly.instances.find((x) => x.id === id)
@@ -93,21 +135,17 @@ export default function CadView() {
             <span className="w-20 font-read text-xs">{sig(cutAt * 1000, 3)} mm</span>
           </>}
         </div>
-        <button className={`btn ${dims ? 'btn-on' : ''}`} aria-pressed={dims} onClick={() => setDims(!dims)}>Dimensions</button>
+        <button className={`btn ${dims ? 'btn-on' : ''}`} aria-pressed={dims} disabled={explode > 0 && !selected} title={explode > 0 && !selected ? 'Select a part to measure it while the parts are spread apart' : undefined} onClick={() => setDims(!dims)}>Dimensions</button>
         <button className="btn ml-auto" onClick={() => setFitKey(fitKey + 1)}><Icon name="fit" />Fit</button>
       </div>
       <div className="relative min-h-0 flex-1" data-testid="cad-scene" data-instances={assembly.instances.length}>
-        <Stage3D bounds={bounds} fitKey={fitKey} onMiss={() => useUi.getState().select(null)} label="3D model of the assembly">
+        <Stage3D bounds={shown} fitKey={fitKey} onMiss={() => useUi.getState().select(null)} label="3D model of the assembly">
           <Instances instances={assembly.instances} parts={view.parts} versions={view.partVersion} groups={groups} tones={tones} clip={clip}
             fresh={view.fresh} place={place} onPick={(id) => useUi.getState().select({ kind: 'instance', id })} />
           {dimBox && <Dimensions box={dimBox} />}
-          {view.interference.map((x) => {
-            const a = boxOf(x.a)
-            const b = boxOf(x.b)
-            if (!a || !b) return null
-            const both = a.clone().intersect(b)
-            return <SceneLabel key={`${x.a}-${x.b}`} tone="bad" at={(both.isEmpty() ? a : both).getCenter(new Vector3())} text={`Overlap${x.volume ? ` ${fmtQuantity(x.volume)}` : ''}`} />
-          })}
+          {explode === 0 && overlaps.filter((x) => (posed ? x === posed : !poseText(x))).map((x) => (
+            <SceneLabel key={`${x.a}-${x.b}`} tone="bad" at={metres(x.center)} text={`Overlap ${fmtQuantity(x.volume)}`} />
+          ))}
         </Stage3D>
         <ul aria-label="Parts" className="absolute top-3 left-3 max-h-[70%] overflow-y-auto text-sm">
           {assembly.instances.map((i) => (
@@ -117,9 +155,13 @@ export default function CadView() {
             </button></li>
           ))}
         </ul>
-        {view.interference.length > 0 && (
-          <div role="status" className="absolute bottom-3 left-3 rounded border border-bad bg-panel px-3 py-2 text-sm">
-            {view.interference.map((x) => <p key={`${x.a}-${x.b}`}>{nameOf(x.a)} and {nameOf(x.b).toLowerCase()} overlap{x.volume && <> by {fmtQuantity(x.volume)}</>}</p>)}
+        {(overlaps.length > 0 || unread) && (
+          <div role="status" data-testid="overlaps" className="absolute bottom-3 left-3 max-h-[30%] max-w-md overflow-y-auto rounded border border-bad bg-panel px-3 py-2 text-sm">
+            {unread && <p>The last check’s result couldn’t be shown here yet. Overlaps may be missing.</p>}
+            {overlaps.map((x) => (
+              <p key={`${x.a}-${x.b}`} className="py-0.5">{nameOf(x.a)} and {nameOf(x.b)} overlap by {fmtQuantity(x.volume)}
+                {poseText(x) && <>, with {poseText(x)}. <button className="underline underline-offset-3" onClick={() => setPosed(posed === x ? null : x)}>{posed === x ? 'Back to the start position' : 'Show this position'}</button></>}</p>
+            ))}
           </div>
         )}
       </div>

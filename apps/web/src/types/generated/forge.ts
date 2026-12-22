@@ -368,7 +368,7 @@ export interface Requirement {
   tolerance: Quantity | null;
   priority: "must" | "should" | "could";
   source: "user" | "ai";
-  /** `electrical` ones need evidence at G2 */
+  /** Which gates check this requirement. `electrical`: G2 needs a passing circuit simulation that checks it. `motion`: G4 needs a passing motion run that measures it (speed, range, payload and the like). With neither tag, those gates don't check it. */
   tags: string[];
 }
 

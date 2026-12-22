@@ -23,7 +23,7 @@ export function MechanismView() {
   const scored = p.options.filter((o) => Object.keys(o.scores).length > 2).slice(0, TRACES.length)
   return (
     <div className="h-full space-y-7 overflow-y-auto px-6 py-5">
-      <div className="grid items-start gap-8 xl:grid-cols-[1fr_auto]">
+      <div className="grid items-start gap-8 @[850px]:grid-cols-[1fr_auto]">
         <div>
           <h2 className="text-xl font-semibold">{p.title}</h2>
           <p className="mt-1 max-w-prose text-soft">{p.summary}</p>
@@ -31,7 +31,7 @@ export function MechanismView() {
             <details key={run.id} className="mt-4" open data-testid="derivation">
               <summary className="font-semibold"><span className="inline-flex items-center gap-2">{run.title}<VerdictMark run={run} /></span></summary>
               <div className="mt-2"><Derivation run={run} /></div>
-              {run.assumptions.length > 0 && <p className="mt-2 text-sm text-soft">Assumes: {run.assumptions.join('; ')}.</p>}
+              {run.assumptions.length > 0 && <p className="mt-2 text-sm text-soft">Assumes: {run.assumptions.map((a) => a.replace(/\.$/, '')).join('; ')}.</p>}
             </details>
           ))}
         </div>
@@ -82,15 +82,16 @@ function Radar({ options, hover, onHover }: { options: ProposalOption[]; hover: 
         })}
       </svg>
       <figcaption>
-        <table className="w-full text-xs">
-          <thead><tr className="text-soft"><th /><th className="sr-only">Option</th>{axes.map((a) => <th key={a} className="px-1 text-right font-normal">{humanize(a)}</th>)}</tr></thead>
-          <tbody>{options.map((o, k) => (
-            <tr key={o.id} className={hover === o.id ? 'bg-raised' : ''} onPointerEnter={() => onHover(o.id)} onPointerLeave={() => onHover(null)}>
-              <td className="w-4"><span className="block h-0.5 w-3" style={{ background: TRACES[k] }} /></td><td className="max-w-28 truncate py-0.5" title={o.title}>{o.title}</td>
-              {axes.map((a) => <td key={a} className="px-1 text-right font-read">{o.scores[a] ?? '–'}</td>)}</tr>
-          ))}</tbody>
+        {/* One row per score, because the catalog has nine of them. */}
+        <table className="w-full table-fixed text-xs">
+          <thead><tr className="align-bottom"><td />{options.map((o, k) => (
+            <th key={o.id} scope="col" className={`px-1 pb-1 text-right font-normal ${hover === o.id ? 'bg-raised' : ''}`} onPointerEnter={() => onHover(o.id)} onPointerLeave={() => onHover(null)}>
+              {o.title}<span className="mt-1 ml-auto block h-0.5 w-6" style={{ background: TRACES[k] }} /></th>))}</tr></thead>
+          <tbody>{axes.map((a) => (
+            <tr key={a}><th scope="row" className="py-0.5 text-left font-normal text-soft">{humanize(a)}</th>
+              {options.map((o) => <td key={o.id} className={`px-1 text-right font-read ${hover === o.id ? 'bg-raised' : ''}`}>{o.scores[a] ?? '–'}</td>)}</tr>))}</tbody>
         </table>
-        <p className="mt-1 text-xs text-soft">Scored 0 to 10, higher is better.</p>
+        <p className="mt-1 text-xs text-soft">Scored 0 to 10, higher is better. The scores are judgements, not measurements.</p>
       </figcaption>
     </figure>
   )

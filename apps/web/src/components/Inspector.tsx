@@ -45,7 +45,7 @@ function useSpiceRun(): RunView | undefined {
 
 function LiveValue({ compute, unit }: { compute: (t: number) => number; unit: string }) {
   const el = useRef<HTMLSpanElement>(null)
-  useEffect(() => spicePlayback.onTick((t) => { if (el.current) el.current.textContent = si(compute(t), unit) }), [compute, unit])
+  useEffect(() => spicePlayback.onReadout((t) => { if (el.current) el.current.textContent = si(compute(t), unit) }), [compute, unit])
   return <span ref={el} className="font-read text-xs" />
 }
 
@@ -130,7 +130,7 @@ export function CheckRow({ c }: { c: SimCheck }) {
       <Icon name={c.passed ? 'check' : c.severity === 'warning' ? 'warn' : 'cross'} className={`mt-0.5 ${c.passed ? 'text-good' : c.severity === 'warning' ? 'text-warn' : 'text-bad'}`} />
       <div className="min-w-0">
         <p>{c.name}</p>
-        <p className="text-soft"><Reading v={c.actual} className="text-ink" /> measured, <Reading v={c.expected} /> expected</p>
+        <p className="text-soft"><Reading v={c.actual} className="text-ink" />{c.actual !== null && ' measured'}, <Reading v={c.expected} /> expected</p>
         {c.message && <p className="text-soft">{c.message}</p>}
       </div>
     </li>

@@ -17,7 +17,7 @@ import type { Circuit } from '@/types/forge'
 export function RunPicker({ runs, value, onChange, label }: { runs: RunView[]; value: string; onChange: (id: string) => void; label: string }) {
   return (
     <label className="flex items-center gap-2 text-sm text-soft">{label}
-      <select className="field w-auto max-w-72 py-1 text-ink" value={value} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={label} className="field w-auto max-w-72 py-1 text-ink" value={value} onChange={(e) => onChange(e.target.value)}>
         {runs.map(({ run }) => (
           <option key={run.id} value={run.id}>{run.title || run.id}{run.status === 'running' ? ' (running)' : run.verdict === 'fail' || run.status === 'failed' ? ' (failed)' : ''}</option>
         ))}
@@ -26,11 +26,22 @@ export function RunPicker({ runs, value, onChange, label }: { runs: RunView[]; v
   )
 }
 
+/**
+ * The channel that says most about a part: its pin with the largest current. `I(ref)` alone is the current into the first
+ * pin, which for a servo is the signal wire.
+ */
+function mainCurrent(ref: string, run: RunFrames): string | undefined {
+  const own = run.channels.filter((c) => c === `I(${ref})` || c.startsWith(`I(${ref}.`))
+  const peak = (c: string) => run.column(c).reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+  // The plain name wins a tie, for example on a part with two pins.
+  return own.map((c) => ({ c, peak: peak(c) })).reduce<{ c: string; peak: number } | undefined>((best, x) => (!best || x.peak > best.peak * 1.001 ? x : best), undefined)?.c
+}
+
 function defaults(circuit: Circuit, run: RunFrames): { volts: Trace[]; amps: Trace[] } {
   const has = (c: string) => run.index.has(c)
   const power = circuit.nets.filter((n) => n.kind === 'power').map((n) => `V(${n.name})`).filter(has)
   const volts = (power.length ? power : run.channels.filter((c) => c.startsWith('V('))).slice(0, 2)
-  const motors = circuit.components.filter((c) => c.category === 'motor').map((c) => `I(${c.ref})`).filter(has)
+  const motors = circuit.components.filter((c) => c.category === 'motor').flatMap((c) => mainCurrent(c.ref, run) ?? [])
   const amps = (motors.length ? motors : run.channels.filter((c) => c.startsWith('I('))).slice(0, 2)
   const build = (list: string[]) => list.reduce<Trace[]>(addTrace, [])
   return { volts: build(volts), amps: build(amps) }
@@ -82,7 +93,7 @@ function Legend({ circuit, frames, version }: { circuit: Circuit; frames: RunFra
   const r = useRanges(circuit, frames, version)
   const scale = useScale()
   return (
-    <div className="ml-auto flex items-center gap-5 text-sm text-soft">
+    <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1 text-sm whitespace-nowrap text-soft">
       <span className="flex items-center gap-2">Voltage <span className="font-read text-xs">{si(r.volts[0], 'V')}</span>
         <span className="h-1.5 w-20 rounded-full" style={{ background: voltGradient }} /><span className="font-read text-xs">{si(r.volts[1], 'V')}</span></span>
       <span className="flex items-center gap-2"><span className="size-4 rounded-full" style={{ background: 'radial-gradient(#ff8c3ccc, transparent 70%)' }} />Power, up to <span className="font-read text-xs">{si(r.power, 'W')}</span></span>
@@ -118,7 +129,8 @@ function Player({ active, frames, version }: { active: RunView; frames: RunFrame
     const has = (c: string) => frames.index.has(c)
     let { volts, amps } = ui.scope ?? initial
     if (s.kind === 'net' && has(`V(${s.id})`)) volts = addTrace(volts, `V(${s.id})`)
-    if (s.kind === 'component' && has(`I(${s.id})`)) amps = addTrace(amps, `I(${s.id})`)
+    const main = s.kind === 'component' && mainCurrent(s.id, frames)
+    if (main) amps = addTrace(amps, main)
     if (wire) {
       const byRef = layoutCircuit(circuit).byRef
       const terms = pieceTerms(wire.route, wire.route.pieces[wire.index]!, byRef, has)

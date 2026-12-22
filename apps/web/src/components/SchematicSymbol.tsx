@@ -27,7 +27,7 @@ export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fres
   p: Placed; selected: boolean; fresh: boolean; checks: SimCheck[]; onSelect: (ref: string) => void
 }) {
   const { c, box } = p
-  const value = c.value === null ? '' : fmtScalar(c.value)
+  const value = c.value === null ? c.component_id : fmtScalar(c.value)
   const vertical = labelBeside(p)
   const failed = checks.some((k) => !k.passed)
   const side = vertical ? { x: box.x1 + 6, y: p.y - 3, anchor: 'start' as const } : { x: p.x, y: box.y0 - (p.kind === 'led' ? 28 : 20), anchor: 'middle' as const }

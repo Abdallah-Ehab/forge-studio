@@ -43,6 +43,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim }: P
   const layout = useLayout(circuit)
   const group = useRef<SVGGElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const svg = useRef<SVGSVGElement>(null)
   const view = useRef({ x: 0, y: 0, k: 1, touched: false })
   const size = useRef({ w: 0, h: 0 })
   const model = useMemo(() => (sim ? new FlowModel(layout, sim.run) : null), [layout, sim?.run]) // eslint-disable-line
@@ -65,6 +66,10 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim }: P
 
   const root = useResize((w, h) => {
     size.current = { w, h }
+    // In pixels, because with a percentage size Chromium lays out all of the SVG's text again on every frame in which
+    // anything else on the page changes, such as the time readout. With 300 parts that took 40 ms.
+    svg.current?.setAttribute('width', String(w))
+    svg.current?.setAttribute('height', String(h))
     const c = canvas.current
     if (c) { c.width = w * devicePixelRatio; c.height = h * devicePixelRatio }
     if (view.current.touched) apply()
@@ -134,9 +139,9 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim }: P
   }, [sim?.checks])
 
   return (
-    <div ref={root} className="graticule relative h-full touch-none overflow-hidden" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div ref={root} className="graticule relative h-full touch-none overflow-hidden [contain:strict]" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {sim && <canvas ref={canvas} className="pointer-events-none absolute inset-0 size-full" />}
-      <svg className="absolute inset-0 size-full" role="group" aria-label="Schematic" onClick={() => { if (!drag.current?.moved) onSelect(null) }}>
+      <svg ref={svg} className="absolute top-0 left-0 will-change-transform" role="group" aria-label="Schematic" onClick={() => { if (!drag.current?.moved) onSelect(null) }}>
         <g ref={group}>
           {layout.routes.map((r) => (
             <Wire key={r.net.name} r={r} sim={!!sim} fresh={isFresh(`net:${r.net.name}`)} selected={selection?.kind === 'net' && selection.id === r.net.name}
@@ -161,10 +166,6 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim }: P
 const REST = voltColor(3, 0, 5)
 
 function Wire({ r, sim, fresh, selected, onPick }: { r: Route; sim: boolean; fresh: boolean; selected: boolean; onPick: (i: number) => void }) {
-  const label = r.ground ? null : r.pieces.reduce<{ x: number; y: number; len: number } | null>((best, p) => {
-    const len = Math.abs(p.a.x - p.b.x)
-    return p.a.y === p.b.y && len > (best?.len ?? 34) ? { x: (p.a.x + p.b.x) / 2, y: p.a.y, len } : best
-  }, null)
   return (
     <g data-net={r.net.name} className="cursor-pointer" onClick={(e) => e.stopPropagation()}>
       {r.pieces.map((p, i) => {
@@ -181,7 +182,7 @@ function Wire({ r, sim, fresh, selected, onPick }: { r: Route; sim: boolean; fre
         const a = (Math.atan2(p.a.y - p.b.y, p.a.x - p.b.x) * 180) / Math.PI - 90
         return <path key={i} transform={`translate(${p.a.x} ${p.a.y}) rotate(${a})`} d="M-9 0H9M-5.5 4.5H5.5M-2 9H2" stroke="#96a2a5" strokeWidth={1.8} strokeLinecap="round" />
       })}
-      {label && <text x={label.x} y={label.y - 6} textAnchor="middle" fontSize={11} fill="#b9c2c3" fontFamily="B612" paintOrder="stroke" stroke="#0d1c21" strokeWidth={4}>{r.net.name}</text>}
+      {r.label && <text x={r.label.x} y={r.label.y} textAnchor="middle" fontSize={11} fill="#b9c2c3" fontFamily="B612" paintOrder="stroke" stroke="#0d1c21" strokeWidth={4}>{r.net.name}</text>}
     </g>
   )
 }

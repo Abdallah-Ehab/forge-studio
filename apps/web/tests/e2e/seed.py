@@ -1,0 +1,127 @@
+"""Fills a temporary project with real backend output, for checking views without going through every gate.
+
+It uses the domain packages directly: a reference circuit simulated by ngspice, the pan-tilt example built by
+the CAD functions, and its MuJoCo runs. No gate is approved or bypassed: the projects stay at INTAKE, and only
+their files and events are filled in.
+"""
+
+import os
+import sys
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "examples" / "pan-tilt" / "mechanical"))
+
+import design  # noqa: E402
+from forge_core.schemas import Gate, Proposal, SimCheck, SimRun, Stage  # noqa: E402
+from forge_core.store import ProjectStore, Workspace  # noqa: E402
+from forge_core.units import q  # noqa: E402
+from forge_electronics.netlist import Analysis, Stimulus  # noqa: E402
+from forge_electronics.reference import dc_motor, pan_tilt  # noqa: E402
+from forge_electronics.simulation import frame_batches, simulate  # noqa: E402
+from forge_tools import ToolContext  # noqa: E402
+from forge_tools.registry import get_tool  # noqa: E402
+
+
+def add_circuit(store: ProjectStore, circuit) -> None:
+    for part in circuit.components:
+        store.events.append("circuit.component_added", part, "agent")
+    for net in circuit.nets:
+        store.events.append("circuit.net_connected", net, "agent")
+
+
+def run_function(workspace: Workspace, store: ProjectStore, name: str, args: dict) -> dict:
+    """What `call_tool` does, minus the stage window."""
+    spec = get_tool(name)
+    ctx = ToolContext(workspace, store.id)
+    call = {"call_id": ctx.call_id, "name": name, "title": spec.title}
+    ctx.emit("agent.tool_call", {**call, "args": args})
+    result = spec.fn(ctx, spec.input_model.model_validate(args)).model_dump(mode="json")
+    ctx.emit("agent.tool_result", {**call, "ok": True, "duration_s": 0.1, "result": result})
+    return result
+
+
+def main() -> None:
+    assert "FORGE_PROJECTS_DIR" in os.environ and "FORGE_CONFIG_DIR" in os.environ, "use temporary folders"
+    workspace = Workspace()
+    store = workspace.create("Real output")
+    call = lambda name, /, **args: run_function(workspace, store, name, args)  # noqa: E731
+
+    big = workspace.create("Large circuit")
+    add_circuit(big, pan_tilt())
+
+    circuit = dc_motor()
+    add_circuit(store, circuit)
+    analysis = Analysis(kind="tran", stop_time=q("60 ms"), stimuli=STIMULI)
+    waves = simulate(circuit, analysis)
+    run_id = f"run-{uuid.uuid4().hex[:8]}"
+    title = "Motor start"
+    store.events.append("sim.started", {"run_id": run_id, "kind": waves.kind, "title": title}, "agent")
+    for batch in frame_batches(run_id, waves, analysis):
+        store.events.append("sim.frame_batch", batch, "agent")
+    peak = float(abs(waves.channels["I(M1)"]).max())
+    check = SimCheck(
+        name="Motor current", expected=q("1.5 A"), actual=q(peak, "A"), passed=peak < 1.5, refs=["M1"]
+    )
+    run = SimRun(
+        id=run_id,
+        kind=waves.kind,
+        title=title,
+        inputs_hash="seed",
+        status="completed",
+        verdict="pass" if check.passed else "fail",
+        checks=[check],
+    )
+    store.save_run(run)
+    store.events.append("sim.completed", run, "agent")
+
+    design.build(call)
+    # Moved forward, so that the camera meets the yoke when it tilts but not when it's level.
+    for name, x, y, z in OVERLAP:
+        transform = {"translation": {"value": [x, y, z], "unit": "mm"}, "rotation": [1, 0, 0, 0]}
+        call("assembly_move_part", instance_id=name, transform=transform)
+    call("assembly_check_interference", sweep_steps=3)
+    motion(workspace)
+
+
+def motion(workspace: Workspace) -> None:
+    """The tilt motor stalls, and a 3:1 reduction fixes it. Also an unsubmitted trade-off."""
+    store = workspace.create("Real motion")
+    call = lambda name, /, **args: run_function(workspace, store, name, args)  # noqa: E731
+    load = {
+        "kind": "rotary",
+        "mass": design.grams(300),
+        "com_distance": design.mm(40),
+        "move_angle": design.deg(90),
+        "move_time": {"value": 1, "unit": "s"},
+    }
+    calc = call("calc_load_torque", load=load)
+    found = call("mechanism_list_options", conversion="rotary_to_linear")["mechanisms"][:3]
+    # A draft record only, never submitted. At INTAKE the tool would file it under G1.
+    options = [{"id": m["id"], "title": m["name"], "scores": m["profile"]} for m in found]
+    draft = {
+        "id": "prop-drive",
+        "gate": Gate.G3,
+        "stage": Stage.ACTUATION_SELECTION,
+        "title": "Drive options",
+        "options": options,
+        "recommended_option_id": options[0]["id"],
+        "evidence_run_ids": [calc["run_id"]],
+    }
+    store.events.append("proposal.created", Proposal.model_validate(draft), "agent")
+    design.build(call)
+    design.set_pan_motor(call)
+    for title, ratio in (("Direct drive", 1), ("3:1 gears", 3)):
+        design.set_tilt_motor(call, design.UNDERSIZED, gear_ratio=ratio)
+        call("mjsim_run_scenario", title=title, scenario=design.SWEEP)
+
+
+OVERLAP = [("camera", 60, 0, design.TILT_Z - 20)]
+STIMULI = [
+    Stimulus(ref="U1", pin="IO25", kind="pulse", start=q("5 ms"), stop=q("30 ms")),
+    Stimulus(ref="U1", pin="IO26", kind="pulse", start=q("35 ms"), stop=q("55 ms")),
+]
+
+if __name__ == "__main__":
+    main()

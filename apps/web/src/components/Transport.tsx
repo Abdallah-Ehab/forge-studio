@@ -10,7 +10,7 @@ export function Transport({ playback, markers = [] }: { playback: Playback; mark
   const s = playback.use()
   const slider = useRef<HTMLInputElement>(null)
   const time = useRef<HTMLSpanElement>(null)
-  useEffect(() => playback.onTick((t) => {
+  useEffect(() => playback.onReadout((t) => {
     if (slider.current) {
       slider.current.max = String(playback.duration || 1)
       slider.current.value = String(t)
@@ -47,13 +47,13 @@ export function Transport({ playback, markers = [] }: { playback: Playback; mark
           )
         })}
       </div>
-      <span ref={time} data-testid="time" className="w-40 text-right font-read text-xs" />
+      <span ref={time} data-testid="time" className="h-4 w-40 shrink-0 text-right font-read text-xs leading-4 [contain:strict]" />
       <label className="flex items-center gap-1.5 text-sm text-soft">Speed
         <select className="field w-auto py-1" value={s.speed} onChange={(e) => playback.setSpeed(Number(e.target.value))}>
           {SPEEDS.map((v) => <option key={v} value={v}>{v}×</option>)}
         </select>
       </label>
-      <span className="w-44 text-sm text-soft" title="Simulated time shown per second of watching">
+      <span className="hidden w-36 shrink-0 text-sm text-soft @3xl:inline" title="Simulated time shown per second of watching">
         {playback.rate ? `1 s here is ${si(playback.rate, 's', 2)}` : ''}
       </span>
       <button className={`btn px-2 ${s.loop ? 'btn-on' : ''}`} aria-pressed={s.loop} aria-label="Repeat" onClick={() => playback.setLoop(!s.loop)}><Icon name="loop" /></button>

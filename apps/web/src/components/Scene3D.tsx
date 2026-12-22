@@ -5,6 +5,7 @@ import {
   Box3, Color, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, PMREMGenerator, Vector3, type PerspectiveCamera, type Plane,
 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { finishOf } from '@/lib/finish'
 import { useGlb } from '@/lib/glb'
 import { partBox } from '@/lib/kinematics'
 import { sig } from '@/lib/units'
@@ -59,7 +60,7 @@ function Rig({ bounds, view, fitKey }: { bounds: Box3; view?: SharedView; fitKey
     const c = bounds.getCenter(new Vector3())
     const cam = camera as PerspectiveCamera
     const half = Math.tan((cam.fov * Math.PI) / 360) * Math.min(1, size.width / size.height)
-    cam.position.copy(c).add(new Vector3(0.85, 0.55, 1).normalize().multiplyScalar((r / half) * 1.05))
+    cam.position.copy(c).add(new Vector3(0.85, 0.55, 1).normalize().multiplyScalar((r / half) * 1.15))
     controls.current.target.copy(c)
     controls.current.update()
     invalidate()
@@ -99,6 +100,7 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
   const projectId = useStudio((s) => s.projectId)
   const { object, error } = useGlb(projectId, part.exports.glb, version)
   const invalidate = useThree((s) => s.invalidate)
+  const order = useStudio((s) => s.view.partOrder.indexOf(part.id))
   const pop = useRef<Group>(null)
   const materials = useRef<MeshStandardMaterial[]>([])
   const model = useMemo(() => {
@@ -111,12 +113,16 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
       if (!(o instanceof Mesh)) return
       const m = (o.material as MeshStandardMaterial).clone()
       m.side = DoubleSide
+      const finish = finishOf(part.material, order)
+      m.color.set(finish.color)
+      m.metalness = finish.metalness
+      m.roughness = finish.roughness
       m.userData.base = m.color.clone()
       o.material = m
       materials.current.push(m)
     })
     return copy
-  }, [object, part.id])
+  }, [object, part.id, part.material, order])
   useEffect(() => () => { model?.traverse((o) => { if (o instanceof Mesh) (o.material as MeshStandardMaterial).dispose() }) }, [model])
   useEffect(() => {
     for (const m of materials.current) {
