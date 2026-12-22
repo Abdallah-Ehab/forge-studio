@@ -1,9 +1,11 @@
 """Entry point of the `forge` command."""
 
 import asyncio
+import errno
 import logging
+import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -53,11 +55,31 @@ def run_in_background(api: "FastAPI", job: Callable[[], Awaitable[None]]) -> Non
     api.router.lifespan_context = lifespan
 
 
+def _claim_port(port: int) -> socket.socket:
+    """Take the port before anything else starts, or exit with one clear line."""
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # allows a quick restart
+    try:
+        listener.bind((HOST, port))
+        listener.listen()
+    except OSError as exc:
+        listener.close()
+        if exc.errno == errno.EADDRINUSE:
+            other = 8770 if port != 8770 else 8780
+            message = f"Port {port} is already used by another program. Try: forge serve --port {other}"
+        else:
+            message = f"Can't use port {port}: {exc.strerror}"
+        typer.secho(message, fg="red", err=True)
+        raise typer.Exit(1) from None
+    return listener
+
+
 @app.command()
 def serve(
-    port: Annotated[int, typer.Option(help="Port on 127.0.0.1")] = 8765,
+    port: Annotated[int, typer.Option(min=1, max=65535, help="Port on 127.0.0.1")] = 8765,
 ) -> None:
     """Run the API, event stream, MCP over HTTP at /mcp, built-in agent, and the web UI if it is built."""
+    listener = _claim_port(port)
     import uvicorn
     from forge_api import create_app, mount_web
     from forge_mcp import build_server, mount_http
@@ -72,8 +94,16 @@ def serve(
         mount_web(api, web_dir)
     else:
         typer.echo("The web UI isn't built. Run `pnpm build` or `pnpm dev` in apps/web.")
-    typer.echo(f"Forge: http://{HOST}:{port}   MCP: http://{HOST}:{port}/mcp   Projects: {workspace.root}")
-    uvicorn.run(api, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=3)
+
+    class Server(uvicorn.Server):
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets)
+            address = f"http://{HOST}:{port}"
+            typer.echo(f"Forge: {address}   MCP: {address}/mcp   Projects: {workspace.root}")
+
+    config = uvicorn.Config(api, host=HOST, port=port, log_level="warning", timeout_graceful_shutdown=3)
+    with suppress(KeyboardInterrupt):
+        Server(config).run(sockets=[listener])
 
 
 @app.command()

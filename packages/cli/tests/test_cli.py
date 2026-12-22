@@ -66,6 +66,17 @@ def test_doctor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "not found on PATH" in runner.invoke(app, ["doctor"]).output
 
 
+def test_serve_on_a_taken_port() -> None:
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        result = runner.invoke(app, ["serve", "--port", str(port)])
+    assert result.exit_code == 1
+    expected = f"Port {port} is already used by another program. Try: forge serve --port 8770\n"
+    assert result.output == expected
+
+
 @pytest.fixture(scope="module")
 def shared_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str, dict[str, str]]]:
     """One `forge serve` process for this module, because starting it takes seconds."""
@@ -77,15 +88,21 @@ def shared_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[st
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    process = subprocess.Popen([*FORGE, "serve", "--port", str(port)], env=os.environ | env)
+    output = root / "output.txt"
+    with output.open("w") as stdout:
+        process = subprocess.Popen(
+            [*FORGE, "serve", "--port", str(port)], env=os.environ | env, stdout=stdout
+        )
     try:
-        for _ in range(300):
+        for _ in range(600):
             assert process.poll() is None, "the server exited"
-            try:
-                httpx.get(f"http://127.0.0.1:{port}/api/projects")
+            if f"Forge: http://127.0.0.1:{port} " in output.read_text():
                 break
-            except httpx.TransportError:
-                time.sleep(0.1)
+            time.sleep(0.1)
+        else:
+            pytest.fail("the server never printed its address")
+        # The address is printed only once the server answers, so no retries here.
+        assert httpx.get(f"http://127.0.0.1:{port}/api/projects").status_code == 200
         yield f"127.0.0.1:{port}", env
     finally:
         process.terminate()
