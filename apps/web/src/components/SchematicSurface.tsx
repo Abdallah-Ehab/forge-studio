@@ -5,6 +5,7 @@ import { FlowModel, makeSprites, type FlowOptions } from '@/lib/flow'
 import { autoPlace, layoutCircuit, type Layout, type Pt, type Route } from '@/lib/graph'
 import type { Playback } from '@/state/playback'
 import type { Selection } from '@/state/ui'
+import { wireTarget } from '@/lib/bench'
 import type { Circuit, SimCheck } from '@/types/forge'
 import { SchematicSymbol } from './SchematicSymbol'
 import { Icon, useResize } from './ui'
@@ -20,7 +21,20 @@ interface Props {
   sim?: SimLayer
   /** Parts that a click operates, such as switches. */
   operable?: ReadonlySet<string>
+  editing?: Editing
 }
+
+/** What the user can do to the drawing. Without it, the drawing is only for looking. */
+export interface Editing {
+  onMove: (ref: string, at: Pt) => void
+  onConnect: (a: string, b: string) => void
+  /** A part from the library was dropped here. */
+  onDrop: (partId: string, at: Pt) => void
+  /** Filled in by the surface: the drawing's coordinates in the middle of the view, and the layout. */
+  surface: { current: { centre: () => Pt; layout: Layout } | null }
+  cutting: number | null
+}
+export const PART_MIME = 'application/x-forge-part'
 
 const FRESH_MS = 4000
 const noChecks: SimCheck[] = []
@@ -41,8 +55,14 @@ function useLayout(circuit: Circuit): Layout {
   return useMemo(() => layoutCircuit(circuit, auto), [circuit, auto])
 }
 
-export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, operable }: Props) {
-  const layout = useLayout(circuit)
+export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, operable, editing }: Props) {
+  const [held, setHeld] = useState<{ ref: string; at: Pt } | null>(null)
+  // While a part is dragged, the drawing already shows it in its new place, with its wires.
+  const shown = useMemo(() => (held ? { ...circuit, components: circuit.components.map((c) => (c.ref === held.ref ? { ...c, position: { rotation: 0 as const, mirrored: false, ...c.position, x: held.at.x / 20, y: held.at.y / 20 } } : c)) } : circuit), [circuit, held])
+  useEffect(() => setHeld(null), [circuit])
+  const layout = useLayout(shown)
+  const [wire, setWire] = useState<{ from: string; start: Pt; to: Pt; hit: boolean } | null>(null)
+  const canEdit = !!editing
   const group = useRef<SVGGElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -61,12 +81,14 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
     const { w, h } = size.current
     if (!w || !h) return
     const b = layout.bounds
-    const k = Math.min(1.6, w / b.w, h / b.h)
+    const k = Math.min(canEdit ? 1.25 : 1.6, w / b.w, h / b.h)
     view.current = { k, x: w / 2 - (b.x + b.w / 2) * k, y: h / 2 - (b.y + b.h / 2) * k, touched: false }
     apply()
-  }, [layout, apply])
+  }, [layout, apply, canEdit])
 
   const root = useResize((w, h) => {
+    const before = size.current
+    if (view.current.touched && before.w) { view.current.x += (w - before.w) / 2; view.current.y += (h - before.h) / 2 } // keep the middle in the middle
     size.current = { w, h }
     // In pixels, because with a percentage size Chromium lays out all of the SVG's text again on every frame in which
     // anything else on the page changes, such as the time readout. With 300 parts that took 40 ms.
@@ -77,13 +99,23 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
     if (view.current.touched) apply()
     else fit()
   })
-  useEffect(() => { if (view.current.touched) apply(); else fit() }, [fit, apply])
+  // While someone edits, the view stays put. It only adjusts to the first part, and to a new size of the pane.
+  const fitted = useRef(false)
+  useEffect(() => {
+    if (view.current.touched || (canEdit && fitted.current)) apply()
+    else fit()
+    fitted.current = circuit.components.length > 0
+  }, [fit, apply]) // eslint-disable-line
 
   const opts = sim?.options
   const playback = sim?.playback
   useEffect(() => {
     if (!model || !opts || !playback) return
-    const ctx = canvas.current!.getContext('2d')!
+    // This canvas comes and goes with the run, and then no resize tells it its size.
+    const c = canvas.current!
+    const [cw, ch] = [size.current.w * devicePixelRatio, size.current.h * devicePixelRatio]
+    if (c.width !== Math.floor(cw) || c.height !== Math.floor(ch)) { c.width = cw; c.height = ch }
+    const ctx = c.getContext('2d')!
     const sprites = makeSprites()
     paint.current = (t, dt) => {
       const { x, y, k } = view.current
@@ -116,20 +148,73 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
     return () => el.removeEventListener('wheel', wheel)
   }, [apply, root])
 
+  const toDrawing = (e: { clientX: number; clientY: number }): Pt => {
+    const r = root.current!.getBoundingClientRect()
+    const { x, y, k } = view.current
+    return { x: (e.clientX - r.left - x) / k, y: (e.clientY - r.top - y) / k }
+  }
+  useEffect(() => {
+    if (!editing) return
+    editing.surface.current = { layout, centre: () => { const { x, y, k } = view.current; return { x: (size.current.w / 2 - x) / k, y: (size.current.h / 2 - y) / k } } }
+  })
+  const part = useRef<{ ref: string; from: Pt; origin: Pt } | null>(null)
+
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
-  const down = (e: PointerEvent) => { if (e.button <= 1) drag.current = { x: e.clientX, y: e.clientY, moved: false } }
+  const down = (e: PointerEvent) => {
+    if (e.button > 1) return
+    drag.current = { x: e.clientX, y: e.clientY, moved: false }
+    part.current = null
+    if (!editing || e.button) return
+    const el = e.target as Element
+    const pin = el.closest('[data-pin]')?.getAttribute('data-pin')
+    if (pin) {
+      const [ref, id] = [pin.slice(0, pin.indexOf('.')), pin.slice(pin.indexOf('.') + 1)]
+      const at = layout.byRef.get(ref)!.pins.find((q) => q.id === id)!
+      drag.current.moved = true // so that nothing gets selected
+      e.currentTarget.setPointerCapture(e.pointerId)
+      setWire({ from: pin, start: at, to: at, hit: false })
+      return
+    }
+    const p = layout.byRef.get(el.closest('[data-ref]')?.getAttribute('data-ref') ?? '')
+    if (p) part.current = { ref: p.c.ref, from: toDrawing(e), origin: p }
+  }
   const move = (e: PointerEvent) => {
     const d = drag.current
     if (!d) return
+    if (wire) {
+      const at = toDrawing(e)
+      const target = wireTarget(layout, at, wire.from)
+      setWire({ ...wire, to: target?.at ?? at, hit: !!target })
+      return
+    }
     const dx = e.clientX - d.x
     const dy = e.clientY - d.y
     if (!d.moved && Math.hypot(dx, dy) < 4) return
     if (!d.moved) { d.moved = true; e.currentTarget.setPointerCapture(e.pointerId) }
+    if (part.current) {
+      const at = toDrawing(e)
+      const { ref, from, origin } = part.current
+      const next = { x: Math.round((origin.x + at.x - from.x) / 10) * 10, y: Math.round((origin.y + at.y - from.y) / 10) * 10 }
+      if (!held || held.at.x !== next.x || held.at.y !== next.y) setHeld({ ref, at: next })
+      return
+    }
     d.x = e.clientX; d.y = e.clientY
     view.current = { ...view.current, x: view.current.x + dx, y: view.current.y + dy, touched: true }
     apply()
   }
-  const up = () => { if (!drag.current?.moved) { drag.current = null; return } setTimeout(() => { drag.current = null }) }
+  const up = (e: PointerEvent) => {
+    if (wire) {
+      const target = wireTarget(layout, toDrawing(e), wire.from)
+      setWire(null)
+      if (target && e.type !== 'pointercancel') editing?.onConnect(wire.from, target.pin)
+    }
+    if (part.current && held) {
+      if (e.type === 'pointercancel') setHeld(null)
+      else editing?.onMove(held.ref, held.at)
+    }
+    part.current = null
+    if (!drag.current?.moved) { drag.current = null; return } setTimeout(() => { drag.current = null })
+  }
 
   const select = useCallback((ref: string) => { if (!drag.current?.moved) onSelect({ kind: 'component', id: ref }) }, [onSelect])
   const now = Date.now()
@@ -141,18 +226,32 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
   }, [sim?.checks])
 
   return (
-    <div ref={root} className="graticule relative h-full touch-none overflow-hidden [contain:strict]" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div ref={root} className="graticule relative h-full touch-none overflow-hidden [contain:strict]" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      onDragOver={editing && ((e) => { if (e.dataTransfer.types.includes(PART_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } })}
+      onDrop={editing && ((e) => { const id = e.dataTransfer.getData(PART_MIME); if (id) { e.preventDefault(); editing.onDrop(id, toDrawing(e)) } })}>
       {sim && <canvas ref={canvas} className="pointer-events-none absolute inset-0 size-full" />}
       <svg ref={svg} className="absolute top-0 left-0 will-change-transform" role="group" aria-label="Schematic" onClick={() => { if (!drag.current?.moved) onSelect(null) }}>
         <g ref={group}>
           {layout.routes.map((r) => (
-            <Wire key={r.net.name} r={r} sim={!!sim} fresh={isFresh(`net:${r.net.name}`)} selected={selection?.kind === 'net' && selection.id === r.net.name}
+            <Wire key={r.net.name} r={r} sim={!!sim} fresh={isFresh(`net:${r.net.name}`)} selected={selection?.kind === 'net' && selection.id === r.net.name} cutting={selection?.kind === 'net' && selection.id === r.net.name ? (editing?.cutting ?? null) : null}
               onPick={(index) => { if (!drag.current?.moved) onSelect({ kind: 'net', id: r.net.name }, { route: r, index }) }} />
           ))}
           {layout.placed.map((p) => (
             <SchematicSymbol key={p.c.ref} p={p} selected={selection?.kind === 'component' && selection.id === p.c.ref}
               fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} operable={operable?.has(p.c.ref)} onSelect={select} />
           ))}
+          {editing && layout.placed.flatMap((p) => p.pins.map((q) => {
+            const on = circuit.nets.some((n) => n.pins.some((x) => x.ref === p.c.ref && x.pin === q.id))
+            return (
+              <g key={`${p.c.ref}.${q.id}`} data-pin={`${p.c.ref}.${q.id}`} className="group cursor-crosshair">
+                <title>{`${p.c.ref} ${q.name}: drag to connect`}</title>
+                <circle cx={q.x} cy={q.y} r={8} fill="transparent" />
+                <circle cx={q.x} cy={q.y} r={on ? 3 : 4} fill={on ? '#dbe4e4' : '#0d1c21'} stroke={on ? 'none' : '#f0cf56'} strokeWidth={1.6} className="pointer-events-none" />
+                <circle cx={q.x} cy={q.y} r={8} fill="none" stroke="#4cc3e6" strokeWidth={2} className="pointer-events-none opacity-0 group-hover:opacity-100" />
+              </g>
+            )
+          }))}
+          {wire && <g className="pointer-events-none"><path d={`M${wire.start.x} ${wire.start.y}L${wire.to.x} ${wire.to.y}`} stroke="#4cc3e6" strokeWidth={2.5} strokeDasharray={wire.hit ? undefined : '6 5'} strokeLinecap="round" />{wire.hit && <circle cx={wire.to.x} cy={wire.to.y} r={9} fill="none" stroke="#4cc3e6" strokeWidth={2.5} />}</g>}
         </g>
       </svg>
       <button className="btn absolute right-3 bottom-3" onClick={fit}><Icon name="fit" />Fit</button>
@@ -167,7 +266,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
 
 const REST = voltColor(3, 0, 5)
 
-function Wire({ r, sim, fresh, selected, onPick }: { r: Route; sim: boolean; fresh: boolean; selected: boolean; onPick: (i: number) => void }) {
+function Wire({ r, sim, fresh, selected, cutting, onPick }: { r: Route; sim: boolean; fresh: boolean; selected: boolean; cutting: number | null; onPick: (i: number) => void }) {
   return (
     <g data-net={r.net.name} className="cursor-pointer" onClick={(e) => e.stopPropagation()}>
       {r.pieces.map((p, i) => {
@@ -175,6 +274,7 @@ function Wire({ r, sim, fresh, selected, onPick }: { r: Route; sim: boolean; fre
         return (
           <g key={`${d}${i}`} onClick={() => onPick(i)}>
             {selected && <path d={d} stroke="#edf0ee" strokeOpacity={0.35} strokeWidth={9} strokeLinecap="round" />}
+            {cutting === i && <path d={d} stroke="#ff6b5e" strokeWidth={6} strokeOpacity={0.8} strokeLinecap="round" />}
             {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#96a2a5' : REST} strokeWidth={2} strokeLinecap="round" className={fresh ? 'wire-new' : undefined} style={fresh ? { animationDelay: `${Math.min(i * 0.09, 0.9)}s` } : undefined} />}
             <path d={d} stroke="transparent" strokeWidth={14} />
           </g>

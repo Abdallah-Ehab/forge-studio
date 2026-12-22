@@ -1,12 +1,13 @@
 """The live circuit, operated through its tools."""
 
 import base64
+import random
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
-from forge_core.errors import NotFound, ValidationFailed
+from forge_core.errors import ForgeError, NotFound, ValidationFailed
 from forge_core.schemas import Circuit
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
@@ -186,10 +187,11 @@ def test_pins_and_motor(store: ProjectStore) -> None:
 def test_reset_stale_and_unfinished(store: ProjectStore) -> None:
     with pytest.raises(NotFound):
         call(store, "bench_simulate")
-    with pytest.raises(ValidationFailed, match="no circuit"):
-        call(store, "bench_open")
+    assert call(store, "bench_open")["circuit"]["components"] == []  # an empty bench to build on
+    assert call(store, "bench_simulate")["unfinished"] == ["Nothing is connected yet."]
     fill(store, button_led())
-    call(store, "bench_open")
+    assert call(store, "bench_open")["design_changed"]
+    call(store, "bench_open", reset=True)
     call(store, "bench_simulate", changes=[change("SW1.active", True)], duration={"value": 5, "unit": "ms"})
     with pytest.raises(ValidationFailed):
         call(store, "bench_simulate", duration={"value": 2, "unit": "s"})
@@ -199,7 +201,7 @@ def test_reset_stale_and_unfinished(store: ProjectStore) -> None:
     fresh = call(store, "bench_open", reset=True)
     assert not fresh["design_changed"] and fresh["controls"][1]["value"] is False
     out = call(store, "bench_simulate")
-    assert out["error"] and out["problems"] and out["levels"] == []
+    assert out["error"] is None and any("no ground" in u for u in out["unfinished"])
 
 
 @pytest.mark.parametrize("old", ["off", "low", "high", "pwm"])
@@ -231,3 +233,159 @@ def test_a_low_supply_is_not_called_a_limit(store: ProjectStore) -> None:
     out = call(store, "bench_simulate", changes=[change("PS1.output_voltage", 3)])
     rail = next(p for p in out["problems"] if p.startswith("VM rail"))
     assert "but the design needs 6 V" in rail and "limit" not in rail
+
+
+def edit(store: ProjectStore, *operations: dict[str, Any]) -> dict[str, Any]:
+    return call(store, "bench_edit", operations=list(operations))
+
+
+def nets(out: dict[str, Any]) -> dict[str, set[str]]:
+    return {n["name"]: {f"{p['ref']}.{p['pin']}" for p in n["pins"]} for n in out["circuit"]["nets"]}
+
+
+def led(store: ProjectStore) -> float:
+    out = call(store, "bench_simulate")
+    assert out["error"] is None
+    return level(out, "I(D1)")
+
+
+def test_a_circuit_built_from_nothing(store: ProjectStore) -> None:
+    call(store, "bench_open")
+    ohms = {"value": 330, "unit": "ohm"}
+    out = edit(
+        store,
+        {"op": "add", "part_id": "generic-dc-source", "x": 0, "y": 0},
+        {"op": "add", "part_id": "resistor-generic", "x": 6, "y": 0, "value": ohms},
+        {"op": "add", "part_id": "kingbright-wp7113id", "x": 12, "y": 0},
+        {"op": "connect", "a": "PS1.V+", "b": "R1.1"},
+        {"op": "connect", "a": "R1.2", "b": "D1.A"},
+    )
+    assert [c["ref"] for c in out["circuit"]["components"]] == ["PS1", "R1", "D1"]
+    half = call(store, "bench_simulate")
+    assert half["error"] is None and abs(level(half, "I(D1)")) < 1e-6 and half["unfinished"]
+    out = edit(store, {"op": "connect", "a": "D1.K", "b": "PS1.V-"})
+    assert nets(out) == {"N1": {"PS1.V+", "R1.1"}, "N2": {"R1.2", "D1.A"}, "GND": {"D1.K", "PS1.V-"}}
+    done = call(store, "bench_simulate")
+    assert level(done, "I(D1)") == pytest.approx((5 - 1.93) / 330, rel=0.03)
+    assert done["problems"] == [] and done["unfinished"] == []
+    assert store.load_circuit().components == []
+
+
+def test_the_parts_list_leaves_no_trace(store: ProjectStore) -> None:
+    events = list(store.events.read())
+    parts = {p["id"]: p for p in call(store, "bench_parts")["parts"]}
+    assert "resistor-generic" in parts and "skf-608" not in parts  # a bearing has no pins
+    assert parts["resistor-generic"]["can_simulate"] and not parts["tmc2209-stepstick"]["can_simulate"]
+    assert list(store.events.read()) == events
+
+
+def test_cut_and_reconnect(store: ProjectStore) -> None:
+    fill(store, button_led())
+    call(store, "bench_open")
+    call(store, "bench_simulate", changes=[change("SW1.active", True)])
+    assert led(store) > 0.01
+    out = edit(store, {"op": "cut", "net": "LED", "pins": ["D1.A"]})
+    assert "LED" not in nets(out)
+    assert abs(led(store)) < 1e-6
+    edit(store, {"op": "connect", "a": "R1.2", "b": "D1.A"})
+    assert led(store) > 0.01
+    # The supply's side keeps the name, whichever side is named in the cut.
+    edit(store, {"op": "add", "part_id": "resistor-generic", "x": 0, "y": 9})
+    out = edit(store, {"op": "connect", "a": "R2.1", "b": "PS1.V+"})
+    out = edit(store, {"op": "cut", "net": "5V", "pins": ["PS1.V+"]})
+    assert "5V" not in nets(out) and {"R2.1", "SW1.1"} in nets(out).values()
+    assert store.load_circuit().design_hash() == button_led().design_hash()
+
+
+def test_joining_nets_and_a_short_circuit(store: ProjectStore) -> None:
+    fill(store, button_led())
+    call(store, "bench_open")
+    out = edit(store, {"op": "connect", "a": "SW1.2", "b": "PS1.V+"})
+    assert nets(out)["5V"] == {"PS1.V+", "SW1.1", "SW1.2", "R1.1"}
+    assert led(store) > 0.01  # a wire around the button
+    edit(store, {"op": "connect", "a": "PS1.V+", "b": "PS1.V-"})
+    short = call(store, "bench_simulate")
+    assert short["problems"] and any("short" in p.lower() for p in short["problems"])
+    edit(store, {"op": "undo"})
+    assert led(store) > 0.01
+
+
+def test_undo_redo_and_all_or_nothing(store: ProjectStore) -> None:
+    fill(store, button_led())
+    start = call(store, "bench_open")
+    assert not start["can_undo"] and not start["can_redo"]
+    assert all(c["position"] for c in start["circuit"]["components"])
+    edit(store, {"op": "set_value", "ref": "R1", "value": {"value": 1, "unit": "kohm"}})
+    edit(store, {"op": "remove", "ref": "D1"})
+    call(store, "bench_simulate", changes=[change("SW1.active", True)])
+    back = edit(store, {"op": "undo"})
+    assert {c["ref"] for c in back["circuit"]["components"]} == {"PS1", "SW1", "R1", "D1"}
+    assert back["controls"][1]["value"] is True  # undoing an edit doesn't move switches
+    assert back["can_undo"] and back["can_redo"]
+    assert led(store) == pytest.approx(0.0031, rel=0.05)
+    first = edit(store, {"op": "undo"}, {"op": "redo"}, {"op": "redo"})
+    assert "D1" not in {c["ref"] for c in first["circuit"]["components"]} and not first["can_redo"]
+    before = call(store, "bench_open")
+    for bad in (
+        {"op": "connect", "a": "R1.1", "b": "R1.9"},
+        {"op": "remove", "ref": "X9"},
+        {"op": "set_value", "ref": "R1", "value": {"value": 0, "unit": "ohm"}},
+        {"op": "set_value", "ref": "R1", "value": {"value": 1, "unit": "V"}},
+        {"op": "cut", "net": "5V", "pins": ["R1.1"]},
+        {"op": "redo"},
+    ):
+        with pytest.raises(ForgeError):
+            edit(store, {"op": "rotate", "ref": "R1"}, bad)
+    assert call(store, "bench_open") == before
+
+
+def test_parts_without_a_model_are_left_out(store: ProjectStore) -> None:
+    fill(store, button_led())
+    call(store, "bench_open")
+    edit(
+        store,
+        {"op": "add", "part_id": "tmc2209-stepstick", "x": 0, "y": 20},
+        {"op": "connect", "a": "U1.GND", "b": "PS1.V-"},
+    )
+    out = call(store, "bench_simulate", changes=[change("SW1.active", True)])
+    assert out["error"] is None and level(out, "I(D1)") > 0.01
+    assert any("U1 is left out" in u for u in out["unfinished"])
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_random_edits_never_break_the_bench(store: ProjectStore, seed: int) -> None:
+    """Whatever a person clicks together, there is an answer: a result or a reason in words."""
+    rng = random.Random(seed)
+    fill(store, rng.choice([button_led, led_mosfet, dc_motor])())
+    out = call(store, "bench_open")
+    parts = ["resistor-generic", "capacitor-ceramic-generic", "generic-dc-source", "inductor-generic",
+             "irlz44n", "pushbutton-generic", "potentiometer-generic", "arduino-uno-r3"]  # fmt: skip
+    for _ in range(8):
+        pins = [f"{c['ref']}.{p['id']}" for c in out["circuit"]["components"] for p in c["pins"]]
+        wires = [n for n in out["circuit"]["nets"] if len(n["pins"]) > 1]
+        kind = rng.choice(["add", "connect", "connect", "cut", "remove"])
+        if kind == "add":
+            op = {
+                "op": "add",
+                "part_id": rng.choice(parts),
+                "x": rng.randint(-20, 20),
+                "y": rng.randint(-20, 20),
+            }
+        elif kind == "connect":
+            a, b = rng.sample(pins, 2)
+            op = {"op": "connect", "a": a, "b": b}
+        elif kind == "cut" and wires:
+            net = rng.choice(wires)
+            op = {
+                "op": "cut",
+                "net": net["name"],
+                "pins": [f"{net['pins'][0]['ref']}.{net['pins'][0]['pin']}"],
+            }
+        else:
+            op = {"op": "remove", "ref": rng.choice(out["circuit"]["components"])["ref"]}
+            if len(out["circuit"]["components"]) < 3:
+                continue
+        out = edit(store, op)
+        result = call(store, "bench_simulate", duration={"value": 5, "unit": "ms"}, frames=True)
+        print(op, result["error"])
+        assert result["levels"] or result["error"] or result["unfinished"]

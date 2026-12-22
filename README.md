@@ -123,10 +123,13 @@ and stronger models make better designs.
 | Requirements | what the design has to achieve, and what has been proven |
 | Schematic | the circuit, as it is drawn |
 | Circuit sim | current moving through the wires, with voltage and current graphs |
-| Live circuit | a copy of the circuit to play with: press its switches, turn its knobs, change its supply voltage or motor load, and see what happens |
+| Live circuit | a circuit to play with: add parts, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see what happens at once. It starts as a copy of the design, which never changes, or empty |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
+
+Drag the borders between panes to resize them. In a graph, **Signals** chooses what it shows, and dragging or the mouse
+wheel zooms.
 
 **Replay session** steps through everything that happened.
 

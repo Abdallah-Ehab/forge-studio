@@ -298,8 +298,8 @@ export function layoutCircuit(circuit: Circuit, auto?: Map<string, Pt>): Layout 
   })
   const byRef = new Map(placed.map((p) => [p.c.ref, p]))
   const pad = 60
-  const x0 = snap(Math.min(...placed.map((p) => p.box.x0), 1e6) - pad)
-  const y0 = snap(Math.min(...placed.map((p) => p.box.y0), 1e6) - pad)
+  const x0 = snap((placed.length ? Math.min(...placed.map((p) => p.box.x0)) : 0) - pad)
+  const y0 = snap((placed.length ? Math.min(...placed.map((p) => p.box.y0)) : 0) - pad)
   const x1 = snap(Math.max(x0 + 200, ...placed.map((p) => p.box.x1 + (labelBeside(p) ? 60 : 0))) + pad)
   const y1 = snap(Math.max(y0 + 120, ...placed.map((p) => p.box.y1)) + pad)
   const board = new Board(x0, y0, x1, y1)

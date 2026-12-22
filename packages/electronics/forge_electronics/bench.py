@@ -148,3 +148,16 @@ def stimuli(circuit: Circuit, pins: Mapping[str, PinSetting]) -> dict[tuple[Ref,
             None if s.level == "off" else Stimulus(ref=control.ref, pin=pin, kind=s.level, **wave)
         )
     return out
+
+
+def keep_controls(circuit: Circuit, current: Circuit) -> None:
+    """Give the parts of `circuit` the switch and knob positions they have in `current`, in place."""
+    now = {c.ref: c for c in current.components}
+    for instance in circuit.components:
+        other, part = now.get(instance.ref), get_part(instance.component_id)
+        entry = _part_control(instance, part)
+        if entry is None or other is None or other.component_id != instance.component_id:
+            continue
+        value = param(other, part, entry[0])
+        if value is not None and value != param(instance, part, entry[0]):
+            instance.params = {**instance.params, entry[0]: value}

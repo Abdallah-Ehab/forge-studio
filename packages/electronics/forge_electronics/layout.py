@@ -48,7 +48,7 @@ def symbol_kind(c: ComponentInstance) -> str:
     if c.category in simple:
         return simple[c.category]
     if c.category == "semiconductor":
-        return "led" if "led" in c.component_id.lower() else "diode"
+        return "led" if re.search("led|^kingbright-", c.component_id.lower()) else "diode"
     if c.category != "passive":
         return "chip"
     unit = c.value.unit if isinstance(c.value, Quantity) else ""

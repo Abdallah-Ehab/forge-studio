@@ -173,8 +173,11 @@ class _Names:
 
 
 class _Builder:
-    def __init__(self, circuit: Circuit, analysis: Analysis, step: Step | None = None) -> None:
+    def __init__(
+        self, circuit: Circuit, analysis: Analysis, step: Step | None = None, unfinished: bool = False
+    ) -> None:
         self.circuit = circuit
+        self.unfinished = unfinished
         self.step = step
         self.analysis = analysis
         self.names = _Names()
@@ -274,6 +277,9 @@ class _Builder:
         for instance in self.circuit.components:
             self.lines.append(f"* {instance.ref} {instance.component_id}")
             self._component(instance)
+        if self.unfinished:
+            loose = [n for n in self.nodes.values() if n != "0"]
+            self.lines += [f"r{self.names.take(f'loose_{n}')} {n} 0 1g" for n in loose]
         if self.analysis.is_averaged and self.stimuli:
             self.assume(
                 "PWM signals are replaced by their average, so ripple and switching losses aren't simulated"
@@ -660,6 +666,11 @@ def _si(value: Quantity) -> float:
     raise ValidationFailed(f"no SPICE unit for {value}")
 
 
-def build_netlist(circuit: Circuit, analysis: Analysis, step: Step | None = None) -> Netlist:
-    """Generate the netlist. Raises ValidationFailed, naming what is missing, if a part can't be simulated."""
-    return _Builder(circuit, analysis, step).build()
+def build_netlist(
+    circuit: Circuit, analysis: Analysis, step: Step | None = None, unfinished: bool = False
+) -> Netlist:
+    """Generate the netlist. With `unfinished`, nets may float: each gets 1 Gohm to ground.
+
+    Raises ValidationFailed, naming what is missing, if a part can't be simulated.
+    """
+    return _Builder(circuit, analysis, step, unfinished).build()

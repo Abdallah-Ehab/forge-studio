@@ -72,6 +72,7 @@ def main() -> None:
 
     add_bench(workspace, "Button light", button_led())
     add_bench(workspace, "Motor bench", dc_motor())
+    add_bench(workspace, "Blank bench", Circuit())
 
     circuit = dc_motor()
     add_circuit(store, circuit)

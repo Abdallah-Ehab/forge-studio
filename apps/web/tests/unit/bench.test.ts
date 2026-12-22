@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
-import { grow, withPending, type Bench } from '@/lib/bench'
+import { cutAt, freeSpot, grow, parseValue, wireTarget, withPending, type Bench } from '@/lib/bench'
 import { Playback } from '@/state/playback'
 import { RunFrames } from '@/lib/frames'
-import { symbolKind } from '@/lib/graph'
+import { layoutCircuit, symbolKind } from '@/lib/graph'
+import type { Circuit } from '@/types/forge'
 import { zoomed } from '@/components/Scope'
 
 const bench = {
@@ -49,4 +50,41 @@ test('zooming keeps the point under the mouse and stays inside the run', () => {
   const [a, b] = zoomed([0, 0.1], 0, 1e-6, 10, 0.01)!
   expect(a).toBe(0)
   expect(b).toBeCloseTo(0.08)
+})
+
+const twoParts = layoutCircuit({
+  name: 'x', rails: [], subcircuits: [],
+  components: ['R1', 'R2', 'R3'].map((ref, i) => ({
+    ref, component_id: 'resistor-generic', category: 'passive', value: null, params: {}, position: { x: i * 10, y: 0, rotation: 0, mirrored: false },
+    pins: [{ id: '1', name: '1', kind: 'passive' }, { id: '2', name: '2', kind: 'passive' }],
+  })),
+  nets: [{ name: 'A', kind: 'signal', route: [], pins: [{ ref: 'R1', pin: '2' }, { ref: 'R2', pin: '1' }] }],
+} as unknown as Circuit)
+
+test('a wire end finds a pin first, then a wire, then nothing', () => {
+  const pin = twoParts.byRef.get('R3')!.pins[0]!
+  expect(wireTarget(twoParts, { x: pin.x + 6, y: pin.y - 5 }, 'R1.1')?.pin).toBe('R3.1')
+  const [a, b] = [twoParts.byRef.get('R1')!.pins[1]!, twoParts.byRef.get('R2')!.pins[0]!]
+  expect(wireTarget(twoParts, { x: (a.x + b.x) / 2, y: a.y + 4 }, 'R3.1')?.pin).toMatch(/^R[12]\.[12]$/)
+  expect(wireTarget(twoParts, { x: a.x, y: a.y + 90 }, 'R3.1')).toBeNull()
+})
+
+test('cutting a piece names the pins on one side', () => {
+  const route = twoParts.routes[0]!
+  expect(cutAt(route, route.pieces[0]!)).toEqual({ op: 'cut', net: 'A', pins: ['R2.1'] })
+})
+
+test('a new part gets a place of its own', () => {
+  const at = freeSpot(twoParts, { x: 0, y: 0 })
+  for (const p of twoParts.placed) expect(Math.abs(p.x - at.x) > 60 || Math.abs(p.y - at.y) > 40).toBe(true)
+})
+
+test('values are read the way people write them', () => {
+  expect(parseValue('4.7k', 'resistor')).toEqual({ value: 4.7, unit: 'kohm' })
+  expect(parseValue('220 Ω', 'resistor')).toEqual({ value: 220, unit: 'ohm' })
+  expect(parseValue('1 Mohm', 'resistor')).toEqual({ value: 1, unit: 'Mohm' })
+  expect(parseValue('10 µF', 'capacitor')).toEqual({ value: 10, unit: 'uF' })
+  expect(parseValue('100n', 'capacitor')).toEqual({ value: 100, unit: 'nF' })
+  expect(parseValue('0,5 mH', 'inductor')).toEqual({ value: 0.5, unit: 'mH' })
+  for (const bad of ['', 'abc', '0', '-5', '10 V', '10 uF']) expect(parseValue(bad, 'resistor')).toBeNull()
 })

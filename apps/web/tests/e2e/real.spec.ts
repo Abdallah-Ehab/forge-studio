@@ -83,6 +83,80 @@ test('the live circuit drives a motor from controller pins', async ({ page }) =>
   await page.screenshot({ path: 'test-results/bench-motor.png' })
 })
 
+test('a circuit is built, cut and mended with the mouse', async ({ page }) => {
+  await page.goto(`${BASE}/?project=blank-bench`)
+  await openTab(page, 'Live circuit')
+  const bench = page.getByTestId('bench')
+  const problems = page.getByRole('region', { name: 'Problems' })
+  const settled = () => expect(bench).toHaveAttribute('data-busy', 'false')
+  await expect(problems).toContainText('Nothing is connected yet')
+  await page.getByRole('tab', { name: 'Add parts' }).click()
+  await page.getByRole('button', { name: 'Bench supply or test source' }).click()
+  await expect(page.locator('[data-ref=PS1]')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Find a part' }).fill('red led')
+  await page.getByRole('button', { name: '5 mm red LED' }).click()
+  await expect(page.locator('[data-ref=D1]')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Find a part' }).fill('resistor')
+  const surface = (await page.getByRole('group', { name: 'Schematic' }).boundingBox())!
+  await page.getByRole('button', { name: 'Resistor', exact: true }).dragTo(page.getByRole('group', { name: 'Schematic' }), { targetPosition: { x: surface.width / 2, y: surface.height * 0.2 } })
+  await expect(page.locator('[data-ref=R1]')).toBeVisible()
+  await settled()
+
+  const middle = async (sel: string) => { const b = (await page.locator(sel).boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 } }
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 3 })
+    await page.mouse.move(to.x, to.y, { steps: 3 })
+    await page.mouse.up()
+    await settled()
+  }
+  const wire = async (a: string, b: string) => drag(await middle(`[data-pin="${a}"]`), await middle(`[data-pin="${b}"]`))
+  await wire('PS1.V+', 'R1.1')
+  await wire('R1.2', 'D1.A')
+  await expect(problems).toContainText('Not finished')
+  await wire('D1.K', 'PS1.V-')
+  await expect(problems).not.toContainText('Not finished')
+  await expect(problems).toContainText('No limits exceeded')
+  const current = page.getByTestId('scope-A')
+  await expect(current).toContainText(/\d µA/) // through 10 kohm
+
+  await page.locator('[data-ref=R1]').click()
+  const selected = page.getByRole('region', { name: 'Selected part R1' })
+  await selected.getByRole('textbox', { name: 'Value' }).fill('330')
+  await selected.getByRole('textbox', { name: 'Value' }).press('Enter')
+  await expect(current).toContainText(/\d mA/)
+  await expect.poll(() => painted(page, 'canvas.pointer-events-none')).toBeGreaterThan(0.002) // wires and light
+
+  const at = await middle('[data-ref=R1]')
+  await drag(at, { x: at.x + 60, y: at.y - 40 })
+  const moved = await middle('[data-ref=R1]')
+  expect(Math.abs(moved.x - at.x - 60)).toBeLessThan(12)
+  await page.screenshot({ path: 'test-results/bench-built.png' })
+
+  await page.locator('[data-net=N2] path[stroke=transparent]').nth(1).click({ force: true })
+  await page.getByRole('button', { name: 'Cut wire' }).click()
+  await expect(problems).toContainText('Not finished')
+  await expect(current).not.toContainText(/\d mA/)
+  await page.screenshot({ path: 'test-results/bench-cut.png' })
+  await bench.focus()
+  await page.keyboard.press('Control+z')
+  await expect(page.locator('[data-net=N2]')).toHaveCount(1)
+  await expect(current).toContainText(/\d mA/)
+
+  // The same without dragging.
+  await page.locator('[data-ref=R1]').click()
+  await selected.getByRole('button', { name: 'Disconnect R1.2' }).click()
+  await expect(problems).toContainText('Not finished')
+  await selected.getByRole('combobox', { name: 'Connect R1.2 to' }).selectOption('D1.A')
+  await expect(problems).not.toContainText('Not finished')
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.locator('[data-ref=R1]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Start over' }).click()
+  await page.getByRole('button', { name: 'Throw away my changes?' }).click()
+  await expect(page.locator('[data-ref]')).toHaveCount(0)
+})
+
 test('files download without any agent', async ({ page }) => {
   await page.goto(`${BASE}/?project=real-output`)
   await page.getByRole('button', { name: 'Download files' }).click()

@@ -34,6 +34,18 @@ class PartsSearchOut(Model):
     total: int = Field(description="Number of matches, including those over the limit")
 
 
+def summarize(part: Component) -> PartSummary:
+    return PartSummary(
+        id=part.id,
+        category=part.category,
+        name=part.name,
+        description=part.description,
+        params=part.params,
+        verification=part.verification,
+        can_simulate=part.spice is not None or part.category is ComponentCategory.CONNECTOR,
+    )
+
+
 @tool(
     name="parts_search",
     title="Search parts library",
@@ -46,19 +58,7 @@ def parts_search(ctx: ToolContext, inp: PartsSearchIn) -> PartsSearchOut:
     with a holding torque of at least 0.4 N*m. Returns ids, key parameters and whether the data was checked
     against a datasheet, verified parts first. It doesn't search online shops or check stock."""
     found = search_parts(inp.query, inp.category, inp.constraints, inp.verified_only)
-    summaries = [
-        PartSummary(
-            id=p.id,
-            category=p.category,
-            name=p.name,
-            description=p.description,
-            params=p.params,
-            verification=p.verification,
-            can_simulate=p.spice is not None or p.category is ComponentCategory.CONNECTOR,
-        )
-        for p in found[: inp.limit]
-    ]
-    return PartsSearchOut(parts=summaries, total=len(found))
+    return PartsSearchOut(parts=[summarize(p) for p in found[: inp.limit]], total=len(found))
 
 
 class PartsGetIn(Model):
