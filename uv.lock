@@ -598,6 +598,7 @@ name = "forge-api"
 version = "0.1.0"
 source = { editable = "packages/api" }
 dependencies = [
+    { name = "anyio" },
     { name = "fastapi" },
     { name = "forge-core" },
     { name = "forge-tools" },
@@ -606,6 +607,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "anyio", specifier = ">=4.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "forge-core", editable = "packages/core" },
     { name = "forge-tools", editable = "packages/tools" },
