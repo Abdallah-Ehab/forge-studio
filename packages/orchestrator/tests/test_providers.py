@@ -17,6 +17,7 @@ from forge_orchestrator.llm import (
     ToolCall,
     ToolDef,
     ToolResult,
+    same_model,
 )
 from forge_orchestrator.providers.anthropic import AnthropicProvider
 from forge_orchestrator.providers.gemini import GeminiProvider
@@ -182,7 +183,7 @@ def gemini_stream(kind: str) -> bytes:
         "total_output_tokens": 4,
         "total_thought_tokens": 3,
     }
-    done = {"id": "i1", "status": status, "usage": usage}
+    done = {"id": "i1", "status": status, "usage": usage, "model": "test-model"}
     events.append({"event_type": "interaction.completed", "interaction": done})
     return sse(events, "event_type")
 
@@ -232,7 +233,7 @@ class Server:
         return httpx2.Response(
             self.status,
             content=self.body,
-            headers={"content-type": self.content_type, "x-should-retry": "false"},
+            headers={"content-type": self.content_type, "retry-after": "7"},
         )
 
 
@@ -266,6 +267,7 @@ async def test_text(name: str) -> None:
     assert text == done.message.text == "Sizing it."
     assert thinking == "Hmm."
     assert (done.stop, done.message.tool_calls) == ("end", ())
+    assert done.model == ("claude-opus-5-6" if name == "anthropic" else "test-model")
     assert (done.usage.input_tokens, done.usage.cached_tokens, done.usage.output_tokens) == (100, 90, 7)
     sent = json.dumps(server.requests[0])
     assert "Size the tilt motor." in sent and "Be careful." in sent and "Calculates torque." in sent
@@ -336,18 +338,84 @@ async def test_http_errors(name: str, status: int, message: str, kind: str) -> N
     assert caught.value.kind == kind
     assert message in caught.value.message
     assert "test-key" not in caught.value.message
+    assert caught.value.retry_after_s == 7
+    assert len(server.requests) == 1, "only the agent loop retries"
 
 
 async def test_connection_error_and_early_end(name: str) -> None:
+    attempts = []
+
     def refuse(request: httpx2.Request) -> httpx2.Response:
+        attempts.append(request)
         raise httpx2.ConnectError("refused", request=request)
 
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(refuse))
     with pytest.raises(ProviderError) as caught:
         await run(PROVIDERS[name](http_client=client), HELLO)
-    assert caught.value.kind == "connection"
+    assert caught.value.kind == "connection" and len(attempts) == 1
 
     if name != "anthropic":
         half = STREAMS[name]("text")[: len(STREAMS[name]("text")) // 3].rsplit(b"\n\n", 1)[0] + b"\n\n"
         with pytest.raises(ProviderError, match="ended early"):
             await run(PROVIDERS[name](http_client=Server(body=half).client), HELLO)
+
+
+async def test_anthropic_fallback_halfway_through_a_turn() -> None:
+    """The declined model's reasoning and tool call are void; the fallback's are used and sent back."""
+    old, new = "claude-opus-5-6", "claude-opus-4-8"
+    blocks: list[tuple[dict[str, Any], dict[str, Any] | None]] = [
+        (
+            {"type": "thinking", "thinking": "", "signature": ""},
+            {"type": "signature_delta", "signature": "OLD"},
+        ),
+        ({"type": "text", "text": ""}, {"type": "text_delta", "text": "Sizing "}),
+        (
+            {"type": "tool_use", "id": "void", "name": "calc_torque", "input": {}},
+            {"type": "input_json_delta", "partial_json": RAW},
+        ),
+        ({"type": "fallback", "from": {"model": old}, "to": {"model": new}}, None),
+        ({"type": "text", "text": ""}, {"type": "text_delta", "text": "it."}),
+        (
+            {"type": "tool_use", "id": "c1", "name": "calc_torque", "input": {}},
+            {"type": "input_json_delta", "partial_json": RAW},
+        ),
+    ]
+    message = {"id": "m", "type": "message", "role": "assistant", "model": old, "content": []}
+    usage = {"input_tokens": 1, "output_tokens": 1}
+    events: list[dict[str, Any]] = [{"type": "message_start", "message": {**message, "usage": usage}}]
+    for i, (first, delta) in enumerate(blocks):
+        events.append({"type": "content_block_start", "index": i, "content_block": first})
+        if delta:
+            events.append({"type": "content_block_delta", "index": i, "delta": delta})
+        events.append({"type": "content_block_stop", "index": i})
+    events.append({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": usage})
+    events.append({"type": "message_stop"})
+
+    server = Server(body=sse(events, "type"))
+    provider = AnthropicProvider(old, "test-key", http_client=server.client)
+    text, _, done = await run(provider, HELLO)
+    assert text == done.message.text == "Sizing it."
+    assert done.model == new
+    assert [call.id for call in done.message.tool_calls] == ["c1"]
+
+    result = Message("user", tool_results=(ToolResult("c1", "calc_torque", "4 N*m"),))
+    await run(provider, [*HELLO, done.message, result])
+    assert server.requests[1]["model"] == old
+    sent = server.requests[1]["messages"][1]["content"]
+    assert [block["type"] for block in sent] == ["text", "fallback", "text", "tool_use"]
+    assert sent[1] == {"type": "fallback", "from": {"model": old}, "to": {"model": new}}
+
+
+@pytest.mark.parametrize(
+    ("configured", "answered", "same"),
+    [
+        ("gpt-x", "gpt-x-2026-01-31", True),
+        ("gemini-x", "models/gemini-x-001", True),
+        ("llama", "llama:latest", True),
+        ("claude-opus-5", "claude-opus-5-5", False),
+        ("gpt-x", "gpt-x-mini", False),
+        ("llama:70b", "llama:8b", False),
+    ],
+)
+def test_same_model(configured: str, answered: str, same: bool) -> None:
+    assert same_model(configured, answered) is same

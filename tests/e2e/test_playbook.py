@@ -43,7 +43,7 @@ def test_named_tools_are_planned_or_exist() -> None:
     assert named_tools() <= PLANNED | {spec.name for spec in all_tools()}
 
 
-@pytest.mark.xfail(strict=True, reason="waits for the electronics, mechanical and physics tools (E8, X4, X7)")
+@pytest.mark.xfail(strict=True, reason="waits for the electronics and physics tools (E8, X7)")
 def test_named_tools_exist() -> None:
     assert named_tools() - M5 <= {spec.name for spec in all_tools()}
 

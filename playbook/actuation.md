@@ -13,6 +13,9 @@ Choose how each axis moves: the motor, and what sits between the motor and the l
 5. **Margin** with `calc_motor_sizing`. Aim for a safety factor of at least 2 on torque *at the working speed*. Holding
    or stall torque on the box says little about a motor that is turning.
 
+6. **Travel.** Many hobby servos turn 180 degrees or less in total. Compare that with the range the joint needs, after
+   gearing.
+
 ## Present the trade-off
 
 Give 2-3 options that would all meet the requirements. Leave out any that can't, and mention why in one line. For

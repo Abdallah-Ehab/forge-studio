@@ -6,13 +6,18 @@ Build the parts, assemble them, and prove that every driven joint does its job.
 
 1. **Fix the interfaces first**: motor faces, shafts, bearings, screws, the payload mount. Take the dimensions from
    the parts library with `parts_get`.
-2. **Make parts** with `cad_create_part`, using a standard template where one exists. Name every dimension as a
-   parameter, so that a later change is `cad_update_part` and not a rewrite.
+2. **Make parts** with `cad_create_part`. Look in `cad_list_generators` first: gears, bearings, motor envelopes,
+   brackets and fasteners already exist. Write a script only for the shapes that are special to this design, and make
+   every dimension a parameter, so that a later change is `cad_update_part` and not a rewrite.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
-4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits.
-5. **Check collisions** with `assembly_check_interference`, at the ends of travel as well as in the middle.
-6. **Simulate**: `mjsim_build_model`, then `mjsim_run_scenario` with the real payload and the speed from the
+4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits. `assembly_get` shows the
+   result, with the total mass and centre of mass.
+5. **Add motors and loads.** `assembly_set_actuator` puts the motor and gearing approved at G3 on its joint, and
+   `assembly_set_load` adds the payload. Without them a simulation proves nothing.
+6. **Check collisions** with `assembly_check_interference`. It moves one joint at a time, so if two axes can meet, also
+   look at the worst combined pose with `cad_render_views`.
+7. **Simulate**: `mjsim_build_model`, then `mjsim_run_scenario` with the real payload and the speed from the
    requirements. Read the outcome with `mjsim_get_results`.
 
 ## Rules of thumb for 3D-printed parts

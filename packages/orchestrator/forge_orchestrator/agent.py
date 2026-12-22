@@ -29,6 +29,7 @@ from forge_orchestrator.llm import (
     ToolCall,
     ToolDef,
     ToolResult,
+    same_model,
 )
 
 log = logging.getLogger(__name__)
@@ -40,6 +41,7 @@ APPROVAL_TOOL = "workflow_request_approval"
 HIDDEN_TOOLS = {"project_create", "project_list"}  # this agent works on one existing project
 MAX_RESULT_CHARS = 60_000
 CHUNK_INTERVAL_S = 0.15
+MAX_RETRY_AFTER_S = 60.0
 
 # Playbook pages for each stage. AWAITING_APPROVAL has none: the agent is paused.
 STAGE_PAGES: dict[str, tuple[str, ...]] = {
@@ -144,6 +146,7 @@ class AgentSession:
         self._inbox: list[str] = []
         self._latest: list[str] = []  # the input being worked on, kept if the conversation is dropped
         self._pages_given: set[str] = set()
+        self._stand_in: str | None = None  # the model answering in place of the configured one
 
     def post(self, text: str) -> None:
         """Queue input from the user. A running agent sees it before its next step."""
@@ -202,12 +205,18 @@ class AgentSession:
                 # Leave the refused turn out, or every later request would carry it.
                 await self._fail("Provider.refusal", "The model declined to continue with this request.")
                 return
-            self._history.append(done.message)
             calls = done.message.tool_calls
+            # Every call needs an answer or the provider rejects all later requests. So answer them first, and
+            # replace each answer when its call has run: a crash anywhere below leaves a valid conversation.
+            reason = "No result: Forge was interrupted. The call may or may not have run."
+            results = [ToolResult(c.id, c.name, reason, is_error=True) for c in calls]
+            self._history.append(done.message)
+            self._pending.results = results
+            await self._report_model(provider.model, done.model)
             if done.stop == "max_tokens":
                 # Arguments may be cut off, so none of these calls may run. Each still needs an answer.
                 reason = "Not run: your output was cut off at the token limit. Use smaller steps."
-                self._pending.results += [ToolResult(c.id, c.name, reason, is_error=True) for c in calls]
+                results[:] = [ToolResult(c.id, c.name, reason, is_error=True) for c in calls]
                 if not calls:
                     self._pending.texts.append("Your message was cut off at the token limit. Continue.")
                 continues += 1
@@ -220,14 +229,13 @@ class AgentSession:
                     continue  # the user wrote something in the meantime
                 return
             waiting = False
-            for call in calls:  # in order: later calls often depend on earlier ones
+            for i, call in enumerate(calls):  # in order: later calls often depend on earlier ones
                 if waiting:
                     text = "Not run: the project is waiting for the user's decision."
-                    self._pending.results.append(ToolResult(call.id, call.name, text, is_error=True))
+                    results[i] = ToolResult(call.id, call.name, text, is_error=True)
                     continue
-                result = await self._call(client, call, bound)
-                self._pending.results.append(result)
-                waiting = call.name == APPROVAL_TOOL and not result.is_error
+                results[i] = await self._call(client, call, bound)
+                waiting = call.name == APPROVAL_TOOL and not results[i].is_error
             if waiting and not self._inbox:
                 return  # the decision arrives through `post`
         await self._fail(
@@ -236,7 +244,7 @@ class AgentSession:
 
     async def _ask(self, provider: LLMProvider, tools: Sequence[ToolDef], system: str) -> Done:
         for attempt in range(1, self.limits.attempts + 1):
-            speaker, thinking = _Speaker(self), ""
+            speaker, thinking, delay = _Speaker(self), "", 0.0
             try:
                 async for event in provider.stream(self._history, tools, system):
                     if isinstance(event, ThinkingDelta):
@@ -254,10 +262,20 @@ class AgentSession:
                 if not exc.retryable or attempt == self.limits.attempts:
                     raise
                 log.warning("model call failed (%s), retrying", exc.kind)
+                asked = min(exc.retry_after_s or 0, MAX_RETRY_AFTER_S)
+                delay = max(asked, self.limits.retry_delay_s * 2 ** (attempt - 1))
             finally:
                 await speaker.finish()
-            await asyncio.sleep(self.limits.retry_delay_s * 2 ** (attempt - 1))
+            await asyncio.sleep(delay)
         raise AssertionError("unreachable")
+
+    async def _report_model(self, configured: str, answered: str | None) -> None:
+        """Say so in the activity feed when another model answers than the configured one."""
+        stand_in = answered if answered and not same_model(configured, answered) else None
+        if stand_in and stand_in != self._stand_in:
+            text = f"[Forge] {stand_in} is answering instead of the configured model, {configured}."
+            await self.emit("agent.message", AgentMessage(text=text, message_id=uuid.uuid4().hex))
+        self._stand_in = stand_in
 
     def _start_over(self) -> None:
         """The conversation no longer fits. The design is on disk, so a fresh one can pick it up."""
@@ -297,8 +315,8 @@ class AgentSession:
         """Give the agent the pages for the stage it has reached, once."""
         for page in STAGE_PAGES.get(stage, ()):
             if page not in self._pages_given:
-                self._pages_given.add(page)
                 text = await self._read(client, f"forge://playbook/{page}")
+                self._pages_given.add(page)
                 self._pending.texts.insert(0, f"<playbook page={page!r}>\n{text}\n</playbook>")
 
     async def _call(self, client: Client, call: ToolCall, bound: set[str]) -> ToolResult:

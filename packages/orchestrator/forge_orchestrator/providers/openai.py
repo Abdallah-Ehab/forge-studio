@@ -21,7 +21,7 @@ from forge_orchestrator.llm import (
     Usage,
     without_images,
 )
-from forge_orchestrator.providers._common import make_tool_call, status_error
+from forge_orchestrator.providers._common import make_tool_call, retry_after, status_error
 
 NAME = "openai"
 
@@ -79,7 +79,11 @@ class OpenAIProvider:
         self.effort = effort
         self.max_output_tokens = max_output_tokens
         self._caps = ProviderCaps(vision=vision, thinking=thinking, max_context=max_context)
-        self._client = openai.AsyncOpenAI(api_key=api_key, http_client=http_client)
+        self._client = openai.AsyncOpenAI(
+            api_key=api_key,
+            http_client=http_client,
+            max_retries=0,  # the agent loop retries
+        )
 
     def capabilities(self) -> ProviderCaps:
         return self._caps
@@ -132,7 +136,7 @@ class OpenAIProvider:
                     case "error":
                         raise status_error("OpenAI", None, event.message)
         except openai.APIStatusError as exc:
-            raise status_error("OpenAI", exc.status_code, exc.message) from exc
+            raise status_error("OpenAI", exc.status_code, exc.message, retry_after(exc.response)) from exc
         except openai.APIConnectionError as exc:
             raise ProviderError("connection", f"Can't reach OpenAI: {exc}") from exc
         except openai.APIError as exc:
@@ -164,4 +168,5 @@ class OpenAIProvider:
             usage = Usage(final.usage.input_tokens, final.usage.output_tokens, cached or 0)
         items = [item.to_dict(exclude_unset=True, exclude_none=True) for item in final.output]
         native = Native(NAME, self.model, items)
-        return Done(Message("assistant", text, tool_calls=tuple(calls), native=native), stop, usage)
+        message = Message("assistant", text, tool_calls=tuple(calls), native=native)
+        return Done(message, stop, usage, model=final.model)

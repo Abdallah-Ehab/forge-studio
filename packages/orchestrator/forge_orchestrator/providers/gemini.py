@@ -23,7 +23,7 @@ from forge_orchestrator.llm import (
     Usage,
     without_images,
 )
-from forge_orchestrator.providers._common import make_tool_call, status_error
+from forge_orchestrator.providers._common import make_tool_call, retry_after, status_error
 
 NAME = "gemini"
 
@@ -122,7 +122,10 @@ class GeminiProvider:
         self.effort = effort
         self.max_output_tokens = max_output_tokens
         self._caps = ProviderCaps(vision=vision, thinking=thinking, max_context=max_context)
-        options = types.HttpOptions(httpx_async_client=http_client) if http_client else None
+        options = types.HttpOptions(
+            httpx_async_client=http_client,
+            retry_options=types.HttpRetryOptions(attempts=1),  # the agent loop retries
+        )
         self._client = genai.Client(api_key=api_key, http_options=options)
 
     def capabilities(self) -> ProviderCaps:
@@ -176,7 +179,8 @@ class GeminiProvider:
             # The Interactions error classes are private to the SDK, so go by their documented fields.
             status = getattr(exc, "status_code", None)
             if isinstance(status, int):
-                raise status_error("Gemini", status, str(exc)) from exc
+                wait = retry_after(getattr(exc, "response", None))
+                raise status_error("Gemini", status, str(exc), wait) from exc
             if type(exc).__name__ in ("APIConnectionError", "APITimeoutError", "ConnectError", "ReadTimeout"):
                 raise ProviderError("connection", f"Can't reach Gemini: {exc}") from exc
             raise
@@ -195,4 +199,5 @@ class GeminiProvider:
             (used and used.total_cached_tokens) or 0,
         )
         native = Native(NAME, self.model, items)
-        yield Done(Message("assistant", text, tool_calls=tuple(calls), native=native), stop, usage)
+        message = Message("assistant", text, tool_calls=tuple(calls), native=native)
+        yield Done(message, stop, usage, model=final.model)

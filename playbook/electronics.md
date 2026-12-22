@@ -4,12 +4,18 @@ Design the circuit, prove it in simulation, and submit it.
 
 Start from the approved concept: `decision_get_latest` gives the chosen option.
 
+The final motor choice comes later, at G3, but the circuit needs a driver and a supply now. Do a rough torque estimate
+with `calc_load_torque`, pick a likely motor, and choose a driver and supply that would also suit the alternatives.
+Say in the proposal which motors the circuit can drive. That avoids reopening this gate later.
+
 ## Order of work
 
 1. **Power budget first.** `calc_power_budget` with every load at its worst case, motors at stall current. This sets
    the supply, the regulator and the wire sizes.
 2. **Choose parts** with `parts_search`, and read each one's limits with `parts_get`. Don't rely on remembered
    datasheet values. If a part is `unverified`, tell the user.
+   Prefer parts that have a simulation model: the search results show which do. Without one, this gate can't be
+   proven for that part.
 3. **Build in blocks**: power input, regulation, controller, drivers, motors, sensors. Add parts with
    `circuit_add_component` and connect them with `circuit_connect`, one block at a time, so the user can follow.
 4. **Validate** each block with `circuit_validate`, and fix every error before you go on.

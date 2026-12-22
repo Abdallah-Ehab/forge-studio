@@ -1,6 +1,7 @@
 """Helpers shared by the adapters."""
 
 import json
+from typing import Any
 
 from forge_orchestrator.llm import ErrorKind, ProviderError, ToolCall
 
@@ -24,7 +25,17 @@ def make_tool_call(call_id: str, name: str, raw: str) -> ToolCall:
     return ToolCall(call_id, name, arguments)
 
 
-def status_error(provider: str, status: int | None, message: str) -> ProviderError:
+def retry_after(response: Any) -> float | None:
+    """Seconds from a Retry-After header. The HTTP-date form is rare, and our own backoff covers it."""
+    try:
+        return max(0.0, float(response.headers["retry-after"]))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
+def status_error(
+    provider: str, status: int | None, message: str, retry_after_s: float | None = None
+) -> ProviderError:
     kind: ErrorKind
     if any(hint in message.lower() for hint in OVERFLOW_HINTS) or status == 413:
         kind = "context_overflow"
@@ -37,4 +48,4 @@ def status_error(provider: str, status: int | None, message: str) -> ProviderErr
     else:
         kind = "server"
     label = f"HTTP {status}" if status else "error"
-    return ProviderError(kind, f"{provider} {label}: {message}")
+    return ProviderError(kind, f"{provider} {label}: {message}", retry_after_s)

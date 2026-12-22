@@ -2,8 +2,10 @@
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,7 @@ import pytest
 from forge_core import workflow
 from forge_core.schemas import Gate
 from forge_core.store import ProjectStore, Workspace
-from forge_orchestrator import Limits, serve
+from forge_orchestrator import AgentSession, Limits, serve
 from forge_orchestrator.fake import ScriptedProvider, Step, say
 from forge_orchestrator.llm import LLMProvider, ProviderError
 
@@ -297,3 +299,58 @@ async def test_shutdown_cancels_a_running_tool(
         await until(started.is_set)
     assert await asyncio.to_thread(stopped.wait, 2)
     assert states(store)[-1] == "stopped"
+
+
+async def test_says_when_another_model_answers(workspace: Workspace, store: ProjectStore) -> None:
+    def by(model: str, text: str) -> Any:
+        return replace(say(text), model=model)
+
+    steps = [by("other", "A"), by("other", "B"), by("scripted-2026-01-31", "C"), by("other", "D")]
+    async with running(workspace, ScriptedProvider(steps)):
+        for text in "abcd":
+            await chat(store, text)
+    note = "[Forge] other is answering instead of the configured model, scripted."
+    # Once per change, not once per answer.
+    assert [m["text"] for m in events(store, "agent.message")] == ["A", note, "B", "C", "D", note]
+
+
+@pytest.mark.parametrize("crash_at", ["report", "first tool", "second tool"])
+async def test_crash_halfway_leaves_every_call_answered(
+    workspace: Workspace, store: ProjectStore, monkeypatch: pytest.MonkeyPatch, crash_at: str
+) -> None:
+    status = ("project_get_status", {})
+    model = ScriptedProvider([replace(say("", status, status), model="other"), say("Recovered.")])
+    real_call, real_emit = AgentSession._call, AgentSession.emit
+    calls = 0
+
+    async def call(self: AgentSession, *args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if crash_at == ("first tool", "second tool")[min(calls, 2) - 1]:
+            raise OSError("disk full")
+        return await real_call(self, *args)
+
+    async def emit(self: AgentSession, event_type: str, data: Any) -> None:
+        if crash_at == "report" and "[Forge]" in getattr(data, "text", ""):
+            raise OSError("disk full")
+        await real_emit(self, event_type, data)
+
+    monkeypatch.setattr(AgentSession, "_call", call)
+    monkeypatch.setattr(AgentSession, "emit", emit)
+    async with running(workspace, model):
+        await chat(store, "go")
+        assert events(store, "error")[0]["code"] == "InternalError"
+        await chat(store, "continue")
+    asked, answered = model.seen[1][-2:]
+    assert [r.call_id for r in answered.tool_results] == [c.id for c in asked.tool_calls]
+    interrupted = [r.is_error and "interrupted" in r.text for r in answered.tool_results]
+    assert interrupted == [crash_at != "second tool", True]
+    assert "continue" in answered.text
+
+
+async def test_waits_as_long_as_the_provider_asks(workspace: Workspace, store: ProjectStore) -> None:
+    busy = ProviderError("rate_limit", "slow down", retry_after_s=0.3)
+    async with running(workspace, ScriptedProvider([busy, say("Hi.")])):
+        start = time.monotonic()
+        await chat(store, "hello")
+    assert time.monotonic() - start >= 0.3

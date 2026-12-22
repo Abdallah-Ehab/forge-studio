@@ -28,6 +28,7 @@ class ScriptedProvider:
     """Plays its steps in order. A step can be a function of the conversation so far."""
 
     def __init__(self, steps: Iterable[Step], vision: bool = True) -> None:
+        self.model = "scripted"
         self._steps = iter(steps)
         self._caps = ProviderCaps(vision=vision)
         self.seen: list[list[Message]] = []

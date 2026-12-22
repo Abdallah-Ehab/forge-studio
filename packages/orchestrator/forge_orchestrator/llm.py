@@ -1,5 +1,6 @@
 """Provider-neutral messages, events and the LLMProvider protocol."""
 
+import re
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Protocol
@@ -36,7 +37,8 @@ class ToolResult:
 class Native:
     """A provider's own form of an assistant turn.
 
-    Reasoning signatures only survive if the turn is sent back unchanged to the model that wrote it.
+    Reasoning signatures only survive if the turn is sent back unchanged. `model` is the one the request asked
+    for, even if a fallback answered: the next request asks for it again and has to carry the same turn.
     """
 
     provider: str
@@ -93,6 +95,7 @@ class Done:
     message: Message
     stop: StopReason
     usage: Usage = field(default_factory=Usage)
+    model: str | None = None  # the model that actually answered, if the provider says
 
 
 LLMEvent = TextDelta | ThinkingDelta | Done
@@ -108,6 +111,8 @@ class ProviderCaps:
 
 
 class LLMProvider(Protocol):
+    model: str  # as configured
+
     def capabilities(self) -> ProviderCaps: ...
 
     def stream(
@@ -118,14 +123,22 @@ class LLMProvider(Protocol):
 class ProviderError(Exception):
     """A failed model call, with a message that is safe to show the user."""
 
-    def __init__(self, kind: ErrorKind, message: str) -> None:
+    def __init__(self, kind: ErrorKind, message: str, retry_after_s: float | None = None) -> None:
         super().__init__(message)
         self.kind = kind
         self.message = message
+        self.retry_after_s = retry_after_s  # how long the provider asked us to wait
 
     @property
     def retryable(self) -> bool:
         return self.kind in ("rate_limit", "server", "connection")
+
+
+def same_model(configured: str, answered: str) -> bool:
+    """Whether both names mean one model. Providers add a date or tag: `gpt-x` is also `gpt-x-2026-01-31`."""
+    configured, answered = (name.lower().removeprefix("models/") for name in (configured, answered))
+    snapshot = r"(-(\d{3,4}|\d{8}|\d{4}-\d{2}-\d{2})|:latest)?"
+    return re.fullmatch(re.escape(configured) + snapshot, answered) is not None
 
 
 def without_images(messages: Sequence[Message]) -> list[Message]:

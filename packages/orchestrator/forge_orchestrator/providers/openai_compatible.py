@@ -20,7 +20,7 @@ from forge_orchestrator.llm import (
     Usage,
     without_images,
 )
-from forge_orchestrator.providers._common import make_tool_call, status_error
+from forge_orchestrator.providers._common import make_tool_call, retry_after, status_error
 
 OLLAMA_URL = "http://localhost:11434/v1"
 
@@ -84,7 +84,10 @@ class OpenAICompatibleProvider:
         # The SDK insists on a key; local servers ignore it. Passing one also stops the SDK from
         # picking up OPENAI_API_KEY and sending it to this server.
         self._client = openai.AsyncOpenAI(
-            api_key=api_key or "not-needed", base_url=base_url, http_client=http_client
+            api_key=api_key or "not-needed",
+            base_url=base_url,
+            http_client=http_client,
+            max_retries=0,  # the agent loop retries
         )
 
     def capabilities(self) -> ProviderCaps:
@@ -114,10 +117,11 @@ class OpenAICompatibleProvider:
         if limit := opts.get("max_output_tokens", self.max_output_tokens):
             request["max_tokens"] = limit
 
-        text, finish, usage = "", None, Usage()
+        text, finish, usage, answered = "", None, Usage(), None
         calls: dict[int, dict[str, str]] = {}
         try:
             async for chunk in await self._client.chat.completions.create(**request):
+                answered = chunk.model or answered
                 if chunk.usage:
                     details = chunk.usage.prompt_tokens_details
                     cached = (details and details.cached_tokens) or 0
@@ -140,7 +144,8 @@ class OpenAICompatibleProvider:
                         call["name"] = part.function.name or call["name"]
                         call["arguments"] += part.function.arguments or ""
         except openai.APIStatusError as exc:
-            raise status_error(self.base_url, exc.status_code, exc.message) from exc
+            wait = retry_after(exc.response)
+            raise status_error(self.base_url, exc.status_code, exc.message, wait) from exc
         except openai.APIConnectionError as exc:
             raise ProviderError("connection", f"Can't reach {self.base_url}. Is the server running?") from exc
         except openai.APIError as exc:
@@ -157,4 +162,4 @@ class OpenAICompatibleProvider:
             stop = "max_tokens"
         elif finish == "content_filter":
             stop = "refusal"
-        yield Done(Message("assistant", text, tool_calls=tool_calls), stop, usage)
+        yield Done(Message("assistant", text, tool_calls=tool_calls), stop, usage, model=answered)

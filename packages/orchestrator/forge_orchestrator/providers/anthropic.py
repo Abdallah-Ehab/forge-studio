@@ -22,7 +22,7 @@ from forge_orchestrator.llm import (
     Usage,
     without_images,
 )
-from forge_orchestrator.providers._common import status_error
+from forge_orchestrator.providers._common import retry_after, status_error
 
 NAME = "anthropic"
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -95,7 +95,11 @@ class AnthropicProvider:
         self.max_output_tokens = max_output_tokens
         self.fallbacks = fallbacks and model in FALLBACK_MODELS
         self._caps = ProviderCaps(vision=vision, thinking=thinking, max_context=max_context)
-        self._client = anthropic.AsyncAnthropic(api_key=api_key, http_client=http_client)
+        self._client = anthropic.AsyncAnthropic(
+            api_key=api_key,
+            http_client=http_client,
+            max_retries=0,  # the agent loop retries
+        )
 
     def capabilities(self) -> ProviderCaps:
         return self._caps
@@ -131,7 +135,7 @@ class AnthropicProvider:
                             yield ThinkingDelta(event.delta.thinking)
                 final = await stream.get_final_message()
         except anthropic.APIStatusError as exc:
-            raise status_error("Anthropic", exc.status_code, exc.message) from exc
+            raise status_error("Anthropic", exc.status_code, exc.message, retry_after(exc.response)) from exc
         except anthropic.APIConnectionError as exc:
             raise ProviderError("connection", f"Can't reach Anthropic: {exc}") from exc
         except anthropic.APIError as exc:  # an error event in the middle of the stream
@@ -144,6 +148,10 @@ class AnthropicProvider:
         items = [json.loads(block.to_json(exclude_unset=True, exclude_none=True)) for block in final.content]
         for item in items:
             item.pop("parsed_output", None)
+        # If a model declined halfway and a fallback finished the turn, the first model's reasoning and tool
+        # calls are void: they must not run or be sent back. Its text and the boundary marker stay.
+        last = max((i for i, block in enumerate(final.content) if block.type == "fallback"), default=0)
+        items = [x for i, x in enumerate(items) if i >= last or x["type"] in ("text", "fallback")]
         stop: StopReason = "end"
         if final.stop_reason == "tool_use":
             stop = "tool_use"
@@ -159,7 +167,7 @@ class AnthropicProvider:
                 text="".join(block.text for block in final.content if block.type == "text"),
                 tool_calls=tuple(
                     ToolCall(block.id, block.name, dict(block.input))
-                    for block in final.content
+                    for block in final.content[last:]
                     if block.type == "tool_use"
                 ),
                 native=Native(NAME, self.model, items),
@@ -170,4 +178,5 @@ class AnthropicProvider:
                 usage.output_tokens,
                 cached,
             ),
+            model=final.model,
         )
