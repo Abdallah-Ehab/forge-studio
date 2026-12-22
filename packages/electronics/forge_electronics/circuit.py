@@ -94,6 +94,15 @@ def _check_override(part: Component, name: str, value: ParamValue) -> None:
         raise ValidationFailed(f"{part.id}: {name} has no unit; give a plain value")
 
 
+def _check_settings(part: Component, value: ParamValue | None, params: Params) -> None:
+    if value is not None:
+        if "value" not in part.params:
+            raise ValidationFailed(f"{part.id} has a fixed value; override its params instead")
+        _check_override(part, "value", value)
+    for name, item in params.items():
+        _check_override(part, name, item)
+
+
 def add_component(
     circuit: Circuit,
     part_id: str,
@@ -106,12 +115,7 @@ def add_component(
     ref = ref or next_ref(circuit, ref_prefix(part))
     if any(c.ref.lower() == ref.lower() for c in circuit.components):
         raise Conflict(f"ref {ref!r} is already in use")
-    if value is not None:
-        if "value" not in part.params:
-            raise ValidationFailed(f"{part.id} has a fixed value; override its params instead")
-        _check_override(part, "value", value)
-    for name, item in (params or {}).items():
-        _check_override(part, name, item)
+    _check_settings(part, value, params or {})
     try:
         instance = ComponentInstance(
             ref=ref,
@@ -124,6 +128,19 @@ def add_component(
     except ValidationError as exc:
         raise ValidationFailed(f"invalid ref {ref!r}: no spaces, parentheses or dots") from exc
     circuit.components.append(instance)
+    return instance
+
+
+def update_component(
+    circuit: Circuit, ref: str, value: ParamValue | None = None, params: Params | None = None
+) -> ComponentInstance:
+    """Change a component's value or add to its parameter overrides."""
+    instance = find_component(circuit, ref)
+    part = get_part(instance.component_id)
+    _check_settings(part, value, params or {})
+    if value is not None:
+        instance.value = value
+    instance.params = {**instance.params, **(params or {})}
     return instance
 
 
