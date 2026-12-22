@@ -173,10 +173,11 @@ def _size_motors(call: Callable[..., dict[str, Any]]) -> tuple[list[str], dict[s
         ),
         call("calc_motor_curve", component_id=design.TILT_SERVO),
     ]
-    for load, curve in zip(LOADS, curves, strict=True):
-        needed = call("calc_load_torque", load=load)
+    for axis, load, curve in zip(("Pan", "Tilt"), LOADS, curves, strict=True):
+        needed = call("calc_load_torque", title=f"{axis} load torque", load=load)
         sized = call(
             "calc_motor_sizing",
+            title=f"{axis} motor sizing",
             load_torque=needed["result"]["outputs"]["peak_torque"],
             load_speed=qty(60, "deg/s"),
             torque_speed_curve=curve["points"],

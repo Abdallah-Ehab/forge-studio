@@ -157,6 +157,17 @@ def test_g1_needs_a_choice_and_unvalidated_gates_stay_shut(
         _submit(store, Gate.G2)
 
 
+def test_refusal_without_runs_names_everything_missing(store: ProjectStore) -> None:
+    wf.register_evidence_validator(
+        Gate.G2, lambda store, proposal, runs: ["no cited run checks requirement R1"]
+    )
+    _pass(store, Gate.G1)
+    with pytest.raises(ValidationFailed) as caught:
+        wf.request_approval(store, _propose(store, Gate.G2, runs=[]), "agent")
+    first, *others = caught.value.details["problems"]
+    assert "cite a completed, passing run" in first and others == ["no cited run checks requirement R1"]
+
+
 def test_reopen(store: ProjectStore) -> None:
     with pytest.raises(Conflict):
         wf.reopen(store, Gate.G1)
@@ -237,6 +248,7 @@ def test_empty_or_failing_runs_are_never_evidence(
         with pytest.raises(ValidationFailed) as caught:
             wf.request_approval(store, _propose(store, gate, name, [name]), "agent")
         assert "cite a completed, passing run" in caught.value.details["problems"][0]
-    assert seen == []
+    assert seen == [[], [], [], [], ["calc"]]  # the validator still runs, but can't open the gate
+    seen.clear()
     wf.request_approval(store, _propose(store, gate, "ok", ["empty", good.id]), "agent")
     assert seen == [[good.id]]

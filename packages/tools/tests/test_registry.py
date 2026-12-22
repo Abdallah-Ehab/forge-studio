@@ -23,7 +23,7 @@ from forge_tools.registry import InternalError, load_tools, tool
 OPTIONS = [{"id": i, "title": i} for i in "ab"]
 EXPECTED = {
     "project_create", "project_list", "project_get_status", "requirements_set", "proposal_create",
-    "workflow_request_approval", "decision_get_latest",
+    "workflow_request_approval", "decision_get_latest", "playbook_read",
 }  # fmt: skip
 
 
@@ -91,6 +91,18 @@ def test_list_projects(workspace: Workspace) -> None:
     listed = _call(workspace, None, "project_list")["projects"]
     assert [p["id"] for p in listed] == ids[::-1]
     assert listed[0]["stage"] == "INTAKE"
+
+
+def test_playbook(workspace: Workspace) -> None:
+    listed = _call(workspace, None, "playbook_read")
+    assert listed["page"] is None and listed["text"] is None
+    assert {"overview", "electronics"} <= {p["name"] for p in listed["pages"]}
+    for page in listed["pages"]:
+        assert page["title"] in _call(workspace, None, "playbook_read", page=page["name"])["text"]
+    for name in ("nope", "../specs"):
+        with pytest.raises(NotFound) as caught:
+            _call(workspace, None, "playbook_read", page=name)
+        assert "overview" in caught.value.details["pages"]
 
 
 def test_errors(workspace: Workspace, pid: str) -> None:

@@ -5,9 +5,9 @@ import re
 from fastmcp import Client
 from forge_core.schemas import Stage
 from forge_core.store import Workspace
-from forge_mcp import build_server, playbook
+from forge_mcp import build_server
 from forge_orchestrator.agent import STAGE_PAGES
-from forge_tools import all_tools
+from forge_tools import all_tools, playbook
 
 # The complete tool set. Not every tool exists yet.
 PLANNED = set(
@@ -59,3 +59,5 @@ async def test_served_over_mcp(tmp_path) -> None:  # type: ignore[no-untyped-def
         for page in playbook.pages():
             content = await client.read_resource(f"forge://playbook/{page}")
             assert content[0].text == playbook.read(page)  # pyright: ignore[reportAttributeAccessIssue]
+            result = await client.call_tool("playbook_read", {"page": page})
+            assert result.structured_content and result.structured_content["text"] == playbook.read(page)

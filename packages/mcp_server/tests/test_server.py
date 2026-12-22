@@ -142,8 +142,7 @@ async def test_resources_and_prompts(client: Client) -> None:
         assert text.startswith(f"# {page['title']}\n")
         assert page["uri"] in told
     assert len(told) < 2000  # some clients cut longer instructions
-    folder = Path(told.rpartition(": ")[2]).parent
-    assert (folder / "electronics.md").is_file()
+    assert "playbook_read" in told
 
     assert {p.name for p in await client.list_prompts()} == {"forge_start_project", "forge_resume"}
     prompt = await client.get_prompt("forge_start_project", {"description": "a pan-tilt mount"})

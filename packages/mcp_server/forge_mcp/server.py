@@ -6,10 +6,10 @@ from typing import Any
 
 from fastmcp import FastMCP
 from fastmcp.server.http import StarletteWithLifespan
+from forge_tools import playbook
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from forge_mcp import playbook
 from forge_mcp.backend import Backend
 from forge_mcp.prompts import add_prompts
 from forge_mcp.resources import add_resources
@@ -25,10 +25,9 @@ _INTRO = (
 def instructions() -> str:
     """What every client is told on connecting, whether or not it can read resources."""
     pages = "\n".join(f"- {playbook.uri(p)}: {playbook.title(p)}" for p in playbook.pages())
-    folder = playbook.playbook_dir()
     return (
         f"{_INTRO}\n\nPlaybook pages, as MCP resources:\n{pages}\n\n"
-        f"If you can't read MCP resources, the same pages are files: {folder}/<page>.md"
+        "If you can't read resources, the playbook_read tool returns the same pages, e.g. electronics."
     )
 
 

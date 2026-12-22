@@ -1,8 +1,7 @@
 """MCP prompts: the playbook entry points."""
 
 from fastmcp import FastMCP
-
-from forge_mcp import playbook
+from forge_tools import playbook
 
 
 def add_prompts(server: FastMCP) -> None:

@@ -27,7 +27,7 @@ SEGMENTS: tuple[tuple[tuple[Stage, ...], Gate | None], ...] = (
 EvidenceValidator = Callable[[ProjectStore, Proposal, list[SimRun]], list[str]]
 """`fn(store, proposal, runs)` returns the problems found, in words the agent can act on.
 
-`runs` holds the only runs that may count as evidence; never look for others in the store.
+`runs` holds the only runs that may count as evidence; never look for others in the store. It can be empty.
 """
 
 # Simulations that G2 and G4 can't do without.
@@ -91,10 +91,13 @@ def _check_evidence(store: ProjectStore, proposal: Proposal) -> None:
         raise ValidationFailed(f"no evidence validator is registered for {proposal.gate}")
     runs = usable_runs(store, proposal)
     kinds = _REQUIRED_KINDS.get(proposal.gate)
+    problems = []
     if kinds and not any(run.kind in kinds for run in runs):
-        problems = [f"cite a completed, passing run with checks; accepted kinds: {', '.join(sorted(kinds))}"]
-    else:
-        problems = [problem for fn in validators.values() for problem in fn(store, proposal, runs)]
+        problems.append(
+            f"cite a completed, passing run with checks; accepted kinds: {', '.join(sorted(kinds))}"
+        )
+    # Also without a usable run, so that the agent learns everything that is missing.
+    problems += [problem for fn in validators.values() for problem in fn(store, proposal, runs)]
     if problems:
         raise ValidationFailed(f"not enough evidence for {proposal.gate}", {"problems": problems})
 

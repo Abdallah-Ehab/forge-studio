@@ -533,8 +533,6 @@ def circuit_evidence(store: ProjectStore, proposal: Proposal, runs: list[SimRun]
         problems.append(f"the circuit has changed since {', '.join(stale)}; simulate it again")
     if current and all(r.kind is SimKind.SPICE_AC for r in current):
         problems.append("a frequency sweep checks no ratings; add an operating point or transient run")
-    if not current and not stale:
-        problems.append("cite a passing simulation of the circuit")
     for requirement in store.load_requirements():
         if "electrical" not in {t.lower() for t in requirement.tags}:
             continue

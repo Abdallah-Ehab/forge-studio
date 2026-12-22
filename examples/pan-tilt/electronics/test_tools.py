@@ -217,7 +217,9 @@ def g2(call: Call, store: ProjectStore, *runs: str) -> str:
 def test_g2_refuses_missing_failing_and_stale_evidence(call: Call, store: ProjectStore) -> None:
     set_requirement(store, metric="V(OUT)", target=qty(2.5, "V"))
     divider(call)
-    assert "cite a completed, passing run" in g2(call, store)
+    nothing_cited = g2(call, store)
+    assert "cite a completed, passing run" in nothing_cited
+    assert "no cited run checks requirement E-1 (Output)" in nothing_cited
 
     call("circuit_update_component", ref="R2", value=qty(2, "kohm"))
     failing = call("spice_run", analysis=OP)
