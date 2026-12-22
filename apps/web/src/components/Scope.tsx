@@ -5,6 +5,7 @@ import { TRACES } from '@/lib/colors'
 import type { RunFrames } from '@/lib/frames'
 import { si } from '@/lib/units'
 import type { Playback } from '@/state/playback'
+import { Divider, usePaneSize } from './Panes'
 import { Menu, useResize } from './ui'
 
 export interface Trace { channel: string; slot: number }
@@ -48,6 +49,7 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
   const head = useRef<HTMLDivElement | null>(null)
   const readouts = useRef(new Map<string, HTMLElement>())
   const [hover, setHover] = useState<number | null>(null)
+  const names = usePaneSize('signals')
   const small = run.duration < 1
   const [limits, setLimits] = useState<[number, number] | null>(null)
   const now = useRef({ zoom, onZoom, limits })
@@ -135,8 +137,8 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
   }, [hover, run, unit, scale, playback])
 
   return (
-    <section aria-label={title} data-testid={`scope-${unit}`} className="grid min-h-0 grid-cols-[200px_1fr] border-t border-edge">
-      <div className="overflow-y-auto bg-panel px-3 py-2">
+    <section aria-label={title} data-testid={`scope-${unit}`} className="flex min-h-0 min-w-0 border-t border-edge">
+      <div className="w-[200px] max-w-[70%] shrink-0 overflow-y-auto bg-panel px-3 py-2" style={{ width: names }}>
         <div className="flex items-center gap-1">
           <h3 className="mr-auto text-sm font-semibold">{title}</h3>
           {zoom && onZoom && <button className="rounded border border-edge2 bg-raised px-1.5 text-xs leading-5 hover:border-dim" onClick={() => onZoom(null)}>Show all</button>}
@@ -148,16 +150,17 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
         </div>
         <ul className="mt-1">
           {traces.map((t) => (
-            <li key={t.channel} className="flex items-center gap-1.5 text-sm">
-              <span className="h-0.5 w-3.5 shrink-0" style={{ background: TRACES[t.slot] }} />
-              <span className="min-w-0 truncate" title={t.channel}>{traceLabel(t.channel)}</span>
-              <span className="ml-auto h-4 w-[74px] shrink-0 text-right font-read text-xs leading-4 whitespace-nowrap [contain:strict]" ref={(el) => { if (el) readouts.current.set(t.channel, el); else readouts.current.delete(t.channel) }} />
+            <li key={t.channel} className="flex items-start gap-1.5 text-sm">
+              <span className="mt-2.5 h-0.5 w-3.5 shrink-0" style={{ background: TRACES[t.slot] }} />
+              <span className="min-w-0 [overflow-wrap:anywhere]" title={t.channel}>{traceLabel(t.channel)}</span>
+              <span className="mt-0.5 ml-auto h-4 w-[74px] shrink-0 text-right font-read text-xs leading-4 whitespace-nowrap [contain:strict]" ref={(el) => { if (el) readouts.current.set(t.channel, el); else readouts.current.delete(t.channel) }} />
               {onRemove && <button className="px-1 text-dim hover:text-ink" aria-label={`Remove ${t.channel}`} onClick={() => onRemove(t.channel)}>×</button>}
             </li>
           ))}
         </ul>
       </div>
-      <div ref={box} className="screen min-w-0 overflow-hidden" />
+      <Divider id="signals" label="Width of the signal names" axis="x" sizes="before" min={150} rest={160} />
+      <div ref={box} className="screen min-w-0 flex-1 overflow-hidden" />
     </section>
   )
 }

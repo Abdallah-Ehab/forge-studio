@@ -29,6 +29,15 @@ test('panes are resized by dragging and by keyboard, and keep their size', async
   await page.keyboard.press('Shift+ArrowUp')
   await expect.poll(graph).toBeGreaterThan(small + 50)
 
+  const names = async (id: string) => page.getByTestId(id).locator('> div').first().evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  const wide = await names('scope-V')
+  const line = (await page.getByTestId('scope-A').getByRole('separator', { name: 'Width of the signal names' }).boundingBox())!
+  await page.mouse.move(line.x, line.y + 30)
+  await page.mouse.down()
+  await page.mouse.move(line.x + 90, line.y + 30, { steps: 4 })
+  await page.mouse.up()
+  expect([await names('scope-V'), await names('scope-A')]).toEqual([wide + 90, wide + 90]) // both graphs stay lined up
+
   await page.reload()
   expect(await width('Agent')).toBe(before - 60)
   await page.mouse.dblclick((await handle.boundingBox())!.x, 400)

@@ -80,6 +80,14 @@ test('the live circuit drives a motor from controller pins', async ({ page }) =>
   await expect(page.getByTestId('bench')).toHaveAttribute('data-busy', 'false')
   await expect(page.getByRole('region', { name: 'Problems' })).not.toContainText('wasn’t')
   await expect(page.getByTestId('scope-A')).toContainText(/M1\s*-?[\d.]+ m?A/) // the clock runs
+  // Long names wrap instead of being cut off.
+  const amps = page.getByTestId('scope-A')
+  await amps.getByRole('button', { name: 'Current graph settings' }).click()
+  await page.getByRole('dialog').getByRole('checkbox', { name: 'U2 AOUT1' }).check()
+  await page.keyboard.press('Escape')
+  const name = amps.getByTitle('I(U2.AOUT1)')
+  await expect(name).toBeVisible()
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   await page.screenshot({ path: 'test-results/bench-motor.png' })
 })
 

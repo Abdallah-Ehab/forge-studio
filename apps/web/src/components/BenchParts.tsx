@@ -81,7 +81,7 @@ export function BenchPart({ c, circuit, library, edit }: { c: ComponentInstance;
         const net = netOf.get(id)
         return (
           <li key={p.id} className="flex items-center gap-1.5">
-            <span className="w-12 shrink-0 truncate" title={p.name || p.id}>{p.name || p.id}</span>
+            <span className="w-1/4 shrink-0 [overflow-wrap:anywhere]">{p.name || p.id}</span>
             <select aria-label={`Connect ${id} to`} className="field min-w-0 flex-1 py-0.5" value="" onChange={(e) => { if (e.target.value) edit({ op: 'connect', a: id, b: e.target.value }) }}>
               <option value="">{net ? `on ${net.name}` : 'not connected'}</option>
               {all.filter((o) => o.id !== id && (!net || netOf.get(o.id) !== net)).map((o) => <option key={o.id} value={o.id}>connect to {o.label}</option>)}
