@@ -1,0 +1,113 @@
+- id: skf-608
+  category: mechanical
+  name: 608 ball bearing
+  description: Deep groove ball bearing, 8 x 22 x 7 mm, open.
+  manufacturer: SKF
+  mpn: "608"
+  params:
+    mechanical_type: radial_bearing
+    bore: !q 8 mm
+    outer_diameter: !q 22 mm
+    width: !q 7 mm
+    dynamic_load_rating: !q 3.45 kN
+    static_load_rating: !q 1.37 kN
+  model_3d: "generator:radial_bearing"
+  verification: verified
+  source_urls: ["https://ie.rs-online.com/web/p/ball-bearings/2867530"]
+  notes: ["Ratings from a distributor's listing of the SKF part."]
+
+- id: lm8uu-generic
+  category: mechanical
+  name: LM8UU linear bearing
+  description: Linear ball bearing for 8 mm rods, 15 mm outside, 24 mm long.
+  params: {mechanical_type: linear_bearing, bore: !q 8 mm, outer_diameter: !q 15 mm, length: !q 24 mm}
+  model_3d: "generator:linear_bearing"
+  verification: unverified
+  source_urls: ["https://adafruit.com/product/1181"]
+  notes: ["Unverified: distributors list dynamic ratings from 176 to 274 N, so no rating is given here."]
+
+- id: adafruit-1251
+  category: mechanical
+  name: GT2 pulley, 20 teeth, 5 mm bore
+  description: Aluminium timing pulley for 6 mm wide GT2 belt.
+  manufacturer: Adafruit
+  mpn: "1251"
+  params:
+    mechanical_type: gt2_pulley
+    teeth: 20
+    belt_pitch: !q 2 mm
+    belt_width: !q 6 mm
+    bore: !q 5 mm
+    outer_diameter: !q 16 mm
+    mass: !q 6 g
+  model_3d: "generator:gt2_pulley"
+  verification: verified
+  source_urls: ["https://www.adafruit.com/product/1251"]
+  notes: ["Adafruit no longer stocks it; the same size is widely sold."]
+
+- id: pololu-2688
+  category: mechanical
+  name: Nut for Tr8x8(P2) lead screw
+  description: Copper-alloy flanged nut with four M3 holes, for Tr8x8(P2) rods (8 mm lead, 2 mm pitch).
+  manufacturer: Pololu
+  mpn: "2688"
+  params: {mechanical_type: lead_screw_nut, screw_diameter: !q 8 mm, lead: !q 8 mm, thread_pitch: !q 2 mm, mass: !q 12 g}
+  model_3d: "generator:lead_screw_nut"
+  verification: verified
+  source_urls: ["https://www.pololu.com/product/2688/specs"]
+  notes: ["Lead and pitch follow from the thread designation Tr8x8(P2). Not spring-loaded, so it has backlash."]
+
+- id: lead-screw-tr8x8-generic
+  category: mechanical
+  name: Tr8x8(P2) lead screw
+  description: 8 mm trapezoidal screw, 4 starts, 2 mm pitch, 8 mm lead.
+  params: {mechanical_type: lead_screw, diameter: !q 8 mm, lead: !q 8 mm, thread_pitch: !q 2 mm, starts: 4}
+  model_3d: "generator:lead_screw"
+  verification: unverified
+  source_urls: ["https://www.ratrig.com/acme-8mm-lead-screw.html"]
+  notes: ["Generic: cut to length. Not self-locking at common friction values; check with calc_drivetrain."]
+
+- id: gt2-belt-6mm-generic
+  category: mechanical
+  name: GT2 belt, 6 mm wide
+  description: Toothed belt, 2 mm pitch, sold by length.
+  params: {mechanical_type: belt, belt_pitch: !q 2 mm, belt_width: !q 6 mm}
+  model_3d: "generator:belt_loop"
+  verification: unverified
+  notes: ["Generic: working tension depends on the maker, so none is given here."]
+
+- id: extrusion-2020-generic
+  category: mechanical
+  name: 2020 aluminium extrusion
+  description: 20 x 20 mm T-slot profile, cut to length.
+  params: {mechanical_type: extrusion, width: !q 20 mm, height: !q 20 mm}
+  model_3d: "generator:extrusion"
+  verification: unverified
+  notes: ["Generic: slot shape and mass per metre differ between makers."]
+
+- id: screw-m3-generic
+  category: mechanical
+  name: M3 socket head cap screw
+  description: Metric cap screw with a 0.5 mm coarse thread; set the length on the part.
+  params: {mechanical_type: screw, size: M3, diameter: !q 3 mm, thread_pitch: !q 0.5 mm}
+  model_3d: "generator:cap_screw"
+  verification: unverified
+  notes: ["Generic: ISO coarse thread. Strength class depends on the screw you buy."]
+
+- id: screw-m4-generic
+  category: mechanical
+  name: M4 socket head cap screw
+  description: Metric cap screw with a 0.7 mm coarse thread; set the length on the part.
+  params: {mechanical_type: screw, size: M4, diameter: !q 4 mm, thread_pitch: !q 0.7 mm}
+  model_3d: "generator:cap_screw"
+  verification: unverified
+  notes: ["Generic: ISO coarse thread. Strength class depends on the screw you buy."]
+
+- id: screw-m5-generic
+  category: mechanical
+  name: M5 socket head cap screw
+  description: Metric cap screw with a 0.8 mm coarse thread; set the length on the part.
+  params: {mechanical_type: screw, size: M5, diameter: !q 5 mm, thread_pitch: !q 0.8 mm}
+  model_3d: "generator:cap_screw"
+  verification: unverified
+  notes: ["Generic: ISO coarse thread. Strength class depends on the screw you buy."]

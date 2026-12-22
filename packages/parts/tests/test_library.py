@@ -12,8 +12,8 @@ def ids(parts: list[Component]) -> set[str]:
 
 
 def test_library_covers_the_starter_set() -> None:
-    assert len(PARTS) >= 40
-    assert {p.category for p in PARTS} >= set(ComponentCategory) - {ComponentCategory.MECHANICAL}
+    assert len(PARTS) >= 55
+    assert {p.category for p in PARTS} == set(ComponentCategory)
 
 
 @pytest.mark.parametrize("part", PARTS, ids=lambda p: p.id)
@@ -23,7 +23,8 @@ def test_part_is_honest_and_complete(part: Component) -> None:
         assert any(s and s.startswith(("https://", "http://")) for s in sources)
     else:
         assert part.notes, "say why it is unverified"
-    assert part.pins and part.description
+    assert part.description
+    assert bool(part.pins) == (part.category is not ComponentCategory.MECHANICAL)
     if part.spice:
         for value in part.spice.params.values():
             assert isinstance(value, str) and value.startswith("$"), "model values must come from params"
@@ -67,7 +68,7 @@ def test_search_words_category_and_max() -> None:
 
 def test_parts_without_the_parameter_do_not_match() -> None:
     found = search_parts("servo", constraints=[ParamConstraint(name="stall_current", max=q("5 A"))])
-    assert ids(found) == {"towerpro-mg996r"}
+    assert ids(found) == {"towerpro-mg996r", "robotis-xl430-w250-t"}  # not the SG90
 
 
 def test_verified_first_and_only() -> None:
@@ -92,3 +93,22 @@ def test_unknown_part_and_path_escape() -> None:
 def test_results_are_copies() -> None:
     get_part("irlz44n").params.clear()
     assert get_part("irlz44n").params
+
+
+@pytest.mark.parametrize(
+    "limit, expected",
+    [
+        (ParamConstraint(name="motor_type", equals="smart_servo"), {"robotis-xl430-w250-t"}),
+        (ParamConstraint(name="motor_type", equals="bldc"), {"iflight-gm4108h-120t"}),
+        (ParamConstraint(name="max_force", min=q("50 N")), {"actuonix-l16-100-63-12-p"}),
+        (ParamConstraint(name="holding_torque", min=q("1 N*m")), {"pololu-1474"}),
+        (ParamConstraint(name="dynamic_load_rating", min=q("3000 N")), {"skf-608"}),
+        (ParamConstraint(name="lead", equals=q("8 mm")), {"pololu-2688", "lead-screw-tr8x8-generic"}),
+    ],
+)
+def test_actuators_and_mechanical_parts_are_searchable(limit: ParamConstraint, expected: set[str]) -> None:
+    assert ids(search_parts(constraints=[limit])) == expected
+
+
+def test_mechanical_parts_are_found_by_word() -> None:
+    assert "skf-608" in ids(search_parts("bearing", ComponentCategory.MECHANICAL))

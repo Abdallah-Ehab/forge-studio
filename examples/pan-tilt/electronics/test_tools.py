@@ -65,7 +65,7 @@ def test_parts_tools_need_no_project(workspace: Workspace) -> None:
     ctx = ToolContext(workspace)
     limit = {"name": "holding_torque", "min": qty(0.4, "N*m")}
     found = call_tool("parts_search", {"query": "stepper", "constraints": [limit]}, ctx)
-    assert [p["id"] for p in found["parts"]] == ["stepperonline-17hs19-2004s1"] and found["total"] == 1
+    assert {p["id"] for p in found["parts"]} == {"stepperonline-17hs19-2004s1", "pololu-1474"}
     assert call_tool("parts_search", {"limit": 3}, ToolContext(workspace))["total"] > 40
     part = call_tool("parts_get", {"part_id": "tmc2209-stepstick"}, ToolContext(workspace))["part"]
     assert part["verification"] == "unverified"

@@ -304,15 +304,19 @@ def _describe(analysis: Analysis) -> Params:
     return settings
 
 
-def _requirement_key(id: str) -> str:
-    """Where a run records the requirement it checked. The G4 evidence uses the same form."""
+def requirement_key(id: str) -> str:
+    """Where a run records the requirement it checked. Shared with the G4 evidence."""
     return f"requirement({id})"
 
 
-def _requirement_hash(r: Requirement) -> str:
+def requirement_hash(r: Requirement) -> str:
     """Changes with anything that affects what counts as meeting the requirement. The text is included because
     it is all that defines a requirement without a numeric target."""
     return content_hash([r.text, r.metric, r.comparator, r.target, r.tolerance, r.priority])
+
+
+# Old names, until forge_tools/physics.py uses the new ones.
+_requirement_key, _requirement_hash = requirement_key, requirement_hash
 
 
 def _structural(issues: list[CircuitIssue]) -> list[str]:
@@ -370,7 +374,7 @@ def spice_run(ctx: ToolContext, inp: SpiceRunIn) -> SpiceRunOut:
         checked = {id for c in run.checks for id in c.requirement_ids}
         for requirement in requirements:
             if requirement.id in checked:
-                run.parameters[_requirement_key(requirement.id)] = _requirement_hash(requirement)
+                run.parameters[requirement_key(requirement.id)] = requirement_hash(requirement)
         if run.kind is not SimKind.SPICE_AC:
             for batch in frame_batches(run.id, waves, analysis):
                 ctx.check_cancelled()
@@ -530,11 +534,11 @@ def circuit_evidence(store: ProjectStore, proposal: Proposal, runs: list[SimRun]
     for requirement in store.load_requirements():
         if "electrical" not in {t.lower() for t in requirement.tags}:
             continue
-        id, now = requirement.id, _requirement_hash(requirement)
+        id, now = requirement.id, requirement_hash(requirement)
         found = [r for r in current if any(c.passed and id in c.requirement_ids for c in r.checks)]
         if not found:
             problems.append(f"no cited run checks requirement {id} ({requirement.text})")
-        elif all(r.parameters.get(_requirement_key(id)) != now for r in found):
+        elif all(r.parameters.get(requirement_key(id)) != now for r in found):
             runs_named = ", ".join(r.id for r in found)
             problems.append(f"requirement {id} has changed since {runs_named}; simulate again")
     return problems

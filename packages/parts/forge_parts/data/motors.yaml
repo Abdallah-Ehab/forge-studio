@@ -36,18 +36,20 @@
     motor_type: stepper_bipolar
     frame: NEMA17
     rated_current: !q 1.2 A
-    rated_voltage: !q 4 V
-    winding_resistance: !q 3.3 ohm
-    winding_inductance: !q 2.8 mH
+    winding_resistance: !q 6.6 ohm
+    half_winding_inductance: !q 2.8 mH
     holding_torque: !q 3.2 kgf*cm
     step_angle: !q 1.8 deg
   pins: [A+ passive, A- passive, B+ passive, B- passive]
   spice: *stepper
   suppliers: [{name: Pololu, url: "https://www.pololu.com/product/1200", sku: "1200"}]
   verification: verified
-  source_urls: ["https://www.pololu.com/product/1200"]
+  source_urls:
+    - https://www.pololu.com/product/1200
+    - https://forum.pololu.com/viewtopic.php?f=15&t=9235
   notes:
     - "The two centre taps are left out; A is the red-blue coil and B the black-green coil."
+    - "Pololu's page lists 3.3 ohm, 2.8 mH and 4 V. Its staff state 6.6 ohm across the whole coil, so those are half-coil values. The whole coil's inductance isn't published; it is 2 to 4 times the half's, so set winding_inductance from a measurement to simulate this motor."
     - "Assumed: back-EMF is not simulated, so current rise at high step rates is optimistic."
 
 - id: 28byj-48-5v
@@ -213,3 +215,122 @@
     - "Unverified: no source gives running or stall current. Set running_current and stall_current on the instance (measure them) before simulating."
     - "Sources disagree on torque: some list 1.2 kg*cm. Travel is from the second source."
     - "Assumed: the servo is a current load proportional to supply voltage; its position loop isn't simulated."
+
+- id: pololu-1474
+  category: motor
+  name: NEMA 23 stepper, 13 kg*cm, 2.8 A
+  description: Bipolar hybrid stepper, 56.4 x 56.4 x 56 mm, 1.8 degree steps, 6.35 mm D shaft.
+  manufacturer: Pololu
+  mpn: "1474"
+  params:
+    motor_type: stepper_bipolar
+    frame: NEMA23
+    rated_current: !q 2.8 A
+    rated_voltage: !q 2.5 V
+    winding_resistance: !q 0.9 ohm
+    winding_inductance: !q 2.5 mH
+    holding_torque: !q 13 kgf*cm
+    step_angle: !q 1.8 deg
+    body_length: !q 56 mm
+    mass: !q 700 g
+  pins: [A+ passive, A- passive, B+ passive, B- passive]
+  spice: *stepper
+  suppliers: [{name: Pololu, url: "https://www.pololu.com/product/1474", sku: "1474"}]
+  verification: verified
+  source_urls: ["https://www.pololu.com/product/1474/specs"]
+  notes:
+    - "Current is per phase. Pololu's page gives no rotor inertia."
+    - "Assumed: back-EMF is not simulated, so current rise at high step rates is optimistic."
+
+- id: pololu-1209
+  category: motor
+  name: NEMA 14 stepper, 1.4 kg*cm, 1 A
+  description: Bipolar hybrid stepper, 35 x 35 x 36 mm, 1.8 degree steps, 5 mm D shaft.
+  manufacturer: Pololu
+  mpn: "1209"
+  params:
+    motor_type: stepper_bipolar
+    frame: NEMA14
+    rated_current: !q 1.0 A
+    rated_voltage: !q 2.7 V
+    winding_resistance: !q 2.7 ohm
+    winding_inductance: !q 4.3 mH
+    holding_torque: !q 1.4 kgf*cm
+    step_angle: !q 1.8 deg
+    body_length: !q 36 mm
+    mass: !q 180 g
+  pins: [A+ passive, A- passive, B+ passive, B- passive]
+  spice: *stepper
+  suppliers: [{name: Pololu, url: "https://www.pololu.com/product/1209", sku: "1209"}]
+  verification: verified
+  source_urls: ["https://www.pololu.com/product/1209/specs"]
+  notes:
+    - "Current is per phase. Pololu's page gives no rotor inertia."
+    - "Assumed: back-EMF is not simulated, so current rise at high step rates is optimistic."
+
+- id: robotis-xl430-w250-t
+  category: motor
+  name: DYNAMIXEL XL430-W250-T smart servo
+  description: Serial-bus servo with position, speed and load feedback, 1.5 N*m stall at 12 V, 360 degrees or multi-turn.
+  manufacturer: ROBOTIS
+  mpn: XL430-W250-T
+  params:
+    motor_type: smart_servo
+    supply_voltage_min: !q 6.5 V
+    supply_voltage_max: !q 12 V
+    rated_voltage: !q 12 V
+    stall_current: !q 1.4 A
+    stall_torque: !q 1.5 N*m
+    speed: !q 61 rpm
+    gear_ratio: 258.5
+    mass: !q 57.2 g
+  pins: [GND ground, VDD power_in, DATA bidirectional]
+  verification: verified
+  datasheet_url: https://emanual.robotis.com/docs/en/dxl/x/xl430-w250/
+  notes:
+    - "Torque, speed and current are at 12 V. At 11.1 V: 1.4 N*m, 57 rpm, 1.3 A."
+    - "Speed and torque are at the output, after the gearbox. Data is a half-duplex TTL bus with 5 V logic."
+
+- id: iflight-gm4108h-120t
+  category: motor
+  name: GM4108H-120T gimbal motor
+  description: Low-speed brushless gimbal motor with a hollow shaft, 24N/22P.
+  manufacturer: iFlight
+  mpn: GM4108H-120T
+  params:
+    motor_type: bldc
+    rated_voltage: !q 20 V
+    winding_resistance: !q 11.1 ohm
+    no_load_speed: !q 540 rpm
+    load_current: !q 1.5 A
+    load_torque_min: !q 1200 gf*cm
+    load_torque_max: !q 1800 gf*cm
+    mass: !q 124 g
+  pins: [U passive, V passive, W passive]
+  verification: unverified
+  source_urls: ["https://shop.iflight.com/ipower-motor-gm4108h-120t-brushless-gimbal-motor-pro217"]
+  notes:
+    - "Unverified: read through an automated summary of the shop page. no_load_speed is the middle of its 513-567 rpm range."
+    - "The page gives a load torque, not a stall torque, so Forge can't derive a torque-speed curve for it."
+
+- id: actuonix-l16-100-63-12-p
+  category: motor
+  name: L16 linear actuator, 100 mm, 63:1, 12 V
+  description: Miniature linear actuator with potentiometer feedback, 100 N, 20 mm/s without load.
+  manufacturer: Actuonix (Firgelli)
+  mpn: L16-100-63-12-P
+  params:
+    motor_type: linear_actuator
+    rated_voltage: !q 12 V
+    stall_current: !q 650 mA
+    max_force: !q 100 N
+    max_speed: !q 20 mm/s
+    back_drive_force: !q 46 N
+    stroke: !q 100 mm
+    max_duty_cycle: 0.2
+    mass: !q 74 g
+  pins: [POT- passive, POTW output, M+ passive, M- passive, POT+ passive]
+  verification: verified
+  datasheet_url: https://cdn.robotshop.com/media/f/fir/rb-fir-103/pdf/l16-datasheet.pdf
+  notes:
+    - "max_speed is without load. It holds up to back_drive_force without power."

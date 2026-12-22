@@ -71,9 +71,9 @@ def pico(ohms: str) -> Circuit:
 
 
 def stepper(limit: str) -> Circuit:
-    """With a 1.2 A motor, which the driver can overload."""
+    """With a 1 A motor, which the driver can overload."""
     c = pan_tilt()
-    next(x for x in c.components if x.ref == "M1").component_id = "pololu-1200"
+    next(x for x in c.components if x.ref == "M1").component_id = "pololu-1209"
     next(x for x in c.components if x.ref == "U3").params["current_limit"] = q(limit)
     return c
 
