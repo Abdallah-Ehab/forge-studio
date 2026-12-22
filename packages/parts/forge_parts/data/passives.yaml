@@ -1,0 +1,52 @@
+# Generic parts: set `value` on the instance, and choose a real part before ordering.
+- id: resistor-generic
+  category: passive
+  name: Resistor
+  description: Generic resistor. Set value (e.g. 10 kohm); power_rating defaults to 0.25 W.
+  params: {value: !q 10 kohm, power_rating: !q 0.25 W}
+  pins: &two [1 passive, 2 passive]
+  spice: {kind: primitive, name: R, pin_order: ["1", "2"]}
+  notes: ["Generic: not a purchasable part. Power rating is a common 1/4 W default."]
+- id: capacitor-ceramic-generic
+  category: passive
+  name: Ceramic capacitor
+  description: Generic non-polarised capacitor, e.g. 100 nF for decoupling. Set value and voltage_rating.
+  params: {value: !q 100 nF, voltage_rating: !q 50 V, series_resistance: !q 10 mohm}
+  pins: *two
+  spice: {kind: primitive, name: C, pin_order: ["1", "2"]}
+  notes:
+    - "Generic: not a purchasable part."
+    - "Assumed: 10 mohm series resistance. Capacitance loss under DC bias isn't modelled."
+- id: capacitor-electrolytic-generic
+  category: passive
+  name: Electrolytic capacitor
+  description: Generic polarised bulk capacitor. Set value and voltage_rating.
+  params: {value: !q 220 uF, voltage_rating: !q 25 V, series_resistance: !q 100 mohm}
+  pins: ["+ passive", "- passive"]
+  spice: {kind: primitive, name: C, pin_order: ["+", "-"]}
+  notes:
+    - "Generic: not a purchasable part."
+    - "Assumed: 100 mohm series resistance."
+- id: inductor-generic
+  category: passive
+  name: Inductor
+  description: Generic power inductor. Set value and max_current (saturation).
+  params: {value: !q 33 uH, max_current: !q 3 A, series_resistance: !q 50 mohm}
+  pins: *two
+  spice: {kind: primitive, name: L, pin_order: ["1", "2"]}
+  notes:
+    - "Generic: not a purchasable part."
+    - "Assumed: 50 mohm winding resistance; saturation isn't modelled."
+- id: potentiometer-generic
+  category: passive
+  name: Potentiometer
+  description: Generic three-terminal potentiometer. Set value and position (0 to 1, wiper towards pin 1 at 0).
+  params: {value: !q 10 kohm, position: 0.5, power_rating: !q 0.1 W}
+  pins: [1 passive, W passive, 2 passive]
+  spice:
+    kind: behavioral
+    name: forge_pot
+    path: spice/forge_models.lib
+    pin_order: ["1", W, "2"]
+    params: {R: $value, POS: $position}
+  notes: ["Generic: not a purchasable part."]

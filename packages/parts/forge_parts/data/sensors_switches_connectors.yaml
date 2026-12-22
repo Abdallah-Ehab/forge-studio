@@ -1,0 +1,113 @@
+- id: drv5023bi
+  category: sensor
+  name: DRV5023BI Hall-effect switch
+  description: Digital unipolar Hall switch with open-drain output, 2.5-38 V, for homing or end stops.
+  manufacturer: Texas Instruments
+  mpn: DRV5023BI
+  params:
+    supply_voltage_min: !q 2.5 V
+    supply_voltage_max: !q 38 V
+    supply_current: !q 2.7 mA
+    max_current: !q 30 mA
+    on_resistance: !q 22 ohm
+    operate_point: !q 14.5 mT
+    release_point: !q 6 mT
+    active: false
+  pins: [VCC power_in 1, OUT output 2, GND ground 3]
+  spice:
+    kind: behavioral
+    name: forge_open_drain_sensor
+    path: spice/forge_models.lib
+    pin_order: [VCC, OUT, GND]
+    params: {RON: $on_resistance, IQ: $supply_current, ON: $active}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/drv5023.pdf
+  notes:
+    - "Needs a pull-up resistor on OUT. Set active: true to simulate a magnet present. Pads are for SOT-23."
+- id: as5600
+  category: sensor
+  name: AS5600 magnetic angle sensor
+  description: 12-bit contactless rotary position sensor with I2C and analog/PWM output.
+  manufacturer: ams
+  mpn: AS5600
+  params: {supply_voltage_min: !q 3.0 V, supply_voltage_max: !q 3.6 V, supply_current: !q 6.5 mA, resolution_bits: 12}
+  pins: [VDD5V power_in 1, VDD3V3 power_in 2, OUT output 3, GND ground 4, PGO input 5, SDA bidirectional 6, SCL input 7,
+         DIR input 8]
+  spice:
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VDD3V3, GND]
+    params: {IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://files.seeedstudio.com/wiki/Grove-12-bit-Magnetic-Rotary-Position-Sensor-AS5600/res/Magnetic%20Rotary%20Position%20Sensor%20AS5600%20Datasheet.pdf
+  notes:
+    - "Supply limits are for 3.3 V mode, with VDD5V tied to VDD3V3; 5 V mode takes 4.5-5.5 V on VDD5V."
+    - "Assumed: only its supply current is simulated, not its signals."
+- id: ina219
+  category: sensor
+  name: INA219 current and power monitor
+  description: High-side current/voltage monitor with I2C, 0-26 V bus.
+  manufacturer: Texas Instruments
+  mpn: INA219
+  params: {supply_voltage_min: !q 3.0 V, supply_voltage_max: !q 5.5 V, supply_current: !q 1 mA, bus_voltage_max: !q 26 V}
+  pins: [IN+ input 1, IN- input 2, GND ground 3, VS power_in 4, SCL input 5, SDA bidirectional 6, A0 input 7, A1 input 8]
+  spice:
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VS, GND]
+    params: {IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/ina219.pdf
+  notes:
+    - "Pads are for the SOT-23 package."
+    - "Assumed: only its supply current is simulated, not its signals."
+- id: omron-ss-5gl
+  category: switch
+  name: Omron SS-5GL limit switch
+  description: Subminiature snap-action switch with hinge lever, SPDT, 5 A, for end stops.
+  manufacturer: Omron
+  mpn: SS-5GL
+  params: {max_current: !q 5 A, max_voltage: !q 30 V, contact_resistance: !q 30 mohm, active: false}
+  pins: [COM passive, NO passive, NC passive]
+  spice:
+    kind: behavioral
+    name: forge_spdt
+    path: spice/forge_models.lib
+    pin_order: [COM, NO, NC]
+    params: {RC: $contact_resistance, ON: $active}
+  verification: verified
+  datasheet_url: https://omronfs.omron.com/en_US/ecb/products/pdf/en-ss.pdf
+  notes: ["Ratings are for DC; it also switches 5 A at 125 VAC. Set active: true to simulate it pressed."]
+- id: pushbutton-generic
+  category: switch
+  name: Push button
+  description: Generic normally-open momentary button.
+  params: {max_current: !q 50 mA, contact_resistance: !q 100 mohm, active: false}
+  pins: [1 passive, 2 passive]
+  spice:
+    kind: behavioral
+    name: forge_spst
+    path: spice/forge_models.lib
+    pin_order: ["1", "2"]
+    params: {RC: $contact_resistance, ON: $active}
+  notes: ["Generic: not a purchasable part; its ratings are placeholders. Set active: true to simulate it pressed."]
+- id: gct-usb4085
+  category: connector
+  name: USB-C receptacle (USB 2.0)
+  description: 16-contact USB-C receptacle, rated 5 A on VBUS. Needs 5.1 kohm from CC1 and CC2 to ground.
+  manufacturer: GCT
+  mpn: USB4085
+  params: {max_current: !q 5 A, max_voltage: !q 48 V}
+  pins: [VBUS passive A4, GND passive A1, CC1 passive A5, CC2 passive B5, D+ passive A6, D- passive A7]
+  verification: verified
+  datasheet_url: https://gct.co/files/specs/usb4085-spec.pdf
+  notes: ["VBUS and GND each stand for four contacts. The connector is ideal in simulation: add usb-c-5v-supply for the charger."]
+- id: screw-terminal-2-generic
+  category: connector
+  name: Screw terminal, 2-way
+  description: Generic 2-way screw terminal for power or motor wires.
+  params: {max_current: !q 10 A}
+  pins: [1 passive, 2 passive]
+  notes: ["Generic: not a purchasable part; its current rating is a placeholder. Ideal in simulation."]

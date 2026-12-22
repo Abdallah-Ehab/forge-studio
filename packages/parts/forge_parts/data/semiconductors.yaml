@@ -1,0 +1,184 @@
+- id: irlz44n
+  category: semiconductor
+  name: IRLZ44N logic-level N-MOSFET
+  description: 55 V TO-220 N-channel power MOSFET, usable from 5 V logic.
+  manufacturer: Infineon
+  mpn: IRLZ44NPbF
+  params:
+    polarity: N
+    max_voltage: !q 55 V
+    max_current: !q 47 A
+    power_rating: !q 110 W
+    gate_voltage_max: !q 16 V
+    gate_threshold: !q 1.5 V
+    on_resistance: !q 25 mohm
+    transconductance_k: !q 56 A/V^2
+    channel_resistance: !q 19.9 mohm
+    capacitance_gs: !q 1550 pF
+    capacitance_gd: !q 150 pF
+    capacitance_ds: !q 250 pF
+  pins: [G input 1, D passive 2, S passive 3]
+  spice: &nmos
+    kind: behavioral
+    name: forge_nmos
+    path: spice/forge_models.lib
+    pin_order: [G, D, S]
+    params: {VTO: $gate_threshold, K: $transconductance_k, RS: $channel_resistance, CGS: $capacitance_gs,
+             CGD: $capacitance_gd, CDS: $capacitance_ds, BV: $max_voltage}
+  verification: verified
+  datasheet_url: https://www.infineon.com/dgdl/irlz44npbf.pdf?fileId=5546d462533600a40153567217c32725
+  notes:
+    - "on_resistance is the maximum at VGS = 5 V. It's 35 mohm at 4 V and not specified at 3.3 V. Ratings are at 25 C case temperature."
+    - "Model fitted to the 10 V and 5 V maximum on-resistances and the middle of the 1-2 V threshold range. Capacitances are typical at 25 V."
+
+- id: ao3400a
+  category: semiconductor
+  name: AO3400A logic-level N-MOSFET
+  description: 30 V SOT-23 N-channel MOSFET specified down to 2.5 V gate drive.
+  manufacturer: Alpha & Omega Semiconductor
+  mpn: AO3400A
+  params:
+    polarity: N
+    max_voltage: !q 30 V
+    max_current: !q 5.7 A
+    power_rating: !q 1.4 W
+    gate_voltage_max: !q 12 V
+    gate_threshold: !q 1.05 V
+    on_resistance: !q 48 mohm
+    transconductance_k: !q 26.9 A/V^2
+    channel_resistance: !q 22.4 mohm
+    capacitance_gs: !q 580 pF
+    capacitance_gd: !q 50 pF
+    capacitance_ds: !q 25 pF
+  pins: [G input 1, S passive 2, D passive 3]
+  spice: *nmos
+  verification: verified
+  datasheet_url: https://www.aosmd.com/pdfs/datasheet/AO3400A.pdf
+  notes:
+    - "on_resistance is the maximum at VGS = 2.5 V; 32 mohm at 4.5 V."
+    - "Model fitted to the 10 V and 2.5 V maximum on-resistances and the typical threshold."
+    - "Pad numbers follow the usual SOT-23 order (1 gate, 2 source, 3 drain); check them against the package drawing."
+
+- id: 2n7000
+  category: semiconductor
+  name: 2N7000 small-signal N-MOSFET
+  description: 60 V TO-92 N-channel MOSFET for small loads, 200 mA.
+  manufacturer: onsemi
+  mpn: 2N7000
+  params:
+    polarity: N
+    max_voltage: !q 60 V
+    max_current: !q 200 mA
+    power_rating: !q 400 mW
+    gate_threshold: !q 2.1 V
+    on_resistance: !q 5 ohm
+    transconductance_k: !q 0.256 A/V^2
+    channel_resistance: !q 4.5 ohm
+    capacitance_gs: !q 16 pF
+    capacitance_gd: !q 4 pF
+    capacitance_ds: !q 7 pF
+  pins: [S passive 1, G input 2, D passive 3]
+  spice: *nmos
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/nds7002a-d.pdf
+  notes:
+    - "on_resistance is the maximum at VGS = 10 V (typical 1.2 ohm). The threshold can be as high as 3 V, so 3.3 V drive is unreliable."
+    - "Model fitted to the maximum on-resistance, typical threshold and typical transconductance."
+
+- id: 2n3904
+  category: semiconductor
+  name: 2N3904 NPN transistor
+  description: General-purpose NPN transistor, 40 V, 200 mA, TO-92.
+  manufacturer: onsemi
+  mpn: 2N3904
+  params:
+    polarity: NPN
+    max_voltage: !q 40 V
+    max_current: !q 200 mA
+    current_gain_min: 100
+  pins: [E passive 1, B input 2, C passive 3]
+  spice:
+    kind: model
+    name: FORGE_2N3904
+    text: ".model FORGE_2N3904 NPN(IS=1e-14 BF=100 VAF=100 IKF=0.05 RC=2 CJE=8p CJC=4p TF=0.5n)"
+    pin_order: [C, B, E]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/2n3903-d.pdf
+  notes:
+    - "current_gain_min is at 10 mA, 1 V; it falls to 30 at 100 mA."
+    - "Assumed: simplified model with the minimum gain and datasheet capacitances; IS, VAF, IKF, RC and TF are generic values."
+
+- id: 1n4007
+  category: semiconductor
+  name: 1N4007 rectifier diode
+  description: 1000 V 1 A standard rectifier. Too slow for switching converters.
+  manufacturer: onsemi
+  mpn: 1N4007
+  params: {max_voltage: !q 1000 V, max_current: !q 1 A, forward_voltage: !q 0.93 V}
+  pins: &diodepins [A passive, K passive]
+  spice:
+    kind: model
+    name: FORGE_1N4007
+    text: ".model FORGE_1N4007 D(IS=4.9e-9 N=1.8 RS=0.04 BV=1000)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/1n4001-d.pdf
+  notes:
+    - "forward_voltage is typical at 1 A."
+    - "Assumed: model fitted to the typical 0.93 V at 1 A only; reverse recovery isn't modelled."
+
+- id: 1n5819
+  category: semiconductor
+  name: 1N5819 Schottky diode
+  description: 40 V 1 A Schottky rectifier for low drop and fast switching.
+  manufacturer: onsemi
+  mpn: 1N5819
+  params: {max_voltage: !q 40 V, max_current: !q 1 A, forward_voltage: !q 0.6 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_1N5819
+    text: ".model FORGE_1N5819 D(IS=8.6e-4 N=2.675 RS=0.112 BV=40)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/1n5817-d.pdf
+  notes:
+    - "forward_voltage is the maximum at 1 A. Model fitted to the maximum drops at 0.1, 1 and 3 A."
+
+- id: 1n4148
+  category: semiconductor
+  name: 1N4148 signal diode
+  description: Fast 75 V small-signal diode, 300 mA.
+  manufacturer: Vishay
+  mpn: 1N4148
+  params: {max_voltage: !q 75 V, max_current: !q 300 mA, forward_voltage: !q 1.0 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_1N4148
+    text: ".model FORGE_1N4148 D(IS=1.76e-11 N=1.9 RS=1 CJO=4p BV=100)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.vishay.com/docs/81857/1n4148.pdf
+  notes:
+    - "forward_voltage is the maximum at 10 mA."
+    - "Assumed: model fitted to that maximum and the 4 pF capacitance only."
+
+- id: kingbright-wp7113id
+  category: semiconductor
+  name: 5 mm red LED
+  description: High-efficiency red through-hole LED, 30 mA maximum.
+  manufacturer: Kingbright
+  mpn: WP7113ID
+  params: {max_current: !q 30 mA, forward_voltage: !q 1.9 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_WP7113ID
+    text: ".model FORGE_WP7113ID D(IS=2.88e-18 N=2 RS=5)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/WP7113ID.pdf
+  notes:
+    - "forward_voltage is typical at 10 mA."
+    - "Assumed: model fitted to 1.9 V at 10 mA; the slope (N, RS) is generic."

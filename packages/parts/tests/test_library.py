@@ -1,0 +1,94 @@
+import pytest
+from forge_core.errors import NotFound, ValidationFailed
+from forge_core.schemas import Component, ComponentCategory
+from forge_core.units import Quantity, q
+from forge_parts import ParamConstraint, all_parts, get_part, search_parts, spice_library_path
+
+PARTS = all_parts()
+
+
+def ids(parts: list[Component]) -> set[str]:
+    return {p.id for p in parts}
+
+
+def test_library_covers_the_starter_set() -> None:
+    assert len(PARTS) >= 40
+    assert {p.category for p in PARTS} >= set(ComponentCategory) - {ComponentCategory.MECHANICAL}
+
+
+@pytest.mark.parametrize("part", PARTS, ids=lambda p: p.id)
+def test_part_is_honest_and_complete(part: Component) -> None:
+    sources = [part.datasheet_url, *part.source_urls]
+    if part.verification == "verified":
+        assert any(s and s.startswith(("https://", "http://")) for s in sources)
+    else:
+        assert part.notes, "say why it is unverified"
+    assert part.pins and part.description
+    if part.spice:
+        for value in part.spice.params.values():
+            assert isinstance(value, str) and value.startswith("$"), "model values must come from params"
+        if part.spice.path:
+            text = spice_library_path(part.spice.path).read_text().lower()
+            assert f".subckt {part.spice.name} " in text
+
+
+@pytest.mark.parametrize("part_id", ["pololu-1101", "pololu-998", "pololu-994"])
+def test_dc_motor_constants_agree_with_published_figures(part_id: str) -> None:
+    def si(name: str, unit: str) -> float:
+        value = get_part(part_id).params[name]
+        assert isinstance(value, Quantity)
+        return value.m_as(unit)
+
+    volts, r = si("rated_voltage", "V"), si("winding_resistance", "ohm")
+    i0, i_stall = si("no_load_current", "A"), si("stall_current", "A")
+    ke, kt = si("back_emf_constant", "V*s/rad"), si("torque_constant", "N*m/A")
+    assert volts / r == pytest.approx(i_stall, rel=0.01)
+    assert (volts - i0 * r) / ke == pytest.approx(si("no_load_speed", "rad/s"), rel=0.01)
+    assert kt * (i_stall - i0) == pytest.approx(si("stall_torque", "N*m"), rel=0.01)
+    assert kt * i0 == pytest.approx(si("friction_torque", "N*m"), rel=0.01)
+
+
+def test_search_by_constraint_converts_units() -> None:
+    limits = [
+        ParamConstraint(name="holding_torque", min=q("400 mN*m")),
+        ParamConstraint(name="frame", equals="nema17"),
+    ]
+    assert ids(search_parts("stepper", ComponentCategory.MOTOR, limits)) == {"stepperonline-17hs19-2004s1"}
+
+
+def test_search_words_category_and_max() -> None:
+    assert ids(search_parts("ESP32")) == {"esp32-devkitc-32e"}
+    assert search_parts("esp32", ComponentCategory.MOTOR) == []
+    bucks = search_parts(
+        "buck", ComponentCategory.POWER, [ParamConstraint(name="supply_voltage_min", max=q("5 V"))]
+    )
+    assert ids(bucks) == {"lm2596s-adj"}
+
+
+def test_parts_without_the_parameter_do_not_match() -> None:
+    found = search_parts("servo", constraints=[ParamConstraint(name="stall_current", max=q("5 A"))])
+    assert ids(found) == {"towerpro-mg996r"}
+
+
+def test_verified_first_and_only() -> None:
+    flags = [p.verification for p in search_parts()]
+    assert flags == sorted(flags, reverse=True)
+    assert {p.verification for p in search_parts(verified_only=True)} == {"verified"}
+
+
+@pytest.mark.parametrize("limit", [q("1 V"), 0.4])
+def test_incomparable_constraint_is_an_error(limit: Quantity | float) -> None:
+    with pytest.raises(ValidationFailed):
+        search_parts(constraints=[ParamConstraint(name="holding_torque", min=limit)])
+
+
+def test_unknown_part_and_path_escape() -> None:
+    with pytest.raises(NotFound):
+        get_part("flux-capacitor")
+    with pytest.raises(NotFound):
+        spice_library_path("../library.py")
+
+
+def test_results_are_copies() -> None:
+    get_part("irlz44n").params.clear()
+    assert get_part("irlz44n").params

@@ -1,0 +1,215 @@
+- id: stepperonline-17hs19-2004s1
+  category: motor
+  name: NEMA 17 stepper, 0.59 N*m, 2 A
+  description: Bipolar hybrid stepper, 42 x 42 x 48 mm class, 1.8 degree steps, 5 mm shaft.
+  manufacturer: StepperOnline
+  mpn: 17HS19-2004S1
+  params:
+    motor_type: stepper_bipolar
+    frame: NEMA17
+    rated_current: !q 2.0 A
+    winding_resistance: !q 1.6 ohm
+    winding_inductance: !q 3.0 mH
+    holding_torque: !q 0.59 N*m
+    step_angle: !q 1.8 deg
+    rotor_inertia: !q 82 g*cm^2
+  pins: [A+ passive, A- passive, B+ passive, B- passive]
+  spice: &stepper
+    kind: behavioral
+    name: forge_stepper
+    path: spice/forge_models.lib
+    pin_order: [A+, A-, B+, B-]
+    params: {RW: $winding_resistance, LW: $winding_inductance}
+  verification: verified
+  datasheet_url: https://static.maritex.eu/file/display/5sXxpHH1SP-JwnhJEZ0lhfX-xdYKZRi3/17HS19-2004S1_Full_Datasheet.pdf
+  notes:
+    - "Resistance is +/-10 % and inductance +/-20 %. Current is per phase."
+    - "Assumed: back-EMF is not simulated, so current rise at high step rates is optimistic."
+
+- id: pololu-1200
+  category: motor
+  name: NEMA 17 stepper, 3.2 kg*cm, 1.2 A
+  description: Hybrid stepper with 6 leads, usable as bipolar or unipolar, 1.8 degree steps.
+  manufacturer: Pololu
+  mpn: "1200"
+  params:
+    motor_type: stepper_bipolar
+    frame: NEMA17
+    rated_current: !q 1.2 A
+    rated_voltage: !q 4 V
+    winding_resistance: !q 3.3 ohm
+    winding_inductance: !q 2.8 mH
+    holding_torque: !q 3.2 kgf*cm
+    step_angle: !q 1.8 deg
+  pins: [A+ passive, A- passive, B+ passive, B- passive]
+  spice: *stepper
+  suppliers: [{name: Pololu, url: "https://www.pololu.com/product/1200", sku: "1200"}]
+  verification: verified
+  source_urls: ["https://www.pololu.com/product/1200"]
+  notes:
+    - "The two centre taps are left out; A is the red-blue coil and B the black-green coil."
+    - "Assumed: back-EMF is not simulated, so current rise at high step rates is optimistic."
+
+- id: 28byj-48-5v
+  category: motor
+  name: 28BYJ-48 geared stepper, 5 V
+  description: Small unipolar stepper with a 64:1 gearbox, usually driven by a ULN2003.
+  manufacturer: Kiatronics
+  mpn: 28BYJ-48-5V
+  params:
+    motor_type: stepper_unipolar
+    rated_voltage: !q 5 V
+    winding_resistance: !q 50 ohm
+    winding_inductance: !q 20 mH
+    gear_ratio: 64
+    step_angle: !q 5.625 deg
+    pull_in_torque: !q 34.3 mN*m
+  pins: [COM passive, A passive, B passive, C passive, D passive]
+  spice:
+    kind: behavioral
+    name: forge_unipolar_stepper
+    path: spice/forge_models.lib
+    pin_order: [COM, A, B, C, D]
+    params: {RW: $winding_resistance, LW: $winding_inductance}
+  verification: unverified
+  datasheet_url: https://cdn.shopify.com/s/files/1/0015/7571/4865/files/datasheet_28BYJ-48.pdf
+  notes:
+    - "Datasheet values except winding_inductance, which it doesn't give: 20 mH is a placeholder. Hence unverified."
+    - "step_angle is at the motor, before the gearbox. The torque is the datasheet's in-traction torque at 120 Hz."
+
+- id: pololu-1101
+  category: motor
+  name: N20 gearmotor 100:1 HP 6 V
+  description: Micro metal gearmotor, high-power 6 V, 310 rpm no-load, 1.7 kg*cm stall.
+  manufacturer: Pololu
+  mpn: "1101"
+  params: &hp
+    motor_type: dc_brushed
+    rated_voltage: !q 6 V
+    gear_ratio: 100.37
+    no_load_speed: !q 310 rpm
+    no_load_current: !q 0.10 A
+    stall_current: !q 1.6 A
+    stall_torque: !q 1.7 kgf*cm
+    winding_resistance: !q 3.75 ohm
+    winding_inductance: !q 1 mH
+    back_emf_constant: !q 0.1733 V*s/rad
+    torque_constant: !q 0.1111 N*m/A
+    friction_torque: !q 11.1 mN*m
+    rotor_inertia: !q 1e-5 kg*m^2
+  pins: [M1 passive, M2 passive]
+  spice: &dcmotor
+    kind: behavioral
+    name: forge_dc_motor
+    path: spice/forge_models.lib
+    pin_order: [M1, M2]
+    params: {RW: $winding_resistance, LW: $winding_inductance, KE: $back_emf_constant, KT: $torque_constant,
+             TF: $friction_torque, J: $rotor_inertia}
+  suppliers: [{name: Pololu, url: "https://www.pololu.com/product/1101", sku: "1101"}]
+  verification: verified
+  datasheet_url: https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors.pdf
+  source_urls: ["https://www.pololu.com/product/1101/specs"]
+  notes: &hpnotes
+    - "Speeds and torques are at the gearbox output. Stall values are Pololu's extrapolations; keep load current under about 25 % of stall."
+    - "Resistance, motor constants and friction are derived from the no-load and stall figures at 6 V."
+    - "Assumed: winding inductance (1 mH) and output-side inertia (1e-5 kg*m^2) are placeholders; Pololu doesn't publish them. They affect ripple and start-up time, not steady current."
+
+- id: pololu-998
+  category: motor
+  name: N20 gearmotor 50:1 HP 6 V
+  description: Micro metal gearmotor, high-power 6 V, 590 rpm no-load, 0.86 kg*cm stall.
+  manufacturer: Pololu
+  mpn: "998"
+  params:
+    <<: *hp
+    gear_ratio: 51.45
+    no_load_speed: !q 590 rpm
+    stall_torque: !q 0.86 kgf*cm
+    back_emf_constant: !q 0.0910 V*s/rad
+    torque_constant: !q 0.0562 N*m/A
+    friction_torque: !q 5.62 mN*m
+  pins: [M1 passive, M2 passive]
+  spice: *dcmotor
+  suppliers: [{name: Pololu, url: "https://www.pololu.com/product/998", sku: "998"}]
+  verification: verified
+  datasheet_url: https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors.pdf
+  notes: *hpnotes
+
+- id: pololu-994
+  category: motor
+  name: N20 gearmotor 298:1 HP 6 V
+  description: Micro metal gearmotor, high-power 6 V, 100 rpm no-load, 4.0 kg*cm stall.
+  manufacturer: Pololu
+  mpn: "994"
+  params:
+    <<: *hp
+    gear_ratio: 297.92
+    no_load_speed: !q 100 rpm
+    stall_torque: !q 4.0 kgf*cm
+    back_emf_constant: !q 0.537 V*s/rad
+    torque_constant: !q 0.2615 N*m/A
+    friction_torque: !q 26.15 mN*m
+  pins: [M1 passive, M2 passive]
+  spice: *dcmotor
+  suppliers: [{name: Pololu, url: "https://www.pololu.com/product/994", sku: "994"}]
+  verification: verified
+  datasheet_url: https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors.pdf
+  notes: *hpnotes
+
+- id: towerpro-mg996r
+  category: motor
+  name: MG996R metal-gear servo
+  description: Standard-size hobby servo, 9.4 kg*cm at 4.8 V, about 120 degrees of travel.
+  manufacturer: TowerPro
+  mpn: MG996R
+  params:
+    motor_type: hobby_servo
+    supply_voltage_min: !q 4.8 V
+    supply_voltage_max: !q 7.2 V
+    rated_voltage: !q 6 V
+    running_current: !q 0.9 A
+    stall_current: !q 2.5 A
+    stall_torque: !q 9.4 kgf*cm
+    speed: !q 353 deg/s
+    travel: !q 120 deg
+    mass: !q 55 g
+    load_fraction: 1.0
+  pins: [SIG input, VCC power_in, GND ground]
+  spice: &servo
+    kind: behavioral
+    name: forge_servo
+    path: spice/forge_models.lib
+    pin_order: [SIG, VCC, GND]
+    params: {IRUN: $running_current, ISTALL: $stall_current, VNOM: $rated_voltage, LOADF: $load_fraction}
+  verification: verified
+  source_urls:
+    - https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2017/kmv48_rp625/kmv48_rp625/kmv48_rp625/MG996RTowerPro.pdf
+  notes:
+    - "Read in a university-hosted copy of the datasheet. Torque and speed (0.17 s per 60 degrees) are at 4.8 V; currents are at 6 V. Clones vary."
+    - "Travel is 120 degrees (+/-60), not 180."
+    - "load_fraction sets the simulated current: 0 is running unloaded, 1 (the default) is stalled, the worst case."
+    - "Assumed: the servo is a current load proportional to supply voltage; its position loop isn't simulated."
+
+- id: towerpro-sg90
+  category: motor
+  name: SG90 micro servo
+  description: 9 g hobby servo, 1.8 kg*cm at 4.8 V, about 180 degrees of travel.
+  manufacturer: TowerPro
+  mpn: SG90
+  params:
+    motor_type: hobby_servo
+    rated_voltage: !q 4.8 V
+    stall_torque: !q 1.8 kgf*cm
+    speed: !q 600 deg/s
+    travel: !q 180 deg
+    mass: !q 9 g
+    load_fraction: 1.0
+  pins: [SIG input, VCC power_in, GND ground]
+  spice: *servo
+  verification: unverified
+  datasheet_url: https://www.rcscomponents.kiev.ua/datasheets/SG90_Digital-info.pdf
+  source_urls: ["https://www.brain.rcast.u-tokyo.ac.jp/aad/wp-content/uploads/2024/12/SG90_a.pdf"]
+  notes:
+    - "Unverified: no source gives running or stall current. Set running_current and stall_current on the instance (measure them) before simulating."
+    - "Sources disagree on torque: some list 1.2 kg*cm. Travel is from the second source."
+    - "Assumed: the servo is a current load proportional to supply voltage; its position loop isn't simulated."

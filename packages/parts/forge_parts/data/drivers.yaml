@@ -1,0 +1,228 @@
+- id: pololu-a4988-carrier
+  category: driver
+  name: A4988 stepper driver carrier
+  description: Microstepping (to 1/16) driver board for one bipolar stepper, 8-35 V motor supply.
+  manufacturer: Pololu
+  mpn: "1182"
+  params:
+    supply_voltage_min: !q 8 V
+    supply_voltage_max: !q 35 V
+    logic_supply_min: !q 3.0 V
+    logic_supply_max: !q 5.5 V
+    logic_high_min_ratio: 0.7
+    logic_low_max_ratio: 0.3
+    max_current: !q 1.0 A
+    peak_current: !q 2.0 A
+    on_resistance: !q 430 mohm
+    supply_current: !q 4 mA
+    current_limit: !q 1.0 A
+    max_microsteps: 16
+    motor_supply_pin: VMOT
+    logic_supply_pin: VDD
+  pins: [VMOT power_in, GND ground, 2B output, 2A output, 1A output, 1B output, VDD power_in, ENABLE input,
+         MS1 input, MS2 input, MS3 input, RESET input, SLEEP input, STEP input, DIR input]
+  spice:
+    kind: behavioral
+    name: forge_a4988
+    path: spice/forge_models.lib
+    pin_order: [VMOT, GND, 2B, 2A, 1A, 1B, VDD, ENABLE, MS1, MS2, MS3, RESET, SLEEP, STEP, DIR]
+    params: {RON: $on_resistance, ILIM: $current_limit, IQ: $supply_current}
+  suppliers:
+    - {name: Pololu, url: "https://www.pololu.com/product/1182", sku: "1182", price: {amount: 8.95, currency: USD}}
+  price: {amount: 8.95, currency: USD}
+  verification: verified
+  datasheet_url: https://www.pololu.com/file/0J450/A4988.pdf
+  source_urls: ["https://www.pololu.com/product/1182"]
+  notes:
+    - "max_current is per phase without a heat sink (Pololu); 2 A needs cooling. on_resistance is the maximum per switch at 1.5 A."
+    - "current_limit is set by the board's potentiometer. Set it on the instance to match the motor."
+    - "Assumed: chopping is averaged, so PWM ripple isn't simulated. The indexer starts at the 45 degree home state."
+
+- id: pololu-drv8825-carrier
+  category: driver
+  name: DRV8825 stepper driver carrier
+  description: Microstepping (to 1/32) driver board for one bipolar stepper, 8.2-45 V motor supply.
+  manufacturer: Pololu
+  mpn: "2133"
+  params:
+    supply_voltage_min: !q 8.2 V
+    supply_voltage_max: !q 45 V
+    logic_high_min_in: !q 2.2 V
+    logic_low_max_in: !q 0.7 V
+    logic_input_max: !q 5.25 V
+    max_current: !q 1.5 A
+    peak_current: !q 2.2 A
+    on_resistance: !q 320 mohm
+    supply_current: !q 5 mA
+    current_limit: !q 1.5 A
+    max_microsteps: 32
+    motor_supply_pin: VMOT
+  pins: [VMOT power_in, GND ground, B2 output, B1 output, A1 output, A2 output, FAULT output, ENBL input,
+         MODE0 input, MODE1 input, MODE2 input, RESET input, SLEEP input, STEP input, DIR input]
+  spice:
+    kind: behavioral
+    name: forge_drv8825
+    path: spice/forge_models.lib
+    pin_order: [VMOT, GND, B2, B1, A1, A2, FAULT, ENBL, MODE0, MODE1, MODE2, RESET, SLEEP, STEP, DIR]
+    params: {RON: $on_resistance, ILIM: $current_limit, IQ: $supply_current}
+  suppliers:
+    - {name: Pololu, url: "https://www.pololu.com/product/2133", sku: "2133", price: {amount: 15.95, currency: USD}}
+  price: {amount: 15.95, currency: USD}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/drv8825.pdf
+  source_urls: ["https://www.pololu.com/product/2133"]
+  notes:
+    - "max_current is per phase without a heat sink (Pololu). on_resistance is the maximum per switch at 24 V, 1 A, 85 C."
+    - "current_limit is set by the board's potentiometer. Set it on the instance to match the motor."
+    - "Assumed: chopping is averaged, so PWM ripple isn't simulated. The indexer starts at the 45 degree home state."
+
+- id: tmc2209-stepstick
+  category: driver
+  name: TMC2209 stepper driver module (StepStick)
+  description: Quiet stepper driver module with UART, 4.75-29 V motor supply.
+  manufacturer: Trinamic / Analog Devices
+  mpn: TMC2209
+  params:
+    supply_voltage_min: !q 4.75 V
+    supply_voltage_max: !q 29 V
+    max_current: !q 1.4 A
+    on_resistance: !q 170 mohm
+    current_limit: !q 1.0 A
+    motor_supply_pin: VM
+    logic_supply_pin: VIO
+  pins: [VM power_in, GND ground, B2 output, B1 output, A1 output, A2 output, VIO power_in, EN input, MS1 input,
+         MS2 input, PDN_UART bidirectional, STEP input, DIR input]
+  verification: unverified
+  source_urls: ["https://www.analog.com/en/products/tmc2209.html"]
+  notes:
+    - "Unverified: the datasheet couldn't be downloaded. The supply range, on-resistance and 1.4 A module rating come from search result summaries, and the pin list is the common StepStick layout from memory."
+    - "No SPICE model until the datasheet has been checked."
+
+- id: l298n
+  category: driver
+  name: L298N dual full-bridge driver
+  description: Bipolar dual H-bridge for two DC motors or one stepper, up to 46 V and 2 A per bridge. High voltage drop.
+  manufacturer: STMicroelectronics
+  mpn: L298N
+  params:
+    supply_voltage_min: !q 4.8 V
+    supply_voltage_max: !q 46 V
+    logic_supply_min: !q 4.5 V
+    logic_supply_max: !q 7 V
+    logic_high_min_in: !q 2.3 V
+    logic_low_max_in: !q 1.5 V
+    max_current: !q 2 A
+    on_resistance_high: !q 1.35 ohm
+    on_resistance_low: !q 1.2 ohm
+    supply_current: !q 50 mA
+    motor_supply_pin: VS
+    logic_supply_pin: VSS
+  pins: [SENSE_A passive 1, OUT1 output 2, OUT2 output 3, VS power_in 4, IN1 input 5, EN_A input 6, IN2 input 7,
+         GND ground 8, VSS power_in 9, IN3 input 10, EN_B input 11, IN4 input 12, OUT3 output 13, OUT4 output 14,
+         SENSE_B passive 15]
+  spice:
+    kind: behavioral
+    name: forge_l298
+    path: spice/forge_models.lib
+    pin_order: [SENSE_A, OUT1, OUT2, VS, IN1, EN_A, IN2, GND, VSS, IN3, EN_B, IN4, OUT3, OUT4, SENSE_B]
+    params: {RH: $on_resistance_high, RL: $on_resistance_low, IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://www.st.com/resource/en/datasheet/l298.pdf
+  notes:
+    - "supply_voltage_min is VIH + 2.5 V with the minimum VIH of 2.3 V. Pads are for the Multiwatt15 package."
+    - "The chip has no internal flyback diodes: add external ones for inductive loads."
+    - "Assumed: saturation voltages are modelled as resistances from the typical values at 1 A, so the drop is too low below 1 A."
+
+- id: pololu-drv8833-carrier
+  category: driver
+  name: DRV8833 dual motor driver carrier
+  description: Dual H-bridge board for two small DC motors or one stepper, 2.7-10.8 V.
+  manufacturer: Pololu
+  mpn: "2130"
+  params:
+    supply_voltage_min: !q 2.7 V
+    supply_voltage_max: !q 10.8 V
+    logic_high_min_in: !q 2.0 V
+    logic_low_max_in: !q 0.7 V
+    max_current: !q 1.2 A
+    peak_current: !q 2.0 A
+    on_resistance_high: !q 325 mohm
+    on_resistance_low: !q 275 mohm
+    supply_current: !q 1.7 mA
+    motor_supply_pin: VIN
+  pins: [VIN power_in, VMM power_out, GND ground, AOUT1 output, AOUT2 output, BOUT1 output, BOUT2 output,
+         AIN1 input, AIN2 input, BIN1 input, BIN2 input, SLP input, FLT output, AISEN passive, BISEN passive]
+  spice:
+    kind: behavioral
+    name: forge_drv8833
+    path: spice/forge_models.lib
+    pin_order: [VIN, GND, AOUT1, AOUT2, BOUT1, BOUT2, AIN1, AIN2, BIN1, BIN2, SLP]
+    params: {RH: $on_resistance_high, RL: $on_resistance_low, IQ: $supply_current}
+  suppliers:
+    - {name: Pololu, url: "https://www.pololu.com/product/2130", sku: "2130", price: {amount: 10.95, currency: USD}}
+  price: {amount: 10.95, currency: USD}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/drv8833.pdf
+  source_urls: ["https://www.pololu.com/product/2130"]
+  notes:
+    - "max_current is per bridge, continuous (Pololu). On-resistances are the 85 C values at 5 V."
+    - "SLP is pulled high on the board. AISEN and BISEN are grounded on the board unless sense resistors are fitted."
+    - "Assumed: current chopping and over-current protection aren't simulated; checks compare currents with the ratings instead."
+
+- id: drv8871
+  category: driver
+  name: DRV8871 3.6 A brushed DC motor driver
+  description: Single H-bridge with PWM inputs and adjustable current limit, 6.5-45 V.
+  manufacturer: Texas Instruments
+  mpn: DRV8871DDA
+  params:
+    supply_voltage_min: !q 6.5 V
+    supply_voltage_max: !q 45 V
+    logic_high_min_in: !q 1.5 V
+    logic_low_max_in: !q 0.5 V
+    logic_input_max: !q 5.5 V
+    peak_current: !q 3.6 A
+    on_resistance_high: !q 360 mohm
+    on_resistance_low: !q 320 mohm
+    supply_current: !q 3 mA
+    motor_supply_pin: VM
+  pins: [GND ground 1, IN2 input 2, IN1 input 3, ILIM passive 4, VM power_in 5, OUT1 output 6, PGND ground 7,
+         OUT2 output 8]
+  spice:
+    kind: behavioral
+    name: forge_drv8871
+    path: spice/forge_models.lib
+    pin_order: [GND, IN2, IN1, ILIM, VM, OUT1, PGND, OUT2]
+    params: {RH: $on_resistance_high, RL: $on_resistance_low, IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/drv8871.pdf
+  notes:
+    - "On-resistances are the maximums at 24 V, 1 A. The datasheet gives a peak current only; continuous current depends on cooling."
+    - "Current limit in A = 64 / (ILIM resistor in kohm), typical."
+    - "Assumed: current chopping isn't simulated; checks compare currents with the ratings instead."
+
+- id: uln2003a
+  category: driver
+  name: ULN2003A seven-channel Darlington array
+  description: Low-side switches with flyback diodes for relays and unipolar steppers such as the 28BYJ-48.
+  manufacturer: Texas Instruments
+  mpn: ULN2003A
+  params:
+    output_voltage_max: !q 50 V
+    max_current: !q 500 mA
+    logic_high_min_in: !q 2.4 V
+    on_resistance: !q 5 ohm
+  pins: [1B input 1, 2B input 2, 3B input 3, 4B input 4, 5B input 5, 6B input 6, 7B input 7, E ground 8,
+         COM passive 9, 7C output 10, 6C output 11, 5C output 12, 4C output 13, 3C output 14, 2C output 15, 1C output 16]
+  spice:
+    kind: behavioral
+    name: forge_uln2003
+    path: spice/forge_models.lib
+    pin_order: [1B, 2B, 3B, 4B, 5B, 6B, 7B, E, COM, 7C, 6C, 5C, 4C, 3C, 2C, 1C]
+    params: {RON: $on_resistance}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/uln2003a.pdf
+  notes:
+    - "max_current is the peak per output; all outputs together are limited by package heating."
+    - "logic_high_min_in is VI(on) at 200 mA. on_resistance is derived from VCE(sat) = 1.0 V typical at 200 mA."
+    - "Assumed: outputs are modelled as resistive switches, so the drop is too low at small currents."

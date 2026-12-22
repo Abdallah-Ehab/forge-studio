@@ -1,0 +1,244 @@
+# Pin entries are "<id> <kind> [pad]". `!q` marks a Quantity. `$name` in spice.params refers to a param.
+- id: esp32-devkitc-32e
+  category: mcu
+  name: ESP32-DevKitC V4 (ESP32-WROOM-32E)
+  description: Wi-Fi/Bluetooth microcontroller board, 3.3 V logic, on-board 5 V to 3.3 V LDO, micro-USB.
+  manufacturer: Espressif
+  mpn: ESP32-DevKitC-32E
+  params:
+    logic_voltage: !q 3.3 V
+    logic_high_min_in: !q 2.475 V
+    logic_low_max_in: !q 0.825 V
+    supply_voltage_min: !q 3.0 V
+    supply_voltage_max: !q 3.6 V
+    supply_current: !q 379 mA
+    gpio_source_current: !q 40 mA
+    gpio_sink_current: !q 28 mA
+    output_resistance_high: !q 16.5 ohm
+    output_resistance_low: !q 17.7 ohm
+    logic_rail_pin: 3V3
+    supply_input_pin: 5V
+    flash_size: 4 MB
+  pins:
+    - 3V3 power_out J2-1
+    - EN input J2-2
+    - VP input J2-3
+    - VN input J2-4
+    - IO34 input J2-5
+    - IO35 input J2-6
+    - IO32 bidirectional J2-7
+    - IO33 bidirectional J2-8
+    - IO25 bidirectional J2-9
+    - IO26 bidirectional J2-10
+    - IO27 bidirectional J2-11
+    - IO14 bidirectional J2-12
+    - IO12 bidirectional J2-13
+    - GND ground J2-14
+    - IO13 bidirectional J2-15
+    - D2 bidirectional J2-16
+    - D3 bidirectional J2-17
+    - CMD bidirectional J2-18
+    - 5V power_in J2-19
+    - IO23 bidirectional J3-2
+    - IO22 bidirectional J3-3
+    - TX bidirectional J3-4
+    - RX bidirectional J3-5
+    - IO21 bidirectional J3-6
+    - IO19 bidirectional J3-8
+    - IO18 bidirectional J3-9
+    - IO5 bidirectional J3-10
+    - IO17 bidirectional J3-11
+    - IO16 bidirectional J3-12
+    - IO4 bidirectional J3-13
+    - IO0 bidirectional J3-14
+    - IO2 bidirectional J3-15
+    - IO15 bidirectional J3-16
+    - D1 bidirectional J3-17
+    - D0 bidirectional J3-18
+    - CLK bidirectional J3-19
+  spice: {kind: behavioral, name: forge_mcu}
+  verification: verified
+  datasheet_url: https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32e_esp32-wroom-32ue_datasheet_en.pdf
+  source_urls:
+    - https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html
+  notes:
+    - "Supply voltage, logic levels, GPIO currents: module datasheet v2.1, section 6. Input levels are 0.75 and 0.25 x VDD at 3.3 V."
+    - "supply_current is the module's peak while transmitting 802.11b at 19.5 dBm (average 239 mA). It excludes the USB bridge and LED."
+    - "Output resistances are derived: (3.3 - 2.64) V / 40 mA and 0.495 V / 28 mA."
+    - "GND stands for J2-14, J3-1 and J3-7. D0-D3, CMD and CLK belong to the module's flash; don't use them."
+    - "Assumed: the on-board LDO drops 1.3 V, supplies up to 0.8 A and uses 5 mA (AMS1117-class); the user guide doesn't state this."
+
+- id: arduino-uno-r3
+  category: mcu
+  name: Arduino Uno R3
+  description: ATmega328P board with 5 V logic, USB-B and 7-12 V barrel input.
+  manufacturer: Arduino
+  mpn: A000066
+  params: &avr
+    logic_voltage: !q 5 V
+    logic_high_min_in: !q 3.0 V
+    logic_low_max_in: !q 1.5 V
+    supply_voltage_min: !q 2.7 V
+    supply_voltage_max: !q 5.5 V
+    input_voltage_min: !q 7 V
+    input_voltage_max: !q 12 V
+    gpio_source_current: !q 20 mA
+    gpio_sink_current: !q 20 mA
+    output_resistance_high: !q 45 ohm
+    output_resistance_low: !q 40 ohm
+    logic_rail_pin: 5V
+    supply_input_pin: VIN
+  pins:
+    - IOREF power_out JANALOG-2
+    - RESET input JANALOG-3
+    - 3V3 power_out JANALOG-4
+    - 5V power_out JANALOG-5
+    - GND ground JANALOG-6
+    - VIN power_in JANALOG-8
+    - A0 bidirectional JANALOG-9
+    - A1 bidirectional JANALOG-10
+    - A2 bidirectional JANALOG-11
+    - A3 bidirectional JANALOG-12
+    - A4 bidirectional JANALOG-13
+    - A5 bidirectional JANALOG-14
+    - D0 bidirectional JDIGITAL-1
+    - D1 bidirectional JDIGITAL-2
+    - D2 bidirectional JDIGITAL-3
+    - D3 bidirectional JDIGITAL-4
+    - D4 bidirectional JDIGITAL-5
+    - D5 bidirectional JDIGITAL-6
+    - D6 bidirectional JDIGITAL-7
+    - D7 bidirectional JDIGITAL-8
+    - D8 bidirectional JDIGITAL-9
+    - D9 bidirectional JDIGITAL-10
+    - D10 bidirectional JDIGITAL-11
+    - D11 bidirectional JDIGITAL-12
+    - D12 bidirectional JDIGITAL-13
+    - D13 bidirectional JDIGITAL-14
+    - AREF input JDIGITAL-16
+  spice: {kind: behavioral, name: forge_mcu}
+  verification: verified
+  datasheet_url: https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf
+  source_urls: &avr_sources
+    - https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf
+  notes:
+    - "Logic levels (0.6 and 0.3 x VCC at 5 V) and 20 mA drive come from the ATmega328P automotive datasheet, DC characteristics."
+    - "Output resistances are derived from VOH >= 4.1 V and VOL <= 0.8 V at 20 mA."
+    - "The board's own supply current isn't in its datasheet, so power budgets leave it out and say so."
+    - "GND stands for all ground pins. Pads follow the datasheet's connector tables."
+    - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A and uses 5 mA."
+
+- id: arduino-nano
+  category: mcu
+  name: Arduino Nano
+  description: Small ATmega328 board with 5 V logic for breadboards, 7-15 V unregulated input.
+  manufacturer: Arduino
+  mpn: A000005
+  params:
+    <<: *avr
+    input_voltage_max: !q 15 V
+  pins:
+    - 3V3 power_out A-1
+    - A0 bidirectional A-2
+    - A1 bidirectional A-3
+    - A2 bidirectional A-4
+    - A3 bidirectional A-5
+    - A4 bidirectional A-6
+    - A5 bidirectional A-7
+    - A6 input A-8
+    - A7 input A-9
+    - 5V power_out A-10
+    - RESET input A-11
+    - GND ground A-12
+    - VIN power_in A-VIN
+    - D1 bidirectional D-1
+    - D0 bidirectional D-2
+    - D2 bidirectional D-3
+    - D3 bidirectional D-4
+    - D4 bidirectional D-5
+    - D5 bidirectional D-6
+    - D6 bidirectional D-7
+    - D7 bidirectional D-8
+    - D8 bidirectional D-9
+    - D9 bidirectional D-10
+    - D10 bidirectional D-11
+    - D11 bidirectional D-12
+    - D12 bidirectional D-13
+    - D13 bidirectional D-14
+  spice: {kind: behavioral, name: forge_mcu}
+  verification: verified
+  datasheet_url: https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf
+  source_urls: *avr_sources
+  notes:
+    - "Logic levels (0.6 and 0.3 x VCC at 5 V) and 20 mA drive come from the ATmega328P automotive datasheet, DC characteristics."
+    - "Output resistances are derived from VOH >= 4.1 V and VOL <= 0.8 V at 20 mA."
+    - "The board's own supply current isn't in its datasheet, so power budgets leave it out and say so."
+    - "Pads are connector table rows, not physical pin numbers: the datasheet numbers GND and VIN both 12."
+    - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A and uses 5 mA."
+
+- id: raspberry-pi-pico
+  category: mcu
+  name: Raspberry Pi Pico
+  description: RP2040 board with 3.3 V logic and a buck-boost supply for 1.8-5.5 V input.
+  manufacturer: Raspberry Pi
+  mpn: SC0915
+  params:
+    logic_voltage: !q 3.3 V
+    logic_high_min_in: !q 2.0 V
+    logic_low_max_in: !q 0.8 V
+    input_voltage_min: !q 1.8 V
+    input_voltage_max: !q 5.5 V
+    gpio_source_current: !q 4 mA
+    gpio_sink_current: !q 4 mA
+    output_resistance_high: !q 170 ohm
+    output_resistance_low: !q 170 ohm
+    rail_max_current: !q 300 mA
+    logic_rail_pin: 3V3
+    supply_input_pin: VSYS
+  pins:
+    - GP0 bidirectional 1
+    - GP1 bidirectional 2
+    - GND ground 3
+    - GP2 bidirectional 4
+    - GP3 bidirectional 5
+    - GP4 bidirectional 6
+    - GP5 bidirectional 7
+    - GP6 bidirectional 9
+    - GP7 bidirectional 10
+    - GP8 bidirectional 11
+    - GP9 bidirectional 12
+    - GP10 bidirectional 14
+    - GP11 bidirectional 15
+    - GP12 bidirectional 16
+    - GP13 bidirectional 17
+    - GP14 bidirectional 19
+    - GP15 bidirectional 20
+    - GP16 bidirectional 21
+    - GP17 bidirectional 22
+    - GP18 bidirectional 24
+    - GP19 bidirectional 25
+    - GP20 bidirectional 26
+    - GP21 bidirectional 27
+    - GP22 bidirectional 29
+    - RUN input 30
+    - GP26 bidirectional 31
+    - GP27 bidirectional 32
+    - AGND ground 33
+    - GP28 bidirectional 34
+    - ADC_VREF input 35
+    - 3V3 power_out 36
+    - 3V3_EN input 37
+    - VSYS power_in 39
+    - VBUS power_out 40
+  spice: {kind: behavioral, name: forge_mcu}
+  verification: unverified
+  datasheet_url: https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf
+  source_urls:
+    - https://cdn.sparkfun.com/assets/7/b/1/b/1/pico-datasheet.pdf
+    - https://cdn.sparkfun.com/assets/b/2/6/7/2/rp2040-datasheet.pdf
+  notes:
+    - "Voltages, logic levels and the 300 mA limit on 3V3 were read in SparkFun's copies of the datasheets."
+    - "Unverified: GPIO pad numbers and the MPN are from memory, and the 4 mA drive assumes the default pad setting."
+    - "Output resistances are derived from VOH >= 2.62 V at 4 mA; the low side is assumed equal."
+    - "The board's own supply current isn't recorded, so power budgets leave it out and say so."
+    - "Assumed: the on-board converter is modelled as a linear regulator that drops 0.1 V and uses 1 mA."
