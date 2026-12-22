@@ -38,26 +38,28 @@ export function zoomed(zoom: Zoom, at: number, factor: number, duration: number,
 }
 
 /** One measurement, one axis. Voltage and current always get separate plots. */
-export function Scope({ title, unit, run, version, traces, playback, onRemove, choices, onToggle, zoom = null, onZoom, scale = 1 }: {
+export function Scope({ title, unit, run, version, traces, playback, onRemove, choices, onToggle, zoom = null, onZoom, scale = 1, follow }: {
   title: string; unit: string; run: RunFrames; version: number; traces: Trace[]; playback: Playback
   onRemove?: (ch: string) => void; scale?: number
   /** Channels the user can pick for this graph. */
   choices?: string[]; onToggle?: (ch: string) => void
   zoom?: Zoom; onZoom?: (z: Zoom) => void
+  /** Live: show this many seconds up to now, so the graph scrolls. */
+  follow?: number
 }) {
   const plot = useRef<uPlot | null>(null)
   const head = useRef<HTMLDivElement | null>(null)
   const readouts = useRef(new Map<string, HTMLElement>())
   const [hover, setHover] = useState<number | null>(null)
   const names = usePaneSize('signals')
-  const small = run.duration < 1
+  const small = (follow ?? run.duration) < 1
   const [limits, setLimits] = useState<[number, number] | null>(null)
   const now = useRef({ zoom, onZoom, limits })
   now.current = { zoom, onZoom, limits }
   const show = useCallback((u: uPlot) => {
-    const [from, to] = now.current.zoom ?? [0, run.duration]
+    const [from, to] = follow ? [playback.t - follow, playback.t] : (now.current.zoom ?? [0, run.duration])
     if (to > from) u.setScale('x', { min: from * (small ? 1000 : 1), max: to * (small ? 1000 : 1) })
-  }, [run, small])
+  }, [run, small, follow, playback])
   const data = useMemo((): uPlot.AlignedData => {
     const x = new Float64Array(run.count)
     for (let i = 0; i < x.length; i++) x[i] = i * run.dt * (small ? 1000 : 1)
@@ -77,7 +79,7 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
     const u = new uPlot({
       width: el.clientWidth || 300, height: el.clientHeight || 120, legend: { show: false }, padding: [8, 24, 0, 0],
       scales: { x: { time: false }, y: { range: (_, lo, hi) => now.current.limits ?? (lo === null || hi === null ? [0, 1] : uPlot.rangeNum(lo, hi, 0.1, true)) } },
-      axes: [{ ...axis, size: 24, values: (_, v) => v.map((x) => `${x} ${small ? 'ms' : 's'}`) }, { ...axis, size: 74, values: (_, v) => v.map((x) => si(x, unit)) }],
+      axes: [{ ...axis, size: 24, values: (_, v) => v.map((x) => (x < 0 ? '' : `${x} ${small ? 'ms' : 's'}`)) }, { ...axis, size: 74, values: (_, v) => v.map((x) => si(x, unit)) }],
       cursor: { points: { size: 8 }, drag: { x: !!onZoom, y: false, setScale: false, dist: 6 }, sync: { key: `scope-${run.runId}` }, y: false },
       series: [{}, ...traces.map((t): uPlot.Series => ({ label: t.channel, stroke: TRACES[t.slot], width: 2, points: { show: false } }))],
       hooks: { setCursor: [(p) => setHover(p.cursor.idx ?? null)], setSelect: [(p) => {
@@ -109,6 +111,7 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
     u.over.addEventListener('dblclick', () => now.current.onZoom?.(null))
     u.over.addEventListener('click', (e) => {
       if (Math.abs(e.clientX - pressed) > 5) return // that was a selection
+      if (follow) return
       const x = u.posToVal(u.cursor.left ?? 0, 'x')
       playback.pause()
       playback.seek(small ? x / 1000 : x)
@@ -117,16 +120,17 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
     show(u)
     playback.kick()
     return () => { u.destroy(); plot.current = null }
-  }, [keys, run, unit, small, playback]) // eslint-disable-line
+  }, [keys, run, unit, small, playback, follow]) // eslint-disable-line
   useEffect(() => { const u = plot.current; if (u) { u.setData(data); show(u) } }, [data, zoom, limits, show])
 
   useEffect(() => playback.onTick((t) => {
     const u = plot.current
     if (!u || !head.current || !u.data[0].length) return
+    if (follow) { show(u); head.current.style.display = 'none'; return }
     const [from, to] = now.current.zoom ?? [0, Infinity]
     head.current.style.display = t < from || t > to ? 'none' : ''
     head.current.style.transform = `translateX(${u.valToPos(small ? t * 1000 : t, 'x')}px)`
-  }), [playback, small])
+  }), [playback, small, follow, show])
   useEffect(() => { playback.kick() }, [zoom, playback])
   useEffect(() => playback.onReadout((t) => {
     if (hover === null) for (const [ch, el] of readouts.current) el.textContent = si(run.value(ch, t) * scale, unit)

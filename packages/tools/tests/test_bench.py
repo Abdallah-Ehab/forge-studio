@@ -555,3 +555,140 @@ def test_a_first_led_on_a_board_with_its_own_regulator(store: ProjectStore, boar
         out = call(store, "bench_simulate", changes=[change("U1.D9", {"level": value})])
         assert out["error"] is None and out["problems"] == []
         assert level(out, "I(D1)") == pytest.approx(amps, abs=2e-4)
+
+
+def ms(value: float) -> dict[str, Any]:
+    return {"value": value, "unit": "ms"}
+
+
+def samples(out: dict[str, Any], channel: str) -> np.ndarray:
+    names = out["frames"][0]["channels"]
+    data = np.concatenate([np.frombuffer(base64.b64decode(b["frames"]), "<f4") for b in out["frames"]])
+    return data.reshape(-1, len(names))[:, names.index(channel)]
+
+
+def fading_led(store: ProjectStore) -> None:
+    """The LED circuit with 1000 uF behind the button: it fades with 220 ohm."""
+    fill(store, button_led())
+    call(store, "bench_open")
+    edit(
+        store,
+        {
+            "op": "add",
+            "part_id": "capacitor-electrolytic-generic",
+            "x": 400,
+            "y": 300,
+            "value": q_(1000, "uF"),
+        },
+    )
+    edit(store, {"op": "connect", "a": "C1.+", "b": "R1.1"}, {"op": "ground", "pin": "C1.-"})
+
+
+def q_(value: float, unit: str) -> dict[str, Any]:
+    return {"value": value, "unit": unit}
+
+
+def test_playing_several_presses_is_one_story(store: ProjectStore) -> None:
+    fading_led(store)
+    moments = [
+        {"at": ms(100), "changes": [change("SW1.active", True)]},
+        {"at": ms(200), "changes": [change("SW1.active", False)]},
+        {"at": ms(300), "changes": [change("SW1.active", True)]},
+    ]
+    out = call(store, "bench_play", moments=moments, length=ms(400))
+    volts = samples(out, "V(ON)")
+    at = lambda t: volts[int(t / 400 * (len(volts) - 1))]  # noqa: E731
+    assert out["error"] is None and at(50) < 1.5 and at(190) == pytest.approx(5, abs=0.1)
+    # 95 ms after letting go the capacitor is neither full nor empty: 1.9 + 3.1 * exp(-95 / 220) = 3.9 V.
+    assert at(295) == pytest.approx(3.9, abs=0.15) and at(390) == pytest.approx(5, abs=0.1)
+    assert next(c for c in out["bench"]["controls"] if c["id"] == "SW1.active")["value"] is True
+    # The app asks for the end only, and starts again from the settings of the start.
+    before = [change("SW1.active", False)]
+    end = call(store, "bench_play", before=before, moments=moments[:2], length=ms(300), start=ms(250))
+    part = samples(end, "V(ON)")
+    assert part[0] == pytest.approx(at(250), abs=0.03) and part[-1] == pytest.approx(at(299), abs=0.05)
+    assert end["frames"][0]["t0"] == 0
+
+
+def test_switching_the_power_on(store: ProjectStore) -> None:
+    fading_led(store)
+    call(store, "bench_simulate", changes=[change("SW1.active", True)])
+    out = call(store, "bench_play", power_on=ms(10), length=ms(100))
+    rail, light = samples(out, "V(5V)"), samples(out, "I(D1)")
+    tenth = len(rail) // 10
+    assert abs(rail[: tenth - 2]).max() < 0.01 and rail[-1] == pytest.approx(5, abs=0.05)
+    assert abs(light[: tenth - 2]).max() < 1e-6 and light[-1] > 0.01
+    assert out["bench"]["controls"][0]["value"] == 5  # the draft keeps its voltage
+
+
+@pytest.mark.parametrize("level_", ["high", "pwm"])
+def test_a_motor_starts_with_the_power(store: ProjectStore, level_: str) -> None:
+    fill(store, dc_motor())
+    call(store, "bench_open")
+    pin = [change("U1.IO25", {"level": level_})]
+    out = call(store, "bench_play", before=pin, power_on=ms(10), length=ms(100))
+    current = samples(out, "I(M1)")
+    assert out["error"] is None and abs(current[: len(current) // 10 - 2]).max() < 1e-3
+    assert current.max() > 1.5 * current[-len(current) // 10 :].mean() > 0  # it draws more while it starts
+
+
+def test_a_motor_load_changes_when_it_should(store: ProjectStore) -> None:
+    fill(store, dc_motor())
+    opened = call(store, "bench_open")
+    load = next(c for c in opened["controls"] if c["id"] == "M1.friction_torque")
+    high = [change("U1.IO25", {"level": "high"})]
+    more = change(load["id"], load["value"] + (load["maximum"] - load["value"]) / 4)
+    moments = [{"at": ms(100), "changes": [more]}]
+    current = samples(call(store, "bench_play", before=high, moments=moments, length=ms(200)), "I(M1)")
+    half = len(current) // 2
+    assert np.ptp(current[10 : half - 3]) < 0.01 and current[-1] > current[half - 3] * 1.3
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"length": ms(70_000)},
+        {"length": ms(10), "start": ms(10)},
+        {"length": ms(10), "moments": [{"at": ms(20), "changes": [change("U1.IO25", {"level": "high"})]}]},
+        {"length": ms(900), "before": [change("U1.IO25", {"level": "pwm"})]},
+        {"length": ms(10), "before": [change("nothing", True)]},
+    ],
+)
+def test_a_play_that_makes_no_sense_changes_nothing(store: ProjectStore, args: dict[str, Any]) -> None:
+    fill(store, dc_motor())
+    opened = call(store, "bench_open")
+    with pytest.raises((ValidationFailed, NotFound)):
+        call(store, "bench_play", **args)
+    assert call(store, "bench_open") == opened
+
+
+def test_a_saved_recording_is_kept_but_proves_nothing(store: ProjectStore) -> None:
+    fading_led(store)
+    moments = [{"at": ms(10), "changes": [change("SW1.active", True)]}]
+    run = call(store, "bench_record", title="My try", moments=moments, length=ms(100))["run"]
+    saved = store.load_run(run["id"])
+    assert saved.title == "My try" and saved.parameters["draft"] is True and saved.status == "completed"
+    assert saved.verdict is None and saved.design_hash is None
+    events = [e for e in store.events.read() if e.type.startswith("sim.")]
+    assert [e.type for e in events][0] == "sim.started" and events[-1].type == "sim.completed"
+    # It carries its own circuit, because the draft has a capacitor that the design lacks.
+    assert "C1" in [c["ref"] for c in events[0].data["circuit"]["components"]]
+    assert not store.load_circuit().components or "C1" not in [c.ref for c in store.load_circuit().components]
+    assert call(store, "spice_get_results", run_id=run["id"])["stale"] is True
+    proposal = Proposal(
+        id="p",
+        gate=Gate.G2,
+        stage=Stage.ELECTRONICS_SIM,
+        title="t",
+        summary="s",
+        options=[ProposalOption(id="a", title="a")],
+        evidence_run_ids=[run["id"]],
+    )
+    assert workflow.usable_runs(store, proposal) == []
+
+
+def test_nothing_is_kept_of_a_recording_that_fails(store: ProjectStore) -> None:
+    call(store, "bench_open")
+    with pytest.raises(ValidationFailed, match="nothing is connected"):
+        call(store, "bench_record", title="Empty", length=ms(10))
+    assert store.list_runs() == []

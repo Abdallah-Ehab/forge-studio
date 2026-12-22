@@ -121,11 +121,21 @@ and stronger models make better designs.
 | Tab | Shows |
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
-| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays the simulations that the agent ran |
+| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent |
 | Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. Forge can't check or run code yet, so try it on a real board with the Arduino IDE |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
+
+To see signals move in the Circuit tab, there are three ways:
+
+- **Press a switch.** Forge simulates a short run around that moment and plays it slowly. The bar under the circuit pauses it, plays
+  it again or changes the speed, and **Length of each run** sets how much time it covers.
+- **Run** switches the power on, so you see voltages rise, capacitors charge and motors start.
+- **Live** keeps time going while you press switches and move sliders, for up to a minute. With PWM it goes in slow motion.
+
+**Save as recording** keeps the last run. It is marked as yours and never counts as proof for an approval, because it is a run of
+your draft.
 
 New parts and wires draw themselves while the agent works, and a 3D model that is new to you comes together once. A click
 skips it. The menu at the top sets how much moves on the screen: full, few or no effects.

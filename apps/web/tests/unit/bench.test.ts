@@ -29,6 +29,7 @@ test('scales only grow', () => {
 test('playback stays at the end, or repeats the settled part', () => {
   const p = new Playback()
   p.setRun({ duration: 1, dt: 1 / 60, runId: 'x' } as unknown as RunFrames)
+  p.loop = false
   p.tail = 1
   p.seek(0.9); p.advance(0.3)
   expect(p.t).toBe(1)
@@ -36,6 +37,31 @@ test('playback stays at the end, or repeats the settled part', () => {
   p.tail = 0.5
   p.seek(0.9); p.advance(0.3)
   expect(p.t).toBeCloseTo(0.7)
+})
+
+test('play starts again when a run stands at its end, and pause only pauses', () => {
+  const p = new Playback()
+  p.setRun({ duration: 1, dt: 1 / 60, runId: 'x' } as unknown as RunFrames)
+  p.loop = false
+  p.tail = 1
+  p.seek(1)
+  expect([p.playing, p.ended]).toEqual([true, true])
+  p.toggle()
+  expect([p.t, p.playing, p.ended]).toEqual([0, true, false])
+  p.toggle()
+  expect(p.playing).toBe(false)
+  p.seek(1); p.pause()
+  expect(p.t).toBe(1)
+})
+
+test('live time waits for samples', () => {
+  const p = new Playback()
+  p.setRun({ duration: 1, dt: 1 / 200, runId: 'x' } as unknown as RunFrames)
+  p.live = 1
+  p.advance(0.4)
+  expect(p.t).toBeCloseTo(0.4)
+  p.advance(2)
+  expect([p.t, p.playing]).toEqual([1, true])
 })
 
 test('the library LED is drawn as an LED', () => {

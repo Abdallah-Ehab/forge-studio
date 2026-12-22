@@ -2,14 +2,29 @@
 `bench_apply`. Its runs prove nothing for a gate."""
 
 import json
-from dataclasses import replace
+import uuid
+from dataclasses import dataclass, replace
 from typing import Annotated, Literal
 
 import numpy as np
 from forge_core.errors import Conflict, NotFound, SimFailed, ValidationFailed
-from forge_core.event_types import ComponentRemoved, DraftChanged, SimFrameBatch
+from forge_core.event_types import ComponentRemoved, DraftChanged, SimFrameBatch, SimStarted
 from forge_core.files import write_text_atomic
-from forge_core.schemas import Circuit, Id, Model, Params, PinRef, Ref, SchematicPosition, SimCheck, Stage
+from forge_core.schemas import (
+    Circuit,
+    Id,
+    Model,
+    ParamValue,
+    PinRef,
+    Ref,
+    SchematicPosition,
+    SimCheck,
+    SimKind,
+    SimRun,
+    Stage,
+    content_hash,
+    utcnow,
+)
 from forge_core.store import ProjectStore
 from forge_core.units import Duration, Quantity
 from forge_electronics.bench import (
@@ -26,13 +41,14 @@ from forge_electronics.checks import check_assumptions, run_checks, unchecked
 from forge_electronics.circuit import (
     add_component,
     find_component,
+    param,
     quantity,
     remove_component,
     update_component,
 )
 from forge_electronics.layout import arrange
-from forge_electronics.netlist import Analysis, Step, build_netlist
-from forge_electronics.simulation import Waveforms, frame_batches, simulate
+from forge_electronics.netlist import MIN_GAP_S, Analysis, Steps, build_netlist
+from forge_electronics.simulation import Waveforms, frame_batches, save_waveforms, simulate
 from forge_electronics.sketch import cut, differences, ground, join, runnable
 from forge_electronics.validation import validate_circuit
 from forge_parts import get_part, search_parts
@@ -42,6 +58,7 @@ from forge_tools.parts import PartSummary, summarize
 from forge_tools.registry import ToolContext, tool
 
 MAX_DURATION_S = 0.5  # longer runs with PWM would need averaged models
+MAX_PLAY_S, MAX_PWM_S = 60.0, 0.8
 CHANGE_AT = 0.1  # share of the run after which the controls move
 WARM_UP_S = 0.1  # with PWM there is no steady state to begin from, so motors first run up out of sight
 MAX_UNDO = 50
@@ -412,6 +429,32 @@ class BenchSimulateIn(Model):
     frames: bool = Field(default=False, description="Also return the animation, which is large")
 
 
+class BenchMoment(Model):
+    at: Duration = Field(description="Time since the start of the run")
+    changes: Annotated[list[BenchChange], Field(min_length=1)]
+
+
+class Performance(Model):
+    """What somebody does with the controls, in order."""
+
+    before: list[BenchChange] = Field(
+        default_factory=list, description="Settings at the start, where they differ from the draft's"
+    )
+    power_on: Duration | None = Field(
+        default=None, description="Keep every supply off until this time. Leave out to start settled"
+    )
+    moments: Annotated[list[BenchMoment], Field(max_length=400)] = Field(default_factory=list)
+    length: Duration = Field(description="Length of the whole run, at most 60 s, or 800 ms with PWM")
+
+
+class BenchPlayIn(Performance):
+    start: Duration | None = Field(default=None, description="Return only what happens after this time")
+
+
+class BenchRecordIn(Performance):
+    title: Annotated[str, Field(min_length=1, max_length=80)]
+
+
 class Level(Model):
     channel: str
     final: Quantity
@@ -476,6 +519,127 @@ def _levels(waves: Waveforms) -> list[Level]:
     ]
 
 
+@dataclass
+class _Play:
+    """A run of the draft, ready to simulate."""
+
+    circuit: Circuit
+    """With the final settings, and without parts that can't take part."""
+    analysis: Analysis
+    shown: Analysis
+    """The visible part, without the time before it."""
+    steps: Steps | None
+    hidden: float
+    unfinished: list[str]
+    errors: list[str]
+
+
+_Values = dict[tuple[Ref, str], list[ParamValue]]
+
+
+def _perform(
+    bench: Bench, before: list[BenchChange], moments: list[tuple[float, list[BenchChange]]]
+) -> tuple[_Values, list[dict[str, PinSetting]]]:
+    """Operate the draft, in place. Returns every state of the changed parameters, and of all pins."""
+    for change in before:
+        operate(bench.circuit, bench.pins, change.control, change.value)
+    values: _Values = {}
+    pins = [dict(bench.pins)]
+    for n, (_, changes) in enumerate(moments):
+        for states in values.values():
+            states.append(states[-1])
+        for change in changes:
+            ref, old = operate(bench.circuit, bench.pins, change.control, change.value)
+            for name, value in old.items():
+                states = values.setdefault((ref, name), [value] * (n + 2))
+                states[-1] = find_component(bench.circuit, ref).params[name]
+        pins.append(dict(bench.pins))
+    return values, pins
+
+
+def _plan(
+    bench: Bench,
+    times: list[float],
+    values: _Values,
+    pins: list[dict[str, PinSetting]],
+    length: float,
+    start: float = 0.0,
+    settled: bool = True,
+) -> _Play | None:
+    """None if there is nothing to simulate yet."""
+    circuit, notes = runnable(bench.circuit)
+    if not circuit.nets:
+        return None
+    report = [i for i in validate_circuit(bench.circuit).issues if i.severity == "error"]
+    loose = [f"{i.message[0].upper()}{i.message[1:]}." for i in report if i.code in _UNFINISHED]
+    errors = [i.message for i in report if i.code not in _UNFINISHED and i.code not in _TOLD]
+    states = [stimuli(circuit, p) for p in pins]
+    final = states[-1]
+    warm_up = WARM_UP_S if settled and any(p and p.kind == "pwm" for p in states[0].values()) else 0.0
+    total, hidden = warm_up + length, warm_up + start
+    last = times[-1] if times else 0.0
+    settle = (
+        max(start, last + (length - last) * CHECK_FROM) if len(times) > 1 or start else length * CHECK_FROM
+    )
+    shown = Analysis(
+        stop_time=Quantity(value=length - start, unit="s"),
+        settle_time=Quantity(value=settle - start, unit="s"),
+        stimuli=[p for p in final.values() if p],
+    )
+    analysis = shown.model_copy(
+        update={
+            "stop_time": Quantity(value=total, unit="s"),
+            "settle_time": Quantity(value=warm_up + settle, unit="s"),
+            "max_step": Quantity(value=max((length - start) / 1000, total / 10_000), unit="s"),
+        }
+    )
+    moving = {
+        key: tuple(s[key] for s in states) for key in final if any(s[key] != final[key] for s in states)
+    }
+    steps = Steps(tuple(warm_up + t for t in times), {key: tuple(v) for key, v in values.items()}, moving)
+    return _Play(
+        circuit, analysis, shown, steps if times else None, hidden, list(dict.fromkeys(notes + loose)), errors
+    )
+
+
+def _simulate(ctx: ToolContext, play: _Play) -> tuple[Waveforms, list[SimCheck], list[str]]:
+    """The whole run, its checks and its assumptions. Raises SimFailed or ValidationFailed."""
+    netlist = build_netlist(play.circuit, play.analysis, play.steps, unfinished=True)
+    waves = simulate(play.circuit, play.analysis, netlist, is_cancelled=lambda: ctx.cancelled)
+    checks = run_checks(play.circuit, waves, play.analysis, [], [])
+    unknown = unchecked(play.circuit, waves, play.analysis)
+    return waves, checks, [*netlist.assumptions, *check_assumptions(play.analysis), *unknown]
+
+
+def _run(ctx: ToolContext, play: _Play | None, out: BenchRunOut, frames: bool) -> BenchRunOut:
+    if play is None:
+        return out.model_copy(update={"unfinished": ["Nothing is connected yet."]})
+    out = out.model_copy(update={"unfinished": play.unfinished, "problems": play.errors})
+    try:
+        waves, checks, assumptions = _simulate(ctx, play)
+    except (SimFailed, ValidationFailed) as exc:
+        return out.model_copy(update={"error": exc.message})
+    visible = _from(waves, play.hidden)
+    failed = [_describe(c) for c in checks if not c.passed]
+    shorts = _shorts(play.circuit, waves, play.hidden)
+    return out.model_copy(
+        update={
+            "checks": checks,
+            "problems": list(dict.fromkeys(shorts + failed + play.errors)),
+            "levels": _levels(visible),
+            "assumptions": assumptions,
+            "frames": list(frame_batches("bench", visible, play.shown)) if frames else [],
+        }
+    )
+
+
+def _empty(store: ProjectStore, bench: Bench, changed_at: Quantity | None) -> BenchRunOut:
+    return BenchRunOut(
+        bench=_state(store, bench), error=None, problems=[], unfinished=[], checks=[], levels=[],
+        assumptions=[], changed_at=changed_at, frames=[],
+    )  # fmt: skip
+
+
 @tool(
     name="bench_simulate",
     title="Operate circuit draft",
@@ -494,67 +658,119 @@ def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
         bench = _load(store)
         if bench is None:
             raise NotFound("there is no draft; call bench_open first")
-        old_pins, before = dict(bench.pins), dict[Ref, Params]()
-        for change in inp.changes:
-            ref, old = operate(bench.circuit, bench.pins, change.control, change.value)
-            before[ref] = {**old, **before.get(ref, {})}
-        if inp.duration is not None:
-            if not 1e-4 <= inp.duration.m_as("s") <= MAX_DURATION_S:
-                raise ValidationFailed("the run must last between 0.1 ms and 500 ms")
-            bench.duration = inp.duration
+        length = (inp.duration or bench.duration).m_as("s")
+        if not 1e-4 <= length <= MAX_DURATION_S:
+            raise ValidationFailed("the run must last between 0.1 ms and 500 ms")
+        times = [length * CHANGE_AT] if inp.changes else []
+        values, pins = _perform(bench, [], [(t, inp.changes) for t in times])
+        bench.duration = inp.duration or bench.duration
         _save(store, bench)
         if inp.changes or inp.duration is not None:
             _tell(ctx, bench.circuit, bench.circuit)
+    changed_at = Quantity(value=times[0], unit="s") if times else None
+    return _run(ctx, _plan(bench, times, values, pins, length), _empty(store, bench, changed_at), inp.frames)
 
-    length = bench.duration.m_as("s")
-    at = Quantity(value=length * CHANGE_AT, unit="s")
-    out = BenchRunOut(
-        bench=_state(store, bench), error=None, problems=[], unfinished=[], checks=[], levels=[],
-        assumptions=[], changed_at=at if inp.changes else None, frames=[],
-    )  # fmt: skip
-    circuit, notes = runnable(bench.circuit)
-    if not circuit.nets:
-        return out.model_copy(update={"unfinished": ["Nothing is connected yet."]})
-    report = [i for i in validate_circuit(bench.circuit).issues if i.severity == "error"]
-    loose = [f"{i.message[0].upper()}{i.message[1:]}." for i in report if i.code in _UNFINISHED]
-    errors = [i.message for i in report if i.code not in _UNFINISHED and i.code not in _TOLD]
-    out = out.model_copy(update={"unfinished": list(dict.fromkeys(notes + loose)), "problems": errors})
-    new, old = stimuli(circuit, bench.pins), stimuli(circuit, old_pins)
-    warm_up = WARM_UP_S if inp.changes and any(p and p.kind == "pwm" for p in old.values()) else 0.0
-    total = warm_up + length
-    shown = Analysis(
-        stop_time=bench.duration,
-        settle_time=Quantity(value=length * CHECK_FROM, unit="s"),
-        stimuli=[p for p in new.values() if p],
+
+def _switched_on(circuit: Circuit, values: _Values, moments: int) -> _Values:
+    """The same with one more moment, at the start, before which the supplies give nothing."""
+    out = {key: [states[0], *states] for key, states in values.items()}
+    for instance in circuit.components:
+        part = get_part(instance.component_id)
+        volts = param(instance, part, "output_voltage")
+        if part.params.get("supply_kind") == "source" and volts is not None:
+            key = instance.ref, "output_voltage"
+            out[key] = [Quantity(value=0, unit="V"), *values.get(key, [volts] * (moments + 1))]
+    return out
+
+
+def _performed(ctx: ToolContext, inp: Performance, start: float) -> tuple[Bench, _Play | None]:
+    """Do what `inp` says with the draft, which keeps the final settings."""
+    store, length = ctx.project, inp.length.m_as("s")
+    times = [m.at.m_as("s") for m in inp.moments]
+    on = inp.power_on.m_as("s") if inp.power_on else None
+    order = times if on is None else [on, *times]
+    if not 1e-4 <= length - start or length > MAX_PLAY_S or start < 0:
+        raise ValidationFailed(f"a run must last between 0.1 ms and {MAX_PLAY_S:g} s")
+    if any(b - a < MIN_GAP_S for a, b in zip([0.0, *order], [*order, length], strict=True)):
+        raise ValidationFailed("the moments must be in order, inside the run, and at least 20 us apart")
+    with store.lock("bench"):
+        bench = _load(store)
+        if bench is None:
+            raise NotFound("there is no draft; call bench_open first")
+        was = bench.model_copy(deep=True)
+        changes = [(t, m.changes) for t, m in zip(times, inp.moments, strict=True)]
+        values, pins = _perform(bench, inp.before, changes)
+        if length > MAX_PWM_S and any(s.level == "pwm" for p in pins for s in p.values()):
+            raise ValidationFailed(f"with PWM, a run can last at most {MAX_PWM_S * 1000:g} ms")
+        if bench != was:
+            _save(store, bench)
+            _tell(ctx, bench.circuit, bench.circuit)
+        if on is not None:
+            values, pins = _switched_on(bench.circuit, values, len(times)), [pins[0], *pins]
+    return bench, _plan(bench, order, values, pins, length, start, settled=on is None)
+
+
+@tool(
+    name="bench_play",
+    title="Play circuit draft",
+    read_only=True,
+    destructive=False,
+    long_running=True,
+    recorded=False,
+)
+def bench_play(ctx: ToolContext, inp: BenchPlayIn) -> BenchRunOut:
+    """Operate the user's circuit draft several times during one run, such as pressing a button and letting
+    go 0.3 s later. It is one story: a capacitor that is half full goes on from there. The run starts settled.
+    The app's live mode uses this; to try one change, bench_simulate is simpler. It is no evidence for a
+    gate."""
+    start = inp.start.m_as("s") if inp.start else 0.0
+    bench, play = _performed(ctx, inp, start)
+    first = inp.moments[0].at if inp.moments else None
+    return _run(ctx, play, _empty(ctx.project, bench, first), frames=True)
+
+
+class BenchRecordOut(Model):
+    run: SimRun
+
+
+@tool(
+    name="bench_record",
+    title="Record circuit draft",
+    read_only=True,
+    destructive=False,
+    long_running=True,
+    recorded=False,
+)
+def bench_record(ctx: ToolContext, inp: BenchRecordIn) -> BenchRecordOut:
+    """Simulate the user's circuit draft like bench_play and keep the result in the project's recordings,
+    where the user can replay it. It is marked as a draft run and is no evidence for a gate; use spice_run for
+    that."""
+    store = ctx.project
+    bench, play = _performed(ctx, inp, 0.0)
+    if play is None:
+        raise ValidationFailed("nothing is connected yet, so there is nothing to record")
+    waves, checks, assumptions = _simulate(ctx, play)  # nothing is kept if this fails
+    kind = SimKind.SPICE_TRAN
+    visible = _from(waves, play.hidden)
+    run = SimRun(
+        id=f"spice-{uuid.uuid4().hex[:10]}",
+        kind=kind,
+        title=inp.title,
+        inputs_hash=content_hash([waves.netlist.text, play.analysis]),
+        parameters={"draft": True, "stop_time": inp.length},
+        status="completed",
+        checks=[c.model_copy(update={"requirement_ids": []}) for c in checks],
+        assumptions=["This is a run of the draft, so it proves nothing about the design", *assumptions],
+        completed_at=utcnow(),
     )
-    analysis = shown.model_copy(
-        update={
-            "stop_time": Quantity(value=total, unit="s"),
-            "settle_time": Quantity(value=warm_up + length * CHECK_FROM, unit="s"),
-            "max_step": Quantity(value=max(length / 1000, total / 10_000), unit="s"),
-        }
-    )
-    changed_pins = {key: old[key] for key in new if new[key] != old[key]}
-    step = Step(warm_up + at.m_as("s"), before, changed_pins) if inp.changes else None
-    try:
-        netlist = build_netlist(circuit, analysis, step, unfinished=True)
-        waves = simulate(circuit, analysis, netlist, is_cancelled=lambda: ctx.cancelled)
-    except (SimFailed, ValidationFailed) as exc:
-        return out.model_copy(update={"error": exc.message})
-    checks = run_checks(circuit, waves, analysis, [], [])
-    visible = _from(waves, warm_up)
-    failed = [_describe(c) for c in checks if not c.passed]
-    shorts = _shorts(circuit, waves, warm_up)
-    return out.model_copy(
-        update={
-            "checks": checks,
-            "problems": list(dict.fromkeys(shorts + failed + errors)),
-            "levels": _levels(visible),
-            "assumptions": [
-                *netlist.assumptions,
-                *check_assumptions(analysis),
-                *unchecked(circuit, waves, analysis),
-            ],
-            "frames": list(frame_batches("bench", visible, shown)) if inp.frames else [],
-        }
-    )
+    results = store.run_path(run.id, kind, "results.npz")
+    results.parent.mkdir(parents=True, exist_ok=True)
+    save_waveforms(visible, results)
+    run.results_ref = store.relative(results)
+    store.save_run(run)
+    started = SimStarted(run_id=run.id, kind=kind, title=run.title, circuit=bench.circuit)
+    ctx.emit("sim.started", started)
+    for batch in frame_batches(run.id, visible, play.shown):
+        ctx.emit("sim.frame_batch", batch)
+    ctx.emit("sim.completed", run)
+    return BenchRecordOut(run=run)

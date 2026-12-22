@@ -21,7 +21,7 @@ export function RunPicker({ runs, value, onChange, label }: { runs: RunView[]; v
     <label className="flex items-center gap-2 text-sm text-soft">{label}
       <select aria-label={label} className="field w-auto max-w-72 py-1 text-ink" value={value} onChange={(e) => onChange(e.target.value)}>
         {runs.map(({ run }) => (
-          <option key={run.id} value={run.id}>{run.title || run.id}{run.status === 'running' ? ' (running)' : run.verdict === 'fail' || run.status === 'failed' ? ' (failed)' : ''}</option>
+          <option key={run.id} value={run.id}>{run.title || run.id}{run.status === 'running' ? ' (running)' : run.verdict === 'fail' || run.status === 'failed' ? ' (failed)' : run.parameters.draft ? ' (your draft)' : ''}</option>
         ))}
       </select>
     </label>
@@ -63,7 +63,7 @@ export function CircuitSimView() {
     return (
       <div className="flex h-full flex-col">
         <div className="border-b border-edge bg-panel px-3 py-1.5"><CircuitModes /></div>
-        <div className="min-h-0 flex-1"><Empty title="No recordings yet">When the agent simulates the design, you can replay it here.</Empty></div>
+        <div className="min-h-0 flex-1"><Empty title="No recordings yet">Recordings are simulations that were kept. To make one yourself, open “Build and try”, run the circuit and press “Save as recording”. Simulations by the agent also appear here.</Empty></div>
       </div>
     )
   }

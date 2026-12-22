@@ -9,6 +9,7 @@ from pydantic import Field, FiniteFloat, ValidationError, model_validator
 from forge_core.errors import ValidationFailed
 from forge_core.schemas import (
     Assembly,
+    Circuit,
     ComponentInstance,
     Decision,
     Gate,
@@ -113,6 +114,7 @@ class SimStarted(Model):
     run_id: Id
     kind: SimKind
     title: str = ""
+    circuit: Circuit | None = Field(default=None, description="What is simulated, if it isn't the design")
 
 
 class SimProgress(Model):

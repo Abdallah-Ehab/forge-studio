@@ -261,8 +261,8 @@ R1 a P {RS}
 V1 a N PWL(0 0 {TRISE} {VNOM})
 R1 a P {RS}
 .ends
-.subckt forge_supply_live P N VNOM=5 VNOM0=5 RS=10m T0=1m
-V1 a N PWL(0 {VNOM0} {T0} {VNOM0} {T0+10u} {VNOM})
+.subckt forge_supply_live P N C VNOM=5 RS=10m
+E1 a N C 0 1
 R1 a P {RS}
 .ends
 .subckt forge_ldo VIN GN OUT VNOM=3.3 VDROP=1.3 ILIM=1 IQ=5m
@@ -321,22 +321,31 @@ R2 COM NC {ON > 0.5 ? 100meg : RC}
 .subckt forge_spst A B RC=100m ON=0
 R1 A B {ON > 0.5 ? RC : 100meg}
 .ends
-* The _live variants change one setting at T0, from KEY0 to KEY. V(c) follows the setting: 1 is closed.
-* Keep each condition in braces of its own: ngspice gets arithmetic between several of them wrong.
-.subckt forge_spst_live A B RC=100m ON=0 ON0=0 T0=1m
-Vc c 0 PWL(0 {ON0 > 0.5 ? 1 : 0} {T0} {ON0 > 0.5 ? 1 : 0} {T0+10u} {ON > 0.5 ? 1 : 0})
-R1 A B R='1e8*exp(ln({RC}/1e8)*V(c))'
+* In the _live variants one setting changes during the run. V(C) is its value; for a switch, 1 is closed.
+.subckt forge_spst_live A B C RC=100m ON=0
+R1 A B R='1e8*exp(ln({RC}/1e8)*V(C))'
 .ends
-.subckt forge_spdt_live COM NO NC RC=30m ON=0 ON0=0 T0=1m
-X1 COM NO forge_spst_live RC={RC} ON={ON} ON0={ON0} T0={T0}
-X2 COM NC forge_spst_live RC={RC} ON={1-ON} ON0={1-ON0} T0={T0}
+.subckt forge_spdt_live COM NO NC C RC=30m ON=0
+R1 COM NO R='1e8*exp(ln({RC}/1e8)*V(C))'
+R2 COM NC R='1e8*exp(ln({RC}/1e8)*(1-V(C)))'
 .ends
-.subckt forge_open_drain_sensor_live VCC OUT GN RON=22 IQ=3m ON=0 ON0=0 T0=1m
-Xo OUT GN forge_spst_live RC={RON} ON={ON} ON0={ON0} T0={T0}
+.subckt forge_open_drain_sensor_live VCC OUT GN C RON=22 IQ=3m ON=0
+R1 OUT GN R='1e8*exp(ln({RON}/1e8)*V(C))'
 Xq VCC GN forge_load IQ={IQ}
 .ends
-.subckt forge_pot_live A W B R=10k POS=0.5 POS0=0.5 T0=1m
-Vc c 0 PWL(0 {POS0} {T0} {POS0} {T0+10u} {POS})
-R1 A W R='max({R}*V(c),0.1)'
-R2 W B R='max({R}*(1-V(c)),0.1)'
+.subckt forge_pot_live A W B C R=10k POS=0.5
+R1 A W R='max({R}*V(C),0.1)'
+R2 W B R='max({R}*(1-V(C)),0.1)'
+.ends
+.subckt forge_dc_motor_live P N C RW=1 LW=1m KE=0.01 KT=0.01 TF=0 TL=0 J=1e-6 B=1e-9
+R1 P x {RW}
+L1 x y {LW}
+Be y N V={KE}*V(w)
+Bt 0 w I={KT}*I(Be)-(V(C)+{TL})*tanh(V(w)/0.2)
+Cj w 0 {J}
+Rb w 0 {1/B}
+.ends
+.subckt forge_servo_live SIG VCC GN C IRUN=0.1 ISTALL=1 VNOM=5 LOADF=1
+Rs SIG GN 100k
+B1 VCC GN I=({IRUN}+V(C)*({ISTALL}-{IRUN}))*V(VCC,GN)/{VNOM}
 .ends

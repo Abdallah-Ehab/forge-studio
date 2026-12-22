@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
+import { Transport } from '@/components/Transport'
 import { BenchPart, BenchParts, GROUND, usePartList } from '@/components/BenchParts'
 import { SchematicSurface, type Editing, type SimLayer } from '@/components/SchematicSurface'
 import { Reopen } from '@/components/Header'
@@ -11,7 +12,8 @@ import { seenBefore } from '@/lib/effects'
 import { ApiError, errorText } from '@/lib/api'
 import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
 import { FlowModel } from '@/lib/flow'
-import { RunFrames } from '@/lib/frames'
+import type { RunFrames } from '@/lib/frames'
+import { LiveRun, toArgs, toFrames, type Performance } from '@/lib/live'
 import { layoutCircuit, type Route } from '@/lib/graph'
 import { prettyUnit, sig, toBase } from '@/lib/units'
 import { benchPlayback } from '@/state/playback'
@@ -20,18 +22,15 @@ import { useUi, type Selection } from '@/state/ui'
 import { defaults, mainCurrent } from './CircuitSimView'
 import { SchematicView } from './SchematicView'
 
-interface Shown { result: BenchRun; frames: RunFrames | null; scales: Scales | null }
+interface Shown {
+  result: BenchRun; frames: RunFrames | null; scales: Scales | null
+  /** What was done in this run, to record it. Null while it is live. */
+  done: Performance | null
+}
+const isPwm = (v: ControlValue) => typeof v === 'object' && v.level === 'pwm'
+const CHANGE_AT = 0.1 // like the server: controls move after this share of a run
 const LENGTHS = [5, 20, 100, 500]
 let runs = 0
-
-function toFrames(result: BenchRun): RunFrames | null {
-  const first = result.frames[0]
-  if (!first) return null
-  // Every run needs its own id, because graphs with the same id share their cursor.
-  const frames = new RunFrames(`bench-${++runs}`, first.kind, first.channels, first.t0, first.dt)
-  for (const batch of result.frames) frames.append(batch)
-  return frames
-}
 
 /** Talks to the server. While one run is busy, only the newest value of each control waits. */
 function useBench(projectId: string) {
@@ -43,10 +42,30 @@ function useBench(projectId: string) {
   const [damaged, setDamaged] = useState(false)
   // The drawing has changed since the last run, so that run's currents no longer belong to it.
   const [stale, setStale] = useState(false)
-  const queue = useRef<{ operations: Operation[]; changes: Pending; duration: number | null; wanted: boolean }>({ operations: [], changes: new Map(), duration: null, wanted: false })
+  const queue = useRef<{ operations: Operation[]; changes: Pending; duration: number | null; wanted: boolean; power: boolean }>({ operations: [], changes: new Map(), duration: null, wanted: false, power: false })
   const running = useRef(false)
   const alive = useRef(true)
-  useEffect(() => { alive.current = true; return () => { alive.current = false; benchPlayback.setRun(undefined) } }, [])
+  const latest = useRef(bench)
+  latest.current = bench
+  const live = useRef<LiveRun | null>(null)
+  const [liveRate, setLiveRate] = useState<number | null>(null)
+  const [version, setVersion] = useState(0)
+  const [note, setNote] = useState<string | null>(null)
+  /** Ends live mode, and keeps what happened as an ordinary run. */
+  const stopLive = useCallback(() => {
+    const run = live.current
+    if (!run) return
+    live.current = null
+    const done = run.stop()
+    benchPlayback.live = null
+    benchPlayback.tail = run.frames?.duration ?? 0
+    benchPlayback.pause()
+    setLiveRate(null)
+    setPending(new Map())
+    setVersion((v) => v + 1)
+    setShown((old) => old && { ...old, done: run.frames ? done : old.done })
+  }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false; live.current?.stop(); live.current = null; benchPlayback.live = null; benchPlayback.setRun(undefined) } }, [])
 
   const pump = useCallback(async () => {
     if (running.current) return
@@ -70,20 +89,31 @@ function useBench(projectId: string) {
         }
         continue
       }
-      const { changes, duration } = queue.current
-      queue.current = { operations: [], changes: new Map(), duration: null, wanted: false }
+      const { changes, duration, power } = queue.current
+      // A new length is saved by an ordinary run, so that one goes first.
+      const starting = power && duration === null
+      queue.current = { operations: [], changes: new Map(), duration: null, wanted: power && !starting, power: power && !starting }
+      const old = latest.current
+      const length = old ? toBase(old.duration) : 0
+      const list = [...changes].map(([control, value]) => ({ control, value }))
       try {
-        const result = (await api.callTool(projectId, 'bench_simulate', {
-          changes: [...changes].map(([control, value]) => ({ control, value })), frames: true,
-          ...(duration === null ? {} : { duration: { value: duration, unit: 'ms' } }),
-        })) as BenchRun
+        const powered: Performance = { before: list, moments: [], length, powerOn: length * CHANGE_AT }
+        const result = (await (starting ? api.callTool(projectId, 'bench_play', toArgs(powered))
+          : api.callTool(projectId, 'bench_simulate', { changes: list, frames: true, ...(duration === null ? {} : { duration: { value: duration, unit: 'ms' } }) }))) as BenchRun
         if (!alive.current) return
-        const frames = toFrames(result)
+        const at = result.changed_at && toBase(result.changed_at)
+        const done: Performance = starting ? powered : {
+          before: (old?.controls ?? []).filter((c) => changes.has(c.id)).map((c) => ({ control: c.id, value: c.value })),
+          moments: at && list.length ? [{ at, changes: list }] : [], length: toBase(result.bench.duration),
+        }
+        latest.current = result.bench
+        // Every run needs its own id, because graphs with the same id share their cursor.
+        const frames = toFrames(result, `bench-${++runs}`)
         if (!queue.current.operations.length) setBench(result.bench)
         setStale(queue.current.operations.some((o) => !isCosmetic(o)))
         setShown((old) => {
           const watts = frames ? new FlowModel(layoutCircuit(result.bench.circuit), frames).peakPower() : 0
-          return { result, frames, scales: frames ? grow(old?.scales ?? null, result.levels, watts) : (old?.scales ?? null) }
+          return { result, frames, done, scales: frames ? grow(old?.scales ?? null, result.levels, watts) : (old?.scales ?? null) }
         })
         setError(null)
       } catch (e) {
@@ -96,23 +126,86 @@ function useBench(projectId: string) {
     if (alive.current) setBusy(false)
   }, [projectId])
 
+  const startLiveRef = useRef<() => void>(() => {})
+  const startLive = useCallback((first?: [string, ControlValue]) => {
+    const now = latest.current
+    if (!now) return
+    live.current?.stop()
+    const controls = new Map(now.controls.map((c) => [c.id, live.current ? (withPending(now, live.current.waiting).controls.find((x) => x.id === c.id)?.value ?? c.value) : c.value]))
+    const pwm = [...controls.values(), ...(first ? [first[1]] : [])].some(isPwm)
+    setNote(null)
+    setStale(false)
+    const run: LiveRun = new LiveRun({
+      controls, pwm, clock: () => (benchPlayback.run && benchPlayback.run === run.frames ? benchPlayback.t : 0),
+      play: async (args) => (await api.callTool(projectId, 'bench_play', args)) as BenchRun,
+      onResult: (result, chunk, frames) => {
+        if (live.current !== run) return
+        setBench(result.bench)
+        setPending(run.waiting)
+        setError(null)
+        const watts = new FlowModel(layoutCircuit(result.bench.circuit), chunk).peakPower()
+        setShown((old) => ({ result, frames, done: null, scales: grow(old?.scales ?? null, result.levels, watts) }))
+        setVersion((v) => v + 1)
+        benchPlayback.live = run.rate
+        benchPlayback.setRun(frames)
+        benchPlayback.kick()
+        // Without PWM there is no need for slow motion, once its effect has died out.
+        if (run.pwm && run.settled && !result.bench.controls.some((c) => isPwm(c.value))) { latest.current = result.bench; startLiveRef.current() }
+      },
+      onEnd: (failed) => {
+        if (live.current !== run) return
+        stopLive()
+        if (failed === null) setNote(`Live stopped by itself after ${run.pwm ? '40' : '60'} seconds.`)
+        else if (failed && typeof failed === 'object' && 'bench' in failed) setShown((old) => ({ result: failed as BenchRun, frames: null, scales: old?.scales ?? null, done: null }))
+        else setError(errorText(failed, 'Live mode stopped.'))
+      },
+    })
+    live.current = run
+    setLiveRate(run.rate)
+    if (first) run.change(...first)
+  }, [projectId, stopLive])
+  startLiveRef.current = startLive
+  /** Switches the power on and shows what happens. */
+  const start = useCallback(() => {
+    stopLive()
+    setNote(null)
+    queue.current.power = queue.current.wanted = true
+    void pump()
+  }, [pump, stopLive])
+  /** Resolves to the id of the recording. */
+  const record = useCallback(async (title: string, done: Performance): Promise<string> => {
+    const out = (await api.callTool(projectId, 'bench_record', { title, ...toArgs(done) })) as { run: { id: string } }
+    return out.run.id
+  }, [projectId])
+
   const operate = useCallback((id: string, value: ControlValue) => {
+    const run = live.current
+    if (run) {
+      setPending((old) => new Map(old).set(id, value))
+      if (isPwm(value) && !run.pwm) startLive([id, value]) // time has to go slower
+      else run.change(id, value)
+      return
+    }
+    setNote(null)
     queue.current.changes.set(id, value)
     queue.current.wanted = true
     setPending((old) => new Map(old).set(id, value))
     void pump()
-  }, [pump])
+  }, [pump, startLive])
   const edit = useCallback((...operations: Operation[]) => {
+    stopLive()
     useUi.getState().setFollow(false) // or the agent's next step would take the drawing away
     queue.current.operations.push(...operations)
     void pump()
-  }, [pump])
+  }, [pump, stopLive])
   const setDuration = useCallback((ms: number) => {
+    stopLive()
     queue.current.duration = ms
     queue.current.wanted = true
     void pump()
-  }, [pump])
+  }, [pump, stopLive])
   const open = useCallback(async (reset: boolean) => {
+    stopLive()
     try {
       const next = (await api.callTool(projectId, 'bench_open', { reset })) as Bench
       if (!alive.current) return
@@ -128,7 +221,7 @@ function useBench(projectId: string) {
       setError(errorText(e, 'Your draft wasn’t opened.'))
       setDamaged(e instanceof ApiError && e.code === 'ValidationFailed')
     }
-  }, [projectId, pump])
+  }, [projectId, pump, stopLive])
   /** Resolves to what went wrong, or null. */
   const apply = useCallback(async (replace: boolean): Promise<string | null> => {
     try {
@@ -139,7 +232,7 @@ function useBench(projectId: string) {
   }, [projectId])
   // Kept between renders, because effects depend on the circuit.
   const current = useMemo(() => bench && withPending(bench, pending), [bench, pending])
-  return { apply, damaged, bench: current, shown, stale, error, busy, operate, edit, setDuration, open }
+  return { liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench: current, shown, stale, error, busy, operate, edit, setDuration, open }
 }
 
 export function BenchView() {
@@ -149,7 +242,7 @@ export function BenchView() {
 }
 
 function LiveBench({ projectId }: { projectId: string }) {
-  const { apply, damaged, bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
+  const { liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
   const width = usePaneSize('controls')
   const design = useStudio((s) => s.live.circuit)
   const parts = usePartList(projectId)
@@ -178,17 +271,17 @@ function LiveBench({ projectId }: { projectId: string }) {
   const arrived = useMemo(() => Object.fromEntries(Object.entries(fresh).flatMap(([key, at]) =>
     key.startsWith('draft:') ? [[key.slice(6), at] as const] : same && !(`draft:${key}` in fresh) ? [[key, at] as const] : [])), [fresh, same])
   const looking = mode === 'design' && !!bench?.changes.length // at the design instead of the draft
-  useEffect(() => { if (looking) setIntro(false) }, [looking])
+  useEffect(() => { if (looking) { setIntro(false); stopLive() } }, [looking, stopLive])
   useEffect(() => { useUi.getState().set({ draft: circuit ?? null }) }, [circuit])
   useEffect(() => () => useUi.getState().set({ draft: null }), [])
   const pwm = !!bench?.controls.some((c) => c.kind === 'pin' && (c.value as PinSetting).level === 'pwm')
   useEffect(() => {
-    if (!frames) return
+    if (!frames || liveRate !== null) return
     const p = benchPlayback
     // PWM repeats the settled half. Anything else stays at its end, with current still flowing.
     p.tail = pwm ? frames.duration / 2 : frames.duration
-    p.setSpeed(4)
     p.setRun(frames)
+    if (shown?.done?.powerOn !== undefined) { p.seek(0); return }
     const at = shown?.result.changed_at
     p.seek(at ? toBase(at) * 0.6 : p.tail)
   }, [frames]) // eslint-disable-line
@@ -200,9 +293,9 @@ function LiveBench({ projectId }: { projectId: string }) {
     return own && (own.volts.length || own.amps.length || !(traces.volts.length || traces.amps.length)) ? own : defaults(circuit, frames)
   }, [traces, circuit, frames])
   const sim = useMemo((): SimLayer | undefined => (frames && shown?.scales && !stale ? {
-    run: frames, version: 0, playback: benchPlayback, checks: shown.result.checks.filter((c) => !c.passed),
+    run: frames, version, playback: benchPlayback, checks: shown.result.checks.filter((c) => !c.passed),
     options: { range: shown.scales.volts, fullScale: shown.scales.amps, power: shown.scales.watts, hot: new Set(shown.result.checks.filter((c) => !c.passed).flatMap((c) => c.refs)) },
-  } : undefined), [frames, shown, stale])
+  } : undefined), [frames, shown, stale, version])
 
   const switches = useMemo(() => new Map(bench?.controls.filter((c) => c.kind === 'switch' || c.kind === 'button').map((c) => [c.ref, c])), [bench?.controls])
   const operable = useMemo(() => new Set(switches.keys()), [switches])
@@ -272,7 +365,7 @@ function LiveBench({ projectId }: { projectId: string }) {
   const problems = error ? [] : (shown?.result.problems ?? [])
   return (
     <div className="flex h-full outline-none" tabIndex={-1} onKeyDown={onKey} data-testid="bench" data-busy={busy}>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
           <CircuitModes />
           {!looking && <span className="flex gap-1.5">
@@ -282,12 +375,17 @@ function LiveBench({ projectId }: { projectId: string }) {
             <button className="btn" disabled={!part} onClick={remove} title="Delete the selected part (Delete)"><Icon name="bin" />Delete</button>
             <button className="btn" disabled={!wire} onClick={cut} title="Cut the selected piece of wire (Delete)"><Icon name="cut" />Cut wire</button>
           </span>}
+          {!looking && !!circuit.nets.length && <RunBar live={liveRate} busy={busy} done={stale ? null : (shown?.done ?? null)} start={start} record={record} toggleLive={() => { if (liveRate === null) startLive(); else stopLive() }} />}
         </div>
         <DraftBar bench={bench} busy={busy} looking={looking} apply={apply} discard={discard} />
         {looking ? <div className="min-h-0 flex-1"><SchematicView /></div> : <>
         <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} fresh={arrived} intro={intro ?? false} /></div>
         {frames && scope && (
-          <CircuitGraphs id="graphs" run={frames} version={0} scope={scope} onScope={setTraces} playback={benchPlayback} />
+          <>
+            {liveRate === null ? <Transport playback={benchPlayback} /> : <LiveClock rate={liveRate} />}
+            {note && <p role="status" className="border-t border-edge bg-panel px-3 py-1 text-sm text-soft">{note}</p>}
+            <CircuitGraphs id="graphs" run={frames} version={version} scope={scope} onScope={setTraces} playback={benchPlayback} follow={liveRate === null ? undefined : liveRate * 5} />
+          </>
         )}
         </>}
       </div>
@@ -326,6 +424,54 @@ function LiveBench({ projectId }: { projectId: string }) {
         </section>
       </aside></>}
     </div>
+  )
+}
+
+/** Starts runs, live mode and recordings. */
+function RunBar({ live, busy, done, start, record, toggleLive }: {
+  live: number | null; busy: boolean; done: Performance | null; start: () => void; toggleLive: () => void
+  record: (title: string, done: Performance) => Promise<string>
+}) {
+  const [saving, setSaving] = useState<{ title: string; done: Performance; sending: boolean; error: string | null } | null>(null)
+  const [saved, setSaved] = useState<string | null>(null)
+  useEffect(() => { setSaved(null) }, [done])
+  const save = async () => {
+    if (!saving?.title.trim() || saving.sending) return
+    setSaving({ ...saving, sending: true, error: null })
+    try {
+      const id = await record(saving.title.trim(), saving.done)
+      setSaving(null)
+      setSaved(id)
+    } catch (e) { setSaving({ ...saving, sending: false, error: errorText(e, 'The recording wasn’t saved.') }) }
+  }
+  const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return (
+    <div className="ml-auto flex flex-wrap items-center gap-1.5">
+      <button className="btn btn-main" disabled={busy} onClick={start} title="Switch the power on and watch what happens"><Icon name="play" />Run</button>
+      <button className={`btn ${live === null ? '' : 'btn-on'}`} aria-pressed={live !== null} disabled={busy && live === null} onClick={toggleLive} title="Time keeps going. Press switches and see the signals change"><Icon name="loop" />{live === null ? 'Live' : 'Stop live'}</button>
+      {saving ? (
+        <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); void save() }}>
+          <input className="field w-44 py-1" aria-label="Name of the recording" autoFocus maxLength={80} value={saving.title} onChange={(e) => setSaving({ ...saving, title: e.target.value })} />
+          <button className="btn btn-main" disabled={saving.sending || !saving.title.trim()}>{saving.sending ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="btn" disabled={saving.sending} onClick={() => setSaving(null)}>Cancel</button>
+          {saving.error && <span role="alert" className="text-bad">{saving.error}</span>}
+        </form>
+      ) : saved ? (
+        <span role="status" className="flex items-center gap-1.5 text-good"><Icon name="check" />Saved
+          <button className="underline underline-offset-3" onClick={() => useUi.getState().set({ circuitMode: 'runs', spiceRun: saved })}>Show it</button></span>
+      ) : <button className="btn" disabled={!done || live !== null || busy} onClick={() => done && setSaving({ title: `My run, ${time()}`, done, sending: false, error: null })} title="Keep this run, to replay it later under Recordings">Save as recording</button>}
+    </div>
+  )
+}
+
+function LiveClock({ rate }: { rate: number }) {
+  const time = useRef<HTMLSpanElement>(null)
+  useEffect(() => benchPlayback.onReadout((t) => { if (time.current) time.current.textContent = benchPlayback.live === null ? 'starting…' : rate < 1 ? `${(t * 1000).toFixed(1)} ms` : `${t.toFixed(1)} s` }), [rate])
+  return (
+    <p className="flex items-center gap-3 border-t border-edge bg-panel px-3 py-2 text-sm text-soft" data-testid="live">
+      <span className="font-semibold text-good">Live</span><span ref={time} data-testid="live-time" className="w-20 font-read text-xs" />
+      <span>{rate < 1 ? `Slow motion, because PWM is fast: 1 s here is ${Math.round(rate * 1000)} ms.` : 'Press a switch or move a slider, and watch the graphs.'}</span>
+    </p>
   )
 }
 

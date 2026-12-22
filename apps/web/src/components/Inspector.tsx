@@ -157,7 +157,7 @@ function RunDetails({ run }: { run: SimRun }) {
   return (
     <section data-testid="run-details">
       <H>{run.title || run.id}</H>
-      <p className="flex items-center gap-2 text-sm"><VerdictMark run={run} />{verdictText(run)}</p>
+      <p className="flex items-center gap-2 text-sm"><VerdictMark run={run} />{run.parameters.draft ? 'A run of your draft. It doesn’t count for approvals.' : verdictText(run)}</p>
       {run.error && <p className="mt-1 text-sm text-bad">{run.error}</p>}
       {run.derivation.length > 0 && <div className="mt-3"><Derivation run={run} /></div>}
       <ul className="mt-1 divide-y divide-edge text-sm">{run.checks.map((c) => <CheckRow key={c.name} c={c} />)}</ul>

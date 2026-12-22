@@ -1,5 +1,406 @@
 {
   "$defs": {
+    "Circuit": {
+      "additionalProperties": false,
+      "properties": {
+        "components": {
+          "items": {
+            "$ref": "#/$defs/ComponentInstance"
+          },
+          "title": "Components",
+          "type": "array"
+        },
+        "name": {
+          "default": "main",
+          "title": "Name",
+          "type": "string"
+        },
+        "nets": {
+          "items": {
+            "$ref": "#/$defs/Net"
+          },
+          "title": "Nets",
+          "type": "array"
+        },
+        "rails": {
+          "items": {
+            "$ref": "#/$defs/PowerRail"
+          },
+          "title": "Rails",
+          "type": "array"
+        },
+        "subcircuits": {
+          "items": {
+            "$ref": "#/$defs/SubCircuit"
+          },
+          "title": "Subcircuits",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "components",
+        "nets",
+        "rails",
+        "subcircuits"
+      ],
+      "title": "Circuit",
+      "type": "object"
+    },
+    "ComponentCategory": {
+      "enum": [
+        "mcu",
+        "driver",
+        "motor",
+        "passive",
+        "semiconductor",
+        "sensor",
+        "switch",
+        "power",
+        "connector",
+        "mechanical"
+      ],
+      "title": "ComponentCategory",
+      "type": "string"
+    },
+    "ComponentInstance": {
+      "additionalProperties": false,
+      "description": "A library component placed in a circuit.",
+      "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComponentCategory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "component_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Component Id",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Quantity"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "description": "Overrides of the component's params",
+          "title": "Params",
+          "type": "object"
+        },
+        "pins": {
+          "description": "Copied from the component, in order",
+          "items": {
+            "$ref": "#/$defs/Pin"
+          },
+          "title": "Pins",
+          "type": "array"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SchematicPosition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "ref": {
+          "pattern": "^[^\\s().]+$",
+          "title": "Ref",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Main value, e.g. a resistance",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "ref",
+        "component_id",
+        "category",
+        "value",
+        "params",
+        "pins",
+        "position"
+      ],
+      "title": "ComponentInstance",
+      "type": "object"
+    },
+    "Net": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "default": "signal",
+          "enum": [
+            "signal",
+            "power",
+            "ground"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[^\\s()]+$",
+          "title": "Name",
+          "type": "string"
+        },
+        "pins": {
+          "items": {
+            "$ref": "#/$defs/PinRef"
+          },
+          "title": "Pins",
+          "type": "array"
+        },
+        "route": {
+          "description": "Schematic polylines, in grid units",
+          "items": {
+            "items": {
+              "$ref": "#/$defs/SchematicPoint"
+            },
+            "type": "array"
+          },
+          "title": "Route",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "pins",
+        "kind",
+        "route"
+      ],
+      "title": "Net",
+      "type": "object"
+    },
+    "Pin": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "footprint_pad": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Footprint Pad"
+        },
+        "id": {
+          "pattern": "^[^\\s()]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "passive",
+          "enum": [
+            "power_in",
+            "power_out",
+            "ground",
+            "input",
+            "output",
+            "bidirectional",
+            "passive",
+            "no_connect"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "footprint_pad",
+        "description"
+      ],
+      "title": "Pin",
+      "type": "object"
+    },
+    "PinRef": {
+      "additionalProperties": false,
+      "properties": {
+        "pin": {
+          "pattern": "^[^\\s()]+$",
+          "title": "Pin",
+          "type": "string"
+        },
+        "ref": {
+          "pattern": "^[^\\s().]+$",
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "pin"
+      ],
+      "title": "PinRef",
+      "type": "object"
+    },
+    "PowerRail": {
+      "additionalProperties": false,
+      "properties": {
+        "max_current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "net": {
+          "pattern": "^[^\\s()]+$",
+          "title": "Net",
+          "type": "string"
+        },
+        "voltage": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "required": [
+        "net",
+        "voltage",
+        "max_current"
+      ],
+      "title": "PowerRail",
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "SchematicPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "SchematicPoint",
+      "type": "object"
+    },
+    "SchematicPosition": {
+      "additionalProperties": false,
+      "description": "Placement in schematic grid units (not a physical size).",
+      "properties": {
+        "mirrored": {
+          "default": false,
+          "title": "Mirrored",
+          "type": "boolean"
+        },
+        "rotation": {
+          "default": 0,
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ],
+          "title": "Rotation",
+          "type": "integer"
+        },
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "rotation",
+        "mirrored"
+      ],
+      "title": "SchematicPosition",
+      "type": "object"
+    },
     "SimKind": {
       "enum": [
         "spice_op",
@@ -11,11 +412,46 @@
       ],
       "title": "SimKind",
       "type": "string"
+    },
+    "SubCircuit": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "refs": {
+          "items": {
+            "pattern": "^[^\\s().]+$",
+            "type": "string"
+          },
+          "title": "Refs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "refs"
+      ],
+      "title": "SubCircuit",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "circuit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Circuit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "What is simulated, if it isn't the design"
+    },
     "kind": {
       "$ref": "#/$defs/SimKind"
     },
@@ -33,7 +469,8 @@
   "required": [
     "run_id",
     "kind",
-    "title"
+    "title",
+    "circuit"
   ],
   "title": "SimStarted",
   "type": "object"

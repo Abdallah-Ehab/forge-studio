@@ -49,6 +49,25 @@ export class RunFrames {
     this.version++
   }
 
+  /** Forgets everything after time t. */
+  truncate(t: number): void {
+    this.count = Math.min(this.count, Math.max(1, Math.floor(t / this.dt + 1e-6) + 1))
+    this.version++
+  }
+
+  /** Adds samples of another run of the same circuit, which starts at `from`, up to time `to`. It may have another rate. */
+  extend(other: RunFrames, from: number, to: number): void {
+    const end = Math.floor(Math.min(to, from + other.duration) / this.dt + 1e-6) + 1
+    if (end * this.width > this.data.length) {
+      const grown = new Float32Array(Math.max(end * this.width, this.data.length * 2))
+      grown.set(this.data.subarray(0, this.count * this.width))
+      this.data = grown
+    }
+    for (let i = this.count; i < end; i++) for (let c = 0; c < this.width; c++) this.data[i * this.width + c] = other.at(c, i * this.dt - from)
+    this.count = Math.max(this.count, end)
+    this.version++
+  }
+
   /** Linear interpolation at run time t (seconds from the first frame). NaN when there is no such channel. */
   at(ch: number | undefined, t: number): number {
     if (ch === undefined || this.count === 0) return NaN

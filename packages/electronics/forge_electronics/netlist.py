@@ -6,12 +6,22 @@ the stimuli.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Self
 
 from forge_core.errors import ValidationFailed
-from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Net, Params, PinId, PinRef, Ref
+from forge_core.schemas import (
+    Circuit,
+    Component,
+    ComponentInstance,
+    Model,
+    Net,
+    ParamValue,
+    PinId,
+    PinRef,
+    Ref,
+)
 from forge_core.units import Duration, Quantity
 from forge_parts import get_part, spice_library_path
 from pydantic import Field, FiniteFloat, model_validator
@@ -126,16 +136,28 @@ class Analysis(Model):
         return 0.0
 
 
-@dataclass(frozen=True)
-class Step:
-    """Settings that change during a transient. The run starts settled with the old ones."""
+MIN_GAP_S = 2e-5
+"""Changes need this much time between them, because each one is a short ramp."""
 
-    at: float
-    """Seconds."""
-    before: Mapping[str, Params]
-    """Old parameter values by ref. The circuit holds the new ones."""
-    pins: Mapping[tuple[Ref, PinId], Stimulus | None] = field(default_factory=dict)
-    """What changed controller pins did before; None is an input. The analysis holds what they do after."""
+
+@dataclass(frozen=True)
+class Steps:
+    """Settings that change during a transient. The run starts settled with the first ones."""
+
+    at: tuple[float, ...]
+    """When they change, in seconds, in order and at least `MIN_GAP_S` apart."""
+    values: Mapping[tuple[Ref, str], tuple[ParamValue, ...]]
+    """Every value of a changed parameter, by ref and name: at the start, and after each moment."""
+    pins: Mapping[tuple[Ref, PinId], tuple[Stimulus | None, ...]] = field(default_factory=dict)
+    """The same for changed controller pins. None is an input."""
+
+    def ramp(self, levels: Sequence[float], over: float) -> str:
+        """A source that goes from level to level. There is one more level than moments."""
+        points = [f"0 {_num(levels[0])}"]
+        for at, old, new in zip(self.at, levels, levels[1:], strict=False):
+            if new != old:
+                points += [f"{_num(at)} {_num(old)}", f"{_num(at + over)} {_num(new)}"]
+        return f"PWL({' '.join(points)})"
 
 
 @dataclass
@@ -174,11 +196,11 @@ class _Names:
 
 class _Builder:
     def __init__(
-        self, circuit: Circuit, analysis: Analysis, step: Step | None = None, unfinished: bool = False
+        self, circuit: Circuit, analysis: Analysis, steps: Steps | None = None, unfinished: bool = False
     ) -> None:
         self.circuit = circuit
         self.unfinished = unfinished
-        self.step = step
+        self.steps = steps
         self.analysis = analysis
         self.names = _Names()
         self.lines: list[str] = []
@@ -375,20 +397,22 @@ class _Builder:
         if self.analysis.is_averaged and self._has_model(spice.path, f"{model}_avg"):
             model = f"{model}_avg"
             values["VLOGIC"] = self.logic_voltage
-        if self.step and instance.ref in self.step.before:
-            old = instance.model_copy(
-                update={"params": {**instance.params, **self.step.before[instance.ref]}}
-            )
-            changed = {
-                f"{key}0": self.number(old, part, str(source).removeprefix("$"))
-                for key, source in spice.params.items()
-                if str(source).removeprefix("$") in self.step.before[instance.ref]
-            }
-            if changed and self._has_model(spice.path, f"{model}_live"):
-                model = f"{model}_live"
-                values |= changed | {"T0": self.step.at}
+        steps = self.steps
+        for source in spice.params.values() if steps else ():
+            assert steps is not None
+            changing = steps.values.get((instance.ref, str(source).removeprefix("$")))
+            if changing and self._has_model(spice.path, f"{model}_live"):
+                setting = self.names.take(f"x_{name}_setting")
+                levels = [self._setting(instance, part, str(source).removeprefix("$"), v) for v in changing]
+                self.lines.append(f"v{setting} {setting} 0 {steps.ramp(levels, 1e-5)}")
+                model, ordered = f"{model}_live", f"{ordered} {setting}"
         settings = "".join(f" {k}={_num(v)}" for k, v in values.items())
         self.lines.append(f"{self.names.take(f'x_{name}_model')} {ordered} {model}{settings}")
+
+    def _setting(self, instance: ComponentInstance, part: Component, name: str, value: ParamValue) -> float:
+        return self.number(
+            instance.model_copy(update={"params": {**instance.params, name: value}}), part, name
+        )
 
     @staticmethod
     def _has_model(path: str | None, name: str) -> bool:
@@ -416,9 +440,8 @@ class _Builder:
                 continue
             stimulus = self.stimuli.get((instance.ref, pin.id))
             node, word = nodes[pin.id], f"{name}_{_word(pin.id)}"
-            if self.step and (instance.ref, pin.id) in self.step.pins:
-                old = self.step.pins[instance.ref, pin.id]
-                self._changing_pin(word, node, ground, rail, max(r_high, r_low), old, stimulus)
+            if self.steps and (instance.ref, pin.id) in self.steps.pins:
+                self._changing_pin(word, node, ground, rail, max(r_high, r_low), instance.ref, pin.id)
                 continue
             if stimulus is None:
                 self.lines.append(f"r_{word}_in {node} {ground} 10meg")
@@ -434,26 +457,30 @@ class _Builder:
             ]
 
     def _changing_pin(
-        self,
-        word: str,
-        node: str,
-        ground: str,
-        rail: str,
-        ohms: float,
-        old: Stimulus | None,
-        new: Stimulus | None,
+        self, word: str, node: str, ground: str, rail: str, ohms: float, ref: Ref, pin: PinId
     ) -> None:
-        """A pin that does `old` until the step and `new` after it. As an input it has 10 Mohm to ground."""
-        assert self.step is not None
-        at, end = _num(self.step.at), _num(self.step.at + 1e-7)
-        levels = [self._level(s) if s else "0" for s in (old, new)]
-        driven = [int(s is not None) for s in (old, new)]
+        """A pin that does one thing after another. As an input it has 10 Mohm to ground."""
+        assert self.steps is not None
+        states = self.steps.pins[ref, pin]
+        steady = [float(s is not None and s.kind == "high") for s in states]
         self.lines += [
-            f"v_{word}_old {word}_old 0 {levels[0]}",
-            f"v_{word}_new {word}_new 0 {levels[1]}",
-            f"v_{word}_sel {word}_sel 0 PWL(0 0 {at} 0 {end} 1)",
-            f"v_{word}_en {word}_en 0 PWL(0 {driven[0]} {at} {driven[0]} {end} {driven[1]})",
-            f"b_{word}_lvl {word}_lvl 0 V=V({word}_old)*(1-V({word}_sel))+V({word}_new)*V({word}_sel)",
+            f"v_{word}_en {word}_en 0 {self.steps.ramp([float(s is not None) for s in states], 1e-7)}",
+            f"v_{word}_dc {word}_dc 0 {self.steps.ramp(steady, 1e-7)}",
+        ]
+        level = f"V({word}_dc)"
+        waves: list[Stimulus] = []
+        for s in states:
+            if s and s.kind not in ("high", "low") and s not in waves:
+                waves.append(s)
+        for n, wave in enumerate(waves):
+            used = self.steps.ramp([float(s == wave) for s in states], 1e-7)
+            self.lines += [
+                f"v_{word}_wave{n} {word}_wave{n} 0 {self._level(wave)}",
+                f"v_{word}_use{n} {word}_use{n} 0 {used}",
+            ]
+            level += f"+V({word}_wave{n})*V({word}_use{n})"
+        self.lines += [
+            f"b_{word}_lvl {word}_lvl 0 V={level}",
             f"b_{word} {word}_drv {ground} V=V({word}_lvl)*V({rail},{ground})",
             f"v_{word}_i {word}_drv {word}_out 0",
             f"b_{word}_sup {rail} {ground} I=V({word}_lvl)*I(v_{word}_i)",
@@ -667,10 +694,10 @@ def _si(value: Quantity) -> float:
 
 
 def build_netlist(
-    circuit: Circuit, analysis: Analysis, step: Step | None = None, unfinished: bool = False
+    circuit: Circuit, analysis: Analysis, steps: Steps | None = None, unfinished: bool = False
 ) -> Netlist:
     """Generate the netlist. With `unfinished`, nets may float: each gets 1 Gohm to ground.
 
     Raises ValidationFailed, naming what is missing, if a part can't be simulated.
     """
-    return _Builder(circuit, analysis, step, unfinished).build()
+    return _Builder(circuit, analysis, steps, unfinished).build()

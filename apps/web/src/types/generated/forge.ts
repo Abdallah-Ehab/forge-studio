@@ -475,6 +475,8 @@ export interface SimStarted {
   run_id: string;
   kind: SimKind;
   title: string;
+  /** What is simulated, if it isn't the design */
+  circuit: Circuit | null;
 }
 
 export interface SpiceModel {

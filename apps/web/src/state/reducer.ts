@@ -95,14 +95,14 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       if (item.kind === 'tool' && item.callId === callId) { s.feed[i] = { ...item, ...patch }; return }
     }
   }
-  const setRun = (run: SimRun, seq: number, ts: string) => {
+  const setRun = (run: SimRun, seq: number, ts: string, circuit?: Circuit | null) => {
     const old = s.runs[run.id]
     if (!old) {
       s.runOrder = [...s.runOrder, run.id]
       s.feed.push({ key: `e${seq}`, seq, ts, kind: 'sim', runId: run.id })
     }
     s.runs[run.id] = {
-      run, message: old?.message ?? '', circuit: old?.circuit ?? s.circuit, assembly: old?.assembly ?? s.assembly,
+      run, message: old?.message ?? '', circuit: old?.circuit ?? circuit ?? s.circuit, assembly: old?.assembly ?? s.assembly,
       progress: run.status === 'running' ? (old?.progress ?? 0) : 1,
     }
   }
@@ -223,7 +223,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         for (const ref of e.data.refs) mark(`draft:ref:${ref}`)
         for (const net of e.data.nets) mark(`draft:net:${net}`)
         break
-      case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts); break
+      case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts, e.data.circuit); break
       case 'sim.progress': {
         const run = e.data.run_id ? s.runs[e.data.run_id] : undefined
         if (run) s.runs[run.run.id] = { ...run, progress: e.data.fraction, message: e.data.message }
