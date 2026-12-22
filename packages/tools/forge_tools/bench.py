@@ -1,6 +1,7 @@
 """A copy of the circuit to play with. It never changes the design, and its runs prove nothing for a gate."""
 
 import json
+from dataclasses import replace
 
 import numpy as np
 from forge_core.errors import NotFound, SimFailed, ValidationFailed
@@ -21,6 +22,7 @@ from forge_tools.registry import ToolContext, tool
 
 MAX_DURATION_S = 0.5  # longer runs with PWM would need averaged models
 CHANGE_AT = 0.1  # share of the run after which the controls move
+WARM_UP_S = 0.1  # with PWM there is no steady state to begin from, so motors first run up out of sight
 CHECK_FROM = 0.5  # share of the run after which things should have settled
 
 
@@ -118,12 +120,19 @@ class BenchRunOut(Model):
     frames: list[SimFrameBatch]
 
 
-def _describe(check: SimCheck) -> str:
-    got = (
-        "couldn't be measured"
-        if check.actual is None
-        else f"{check.actual}, where the limit is {check.expected}"
+def _from(waves: Waveforms, start: float) -> Waveforms:
+    """The run without everything before `start`, in seconds."""
+    if start == 0:
+        return waves
+    keep = waves.axis >= start
+    return replace(
+        waves, axis=waves.axis[keep] - start, channels={n: v[keep] for n, v in waves.channels.items()}
     )
+
+
+def _describe(check: SimCheck) -> str:
+    limit = "but the design needs" if check.name.endswith(" rail") else "where the limit is"
+    got = "couldn't be measured" if check.actual is None else f"{check.actual}, {limit} {check.expected}"
     return f"{check.name}: {got}" + (f" ({check.message})" if check.message else "")
 
 
@@ -175,29 +184,42 @@ def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
     report = validate_circuit(circuit).issues
     if stuck := structural_problems(report):
         return out.model_copy(update={"error": "The circuit isn't complete.", "problems": stuck})
-    analysis = Analysis(
+    new, old = stimuli(circuit, bench.pins), stimuli(circuit, old_pins)
+    warm_up = WARM_UP_S if inp.changes and any(p and p.kind == "pwm" for p in old.values()) else 0.0
+    total = warm_up + length
+    shown = Analysis(
         stop_time=bench.duration,
         settle_time=Quantity(value=length * CHECK_FROM, unit="s"),
-        stimuli=stimuli(circuit, bench.pins, old_pins, at),
+        stimuli=[p for p in new.values() if p],
     )
+    analysis = shown.model_copy(
+        update={
+            "stop_time": Quantity(value=total, unit="s"),
+            "settle_time": Quantity(value=warm_up + length * CHECK_FROM, unit="s"),
+            "max_step": Quantity(value=max(length / 1000, total / 10_000), unit="s"),
+        }
+    )
+    changed_pins = {key: old[key] for key in new if new[key] != old[key]}
+    step = Step(warm_up + at.m_as("s"), before, changed_pins) if inp.changes else None
     try:
-        netlist = build_netlist(circuit, analysis, Step(at.m_as("s"), before) if inp.changes else None)
+        netlist = build_netlist(circuit, analysis, step)
         waves = simulate(circuit, analysis, netlist, is_cancelled=lambda: ctx.cancelled)
     except (SimFailed, ValidationFailed) as exc:
         return out.model_copy(update={"error": exc.message})
     checks = run_checks(circuit, waves, analysis, [], [])
+    visible = _from(waves, warm_up)
     failed = [_describe(c) for c in checks if not c.passed]
     errors = [i.message for i in report if i.severity == "error"]
     return out.model_copy(
         update={
             "checks": checks,
             "problems": list(dict.fromkeys(failed + errors)),
-            "levels": _levels(waves),
+            "levels": _levels(visible),
             "assumptions": [
                 *netlist.assumptions,
                 *check_assumptions(analysis),
                 *unchecked(circuit, waves, analysis),
             ],
-            "frames": list(frame_batches("bench", waves, analysis)) if inp.frames else [],
+            "frames": list(frame_batches("bench", visible, shown)) if inp.frames else [],
         }
     )

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Annotated, Literal
 
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import Circuit, Component, ComponentInstance, Id, Model, Params, Ref
+from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Params, PinId, Ref
 from forge_core.units import Quantity
 from forge_parts import get_part
 from pydantic import Field, FiniteFloat
@@ -136,26 +136,15 @@ def operate(
     return control.ref, {name: old}
 
 
-def stimuli(
-    circuit: Circuit, pins: Mapping[str, PinSetting], before: Mapping[str, PinSetting], at: Quantity
-) -> list[Stimulus]:
-    """What the pins do in a run in which the settings change from `before` to `pins` at time `at`."""
-    out: list[Stimulus] = []
+def stimuli(circuit: Circuit, pins: Mapping[str, PinSetting]) -> dict[tuple[Ref, PinId], Stimulus | None]:
+    """What every connected controller pin does with these settings. None is an input."""
+    out: dict[tuple[Ref, PinId], Stimulus | None] = {}
     for control in controls(circuit, pins):
-        if control.kind != "pin" or not isinstance(control.value, PinSetting):
+        if not isinstance(control.value, PinSetting):
             continue
-        new, old = control.value, before.get(control.id, PinSetting())
-        pin: Id = control.id.removeprefix(f"{control.ref}.")
-        start = at if new != old else None
-        ref = control.ref
-        if new.level == "high":
-            out.append(Stimulus(ref=ref, pin=pin, kind="high", start=None if old.level == "high" else start))
-        elif new.level == "pwm":
-            wave = {"duty": new.duty, "frequency": new.frequency}
-            out.append(Stimulus(ref=ref, pin=pin, kind="pwm", start=start, **wave))
-        elif new.level == "low" and old.level == "high":
-            zero = Quantity(value=0, unit="s")
-            out.append(Stimulus(ref=ref, pin=pin, kind="pulse", start=zero, stop=at))
-        elif new.level == "low":
-            out.append(Stimulus(ref=ref, pin=pin, kind="low"))
+        pin, s = control.id.removeprefix(f"{control.ref}."), control.value
+        wave = {"duty": s.duty, "frequency": s.frequency} if s.level == "pwm" else {}
+        out[control.ref, pin] = (
+            None if s.level == "off" else Stimulus(ref=control.ref, pin=pin, kind=s.level, **wave)
+        )
     return out

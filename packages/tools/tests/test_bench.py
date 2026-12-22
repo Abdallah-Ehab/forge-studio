@@ -200,3 +200,34 @@ def test_reset_stale_and_unfinished(store: ProjectStore) -> None:
     assert not fresh["design_changed"] and fresh["controls"][1]["value"] is False
     out = call(store, "bench_simulate")
     assert out["error"] and out["problems"] and out["levels"] == []
+
+
+@pytest.mark.parametrize("old", ["off", "low", "high", "pwm"])
+@pytest.mark.parametrize("new", ["off", "low", "high", "pwm"])
+def test_a_motor_goes_from_its_old_state_to_the_new_one(store: ProjectStore, old: str, new: str) -> None:
+    if old == new:
+        return
+    fill(store, dc_motor())
+    call(store, "bench_open")
+    pin, running = "U1.IO25", {"off": 0.0, "low": 0.0, "high": 0.1, "pwm": 0.1}
+    if old != "off":
+        call(store, "bench_simulate", changes=[change(pin, {"level": old})])
+    length = {"value": 200, "unit": "ms"}
+    out = call(store, "bench_simulate", changes=[change(pin, {"level": new})], duration=length, frames=True)
+    assert out["error"] is None
+    names = out["frames"][0]["channels"]
+    data = np.concatenate([np.frombuffer(base64.b64decode(b["frames"]), "<f4") for b in out["frames"]])
+    current = data.reshape(-1, len(names))[:, names.index("I(M1)")]
+    tenth = len(current) // 10
+    # Before the change the motor runs steadily or not at all: no starting current of 0.2 A and more.
+    assert current[: tenth - 2].mean() == pytest.approx(running[old], abs=0.03)
+    assert current[-tenth:].mean() == pytest.approx(running[new], abs=0.03)
+    assert len(out["frames"]) and out["frames"][0]["t0"] == 0
+
+
+def test_a_low_supply_is_not_called_a_limit(store: ProjectStore) -> None:
+    fill(store, dc_motor())
+    call(store, "bench_open")
+    out = call(store, "bench_simulate", changes=[change("PS1.output_voltage", 3)])
+    rail = next(p for p in out["problems"] if p.startswith("VM rail"))
+    assert "but the design needs 6 V" in rail and "limit" not in rail

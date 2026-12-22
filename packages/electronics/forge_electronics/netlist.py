@@ -134,6 +134,8 @@ class Step:
     """Seconds."""
     before: Mapping[str, Params]
     """Old parameter values by ref. The circuit holds the new ones."""
+    pins: Mapping[tuple[Ref, PinId], Stimulus | None] = field(default_factory=dict)
+    """What changed controller pins did before; None is an input. The analysis holds what they do after."""
 
 
 @dataclass
@@ -408,6 +410,10 @@ class _Builder:
                 continue
             stimulus = self.stimuli.get((instance.ref, pin.id))
             node, word = nodes[pin.id], f"{name}_{_word(pin.id)}"
+            if self.step and (instance.ref, pin.id) in self.step.pins:
+                old = self.step.pins[instance.ref, pin.id]
+                self._changing_pin(word, node, ground, rail, max(r_high, r_low), old, stimulus)
+                continue
             if stimulus is None:
                 self.lines.append(f"r_{word}_in {node} {ground} 10meg")
                 if pin.kind == "power_out":
@@ -420,6 +426,33 @@ class _Builder:
                 f"b_{word}_sup {rail} {ground} I=V({word}_lvl)*I(v_{word}_i)",
                 f"r_{word}_out {word}_out {node} {_num(max(r_high, r_low))}",
             ]
+
+    def _changing_pin(
+        self,
+        word: str,
+        node: str,
+        ground: str,
+        rail: str,
+        ohms: float,
+        old: Stimulus | None,
+        new: Stimulus | None,
+    ) -> None:
+        """A pin that does `old` until the step and `new` after it. As an input it has 10 Mohm to ground."""
+        assert self.step is not None
+        at, end = _num(self.step.at), _num(self.step.at + 1e-7)
+        levels = [self._level(s) if s else "0" for s in (old, new)]
+        driven = [int(s is not None) for s in (old, new)]
+        self.lines += [
+            f"v_{word}_old {word}_old 0 {levels[0]}",
+            f"v_{word}_new {word}_new 0 {levels[1]}",
+            f"v_{word}_sel {word}_sel 0 PWL(0 0 {at} 0 {end} 1)",
+            f"v_{word}_en {word}_en 0 PWL(0 {driven[0]} {at} {driven[0]} {end} {driven[1]})",
+            f"b_{word}_lvl {word}_lvl 0 V=V({word}_old)*(1-V({word}_sel))+V({word}_new)*V({word}_sel)",
+            f"b_{word} {word}_drv {ground} V=V({word}_lvl)*V({rail},{ground})",
+            f"v_{word}_i {word}_drv {word}_out 0",
+            f"b_{word}_sup {rail} {ground} I=V({word}_lvl)*I(v_{word}_i)",
+            f"r_{word}_out {word}_out {node} R='1e7*exp(ln({_num(ohms)}/1e7)*V({word}_en))'",
+        ]
 
     def _mcu_rail(
         self, instance: ComponentInstance, part: Component, nodes: dict[str, str], ground: str
