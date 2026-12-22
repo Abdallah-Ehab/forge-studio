@@ -72,7 +72,7 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
   useEffect(() => {
     const el = box.current!
     const axis: uPlot.Axis = {
-      stroke: '#b9c2c3', font: '11px B612', grid: { stroke: '#1b3138', width: 1 }, ticks: { show: false }, gap: 4,
+      stroke: '#a9c3cd', font: '11px B612', grid: { stroke: '#12303d', width: 1 }, ticks: { show: false }, gap: 4,
     }
     const u = new uPlot({
       width: el.clientWidth || 300, height: el.clientHeight || 120, legend: { show: false }, padding: [8, 24, 0, 0],
@@ -90,7 +90,7 @@ export function Scope({ title, unit, run, version, traces, playback, onRemove, c
       }] },
     }, latest.current, el)
     const line = document.createElement('div')
-    line.style.cssText = 'position:absolute;top:0;bottom:0;width:1px;background:#edf0ee;pointer-events:none;will-change:transform'
+    line.style.cssText = 'position:absolute;top:0;bottom:0;width:1px;background:#e8f3f6;pointer-events:none;will-change:transform'
     u.over.appendChild(line)
     head.current = line
     let pressed = 0
@@ -200,7 +200,7 @@ function Limits({ unit, value, onChange, current }: { unit: string; value: [numb
   return (
     <fieldset>
       <legend className="mb-1 font-semibold">Vertical scale</legend>
-      <label className="flex items-center gap-2"><input type="checkbox" className="accent-ink" checked={value === null} onChange={(e) => { if (e.target.checked) onChange(null); else set(text) }} />Fit to the signals</label>
+      <label className="flex items-center gap-2"><input type="checkbox" className="accent-beam" checked={value === null} onChange={(e) => { if (e.target.checked) onChange(null); else set(text) }} />Fit to the signals</label>
       <div className="mt-1.5 flex items-center gap-1.5">
         <input className="field" inputMode="decimal" aria-label="Lowest value" value={text[0]} disabled={value === null} onChange={(e) => set([e.target.value, text[1]])} />to
         <input className="field" inputMode="decimal" aria-label="Highest value" value={text[1]} disabled={value === null} onChange={(e) => set([text[0], e.target.value])} />{unit}

@@ -73,7 +73,7 @@ function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean
           <legend className="sr-only">Option to approve</legend>
           {p.options.map((o) => (
             <label key={o.id} className="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
-              <input type="radio" name={p.id} checked={option === o.id} onChange={() => setOption(o.id)} className="accent-ink" />
+              <input type="radio" name={p.id} checked={option === o.id} onChange={() => setOption(o.id)} className="accent-beam" />
               <span className="font-medium">{o.title}</span>
               {o.id === p.recommended_option_id && <span className="text-soft">Recommended</span>}
             </label>

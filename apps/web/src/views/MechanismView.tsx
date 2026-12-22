@@ -65,18 +65,18 @@ function Radar({ options, hover, onHover }: { options: ProposalOption[]; hover: 
   return (
     <figure data-testid="radar" className="w-[430px]">
       <svg viewBox="-209 -135 418 270" className="mx-auto w-[430px]" role="img" aria-label="Trade-off profile per option, values in the table below">
-        {[2.5, 5, 7.5, 10].map((v) => <polygon key={v} points={ring(v)} fill="none" stroke="#1b3138" />)}
+        {[2.5, 5, 7.5, 10].map((v) => <polygon key={v} points={ring(v)} fill="none" stroke="#12303d" />)}
         {axes.map((a, i) => {
           const [x, y] = at(i, 10)
           const [lx, ly] = at(i, 11.4)
-          return <g key={a}><line x2={x} y2={y} stroke="#1b3138" /><text x={lx} y={ly + 4} fontSize={12} fill="#b9c2c3" textAnchor={Math.abs(lx) < 8 ? 'middle' : lx > 0 ? 'start' : 'end'}>{humanize(a)}</text></g>
+          return <g key={a}><line x2={x} y2={y} stroke="#12303d" /><text x={lx} y={ly + 4} fontSize={12} fill="#a9c3cd" textAnchor={Math.abs(lx) < 8 ? 'middle' : lx > 0 ? 'start' : 'end'}>{humanize(a)}</text></g>
         })}
         {options.map((o, k) => {
           const dim = hover !== null && hover !== o.id
           return (
             <g key={o.id} opacity={dim ? 0.2 : 1} onPointerEnter={() => onHover(o.id)} onPointerLeave={() => onHover(null)}>
               <polygon points={axes.map((a, i) => at(i, o.scores[a] ?? 0).join(',')).join(' ')} fill={TRACES[k]} fillOpacity={hover === o.id ? 0.22 : 0.07} stroke={TRACES[k]} strokeWidth={2} strokeLinejoin="round" />
-              {axes.map((a, i) => { const [x, y] = at(i, o.scores[a] ?? 0); return <circle key={a} cx={x} cy={y} r={4} fill={TRACES[k]} stroke="#0d1c21" strokeWidth={2}><title>{`${o.title}, ${humanize(a)}: ${o.scores[a] ?? 'not scored'}`}</title></circle> })}
+              {axes.map((a, i) => { const [x, y] = at(i, o.scores[a] ?? 0); return <circle key={a} cx={x} cy={y} r={4} fill={TRACES[k]} stroke="#061018" strokeWidth={2}><title>{`${o.title}, ${humanize(a)}: ${o.scores[a] ?? 'not scored'}`}</title></circle> })}
             </g>
           )
         })}

@@ -13,7 +13,7 @@ import { Icon, Reading, VerdictMark, verdictText } from './ui'
 
 export function Inspector() {
   return (
-    <aside aria-label="Inspector" className="flex min-h-0 flex-col gap-5 overflow-y-auto border-l border-edge px-4 py-4">
+    <aside aria-label="Inspector" className="flex min-h-0 flex-col gap-5 overflow-y-auto px-4 py-4">
       <Selected />
       <Checklist />
     </aside>

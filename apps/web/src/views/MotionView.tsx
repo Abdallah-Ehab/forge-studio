@@ -123,7 +123,7 @@ export function TorqueGauge({ a, frames, version, active, onPick }: { a: Actuato
       const over = Number.isFinite(lim) && v > lim
       root.current!.dataset.over = String(over)
       bar.current!.style.transform = `scaleX(${Math.min(1, v / full) || 0})`
-      bar.current!.style.background = over ? '#ff6b5e' : '#b9c2c3'
+      bar.current!.style.background = over ? '#ff6b5e' : '#a9c3cd'
       tick.current!.style.display = Number.isFinite(lim) ? '' : 'none'
       tick.current!.style.left = `${Math.min(100, (lim / full) * 100)}%`
       text.current!.textContent = Number.isFinite(lim) ? `${si(v, unit)} of ${si(lim, unit)}` : `${si(v, unit)}, limit unknown`

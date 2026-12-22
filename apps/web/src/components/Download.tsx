@@ -62,7 +62,7 @@ function Dialog({ onClose }: { onClose: () => void }) {
         <div className="mt-3 grid gap-2">
           {CONTENTS.map((c) => (
             <label key={c.id} className="flex items-start gap-2.5">
-              <input type="checkbox" className="mt-1 accent-ink" checked={chosen.has(c.id)} disabled={busy} onChange={() => toggle(c.id)} />
+              <input type="checkbox" className="mt-1 accent-beam" checked={chosen.has(c.id)} disabled={busy} onChange={() => toggle(c.id)} />
               <span>{c.label}<span className="block text-sm text-soft">{c.hint}</span></span>
             </label>
           ))}

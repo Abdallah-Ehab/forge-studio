@@ -37,7 +37,7 @@ export function Transport({ playback, markers = [], jumpTo = markerTime }: { pla
       <button className="btn btn-main px-3" aria-label={s.playing ? 'Pause' : 'Play'} onClick={() => playback.toggle()}><Icon name={s.playing ? 'pause' : 'play'} /></button>
       <button className="btn px-2" aria-label="Forward one frame" onClick={() => playback.stepFrames(1)}><Icon name="next" /></button>
       <div className="relative mx-2 min-w-24 flex-1">
-        <input ref={slider} type="range" aria-label="Time" min={0} step="any" defaultValue={0} className="block w-full accent-ink"
+        <input ref={slider} type="range" aria-label="Time" min={0} step="any" defaultValue={0} className="block w-full accent-beam"
           onChange={(e) => { playback.pause(); playback.seek(Number(e.target.value)) }} />
         {markers.map((m) => {
           const t = markerTime(m)

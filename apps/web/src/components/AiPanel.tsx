@@ -6,7 +6,7 @@ import { Icon } from './ui'
 
 export function AiPanel() {
   return (
-    <aside aria-label="Agent" className="flex min-h-0 flex-col border-r border-edge">
+    <aside aria-label="Agent" className="flex min-h-0 flex-col">
       <Feed />
       <GateCard />
       <Composer />

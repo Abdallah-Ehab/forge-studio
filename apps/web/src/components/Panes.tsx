@@ -21,10 +21,12 @@ export function usePaneSize(id: string): number | undefined { return useSyncExte
  * A line to drag between two panes. It sizes the pane `before` or `after` it; the other one takes what is left.
  * Arrow keys work too, and a double click brings back the default.
  */
-export function Divider({ id, label, axis, sizes: which, min = 120, rest = 160 }: {
+export function Divider({ id, label, axis, sizes: which, min = 120, rest = 160, gap = false }: {
   id: string; label: string; axis: 'x' | 'y'; sizes: 'before' | 'after'; min?: number
   /** What must stay free for everything else, in px. */
   rest?: number
+  /** Leave space between the panes, for sheets that lie apart. */
+  gap?: boolean
 }) {
   const el = useRef<HTMLDivElement>(null)
   const drag = useRef<{ from: number; size: number } | null>(null)
@@ -40,7 +42,7 @@ export function Divider({ id, label, axis, sizes: which, min = 120, rest = 160 }
   const at = (e: { clientX: number; clientY: number }) => (axis === 'x' ? e.clientX : e.clientY)
   return (
     <div ref={el} role="separator" tabIndex={0} aria-label={label} aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'} title="Drag to resize. Double-click for the normal size."
-      className={`group relative z-20 shrink-0 touch-none select-none ${axis === 'x' ? 'w-0 cursor-col-resize' : 'h-0 cursor-row-resize'}`}
+      className={`group relative z-20 shrink-0 touch-none select-none ${axis === 'x' ? `${gap ? 'w-2' : 'w-0'} cursor-col-resize` : 'h-0 cursor-row-resize'}`}
       onPointerDown={(e) => { if (e.button !== 0) return; e.preventDefault(); e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = { from: at(e), size: measure() } }}
       onPointerMove={(e) => { if (drag.current) resize(drag.current.size + (at(e) - drag.current.from) * sign) }}
       onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}
@@ -51,8 +53,8 @@ export function Divider({ id, label, axis, sizes: which, min = 120, rest = 160 }
         e.preventDefault()
         resize(measure() + step * sign * (e.shiftKey ? 64 : 16))
       }}>
-      <span className={`absolute ${axis === 'x' ? 'inset-y-0 -left-1 w-2' : 'inset-x-0 -top-1 h-2'}`} />
-      <span className={`absolute bg-ink opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-100 group-active:opacity-100 ${axis === 'x' ? 'inset-y-0 -left-px w-0.5' : 'inset-x-0 -top-px h-0.5'}`} />
+      <span className={`absolute ${axis === 'x' ? `inset-y-0 w-2 ${gap ? 'left-0' : '-left-1'}` : 'inset-x-0 -top-1 h-2'}`} />
+      <span className={`absolute bg-beam opacity-0 transition-opacity group-hover:opacity-60 group-focus-visible:opacity-100 group-active:opacity-100 ${axis === 'x' ? `inset-y-0 w-0.5 ${gap ? 'left-[3px]' : '-left-px'}` : 'inset-x-0 -top-px h-0.5'}`} />
     </div>
   )
 }

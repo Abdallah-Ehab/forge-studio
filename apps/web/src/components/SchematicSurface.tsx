@@ -246,7 +246,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
               <g key={`${p.c.ref}.${q.id}`} data-pin={`${p.c.ref}.${q.id}`} className="group cursor-crosshair">
                 <title>{`${p.c.ref} ${q.name}: drag to connect`}</title>
                 <circle cx={q.x} cy={q.y} r={8} fill="transparent" />
-                <circle cx={q.x} cy={q.y} r={on ? 3 : 4} fill={on ? '#dbe4e4' : '#0d1c21'} stroke={on ? 'none' : '#f0cf56'} strokeWidth={1.6} className="pointer-events-none" />
+                <circle cx={q.x} cy={q.y} r={on ? 3 : 4} fill={on ? '#c4f0ff' : '#061018'} stroke={on ? 'none' : '#f0cf56'} strokeWidth={1.6} className="pointer-events-none" />
                 <circle cx={q.x} cy={q.y} r={8} fill="none" stroke="#4cc3e6" strokeWidth={2} className="pointer-events-none opacity-0 group-hover:opacity-100" />
               </g>
             )
@@ -273,18 +273,18 @@ function Wire({ r, sim, fresh, selected, cutting, onPick }: { r: Route; sim: boo
         const d = `M${p.a.x} ${p.a.y}L${p.b.x} ${p.b.y}`
         return (
           <g key={`${d}${i}`} onClick={() => onPick(i)}>
-            {selected && <path d={d} stroke="#edf0ee" strokeOpacity={0.35} strokeWidth={9} strokeLinecap="round" />}
+            {selected && <path d={d} stroke="#e8f3f6" strokeOpacity={0.35} strokeWidth={9} strokeLinecap="round" />}
             {cutting === i && <path d={d} stroke="#ff6b5e" strokeWidth={6} strokeOpacity={0.8} strokeLinecap="round" />}
-            {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#96a2a5' : REST} strokeWidth={2} strokeLinecap="round" className={fresh ? 'wire-new' : undefined} style={fresh ? { animationDelay: `${Math.min(i * 0.09, 0.9)}s` } : undefined} />}
+            {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#7f9daa' : REST} strokeWidth={2} strokeLinecap="round" className={fresh ? 'wire-new' : undefined} style={fresh ? { animationDelay: `${Math.min(i * 0.09, 0.9)}s` } : undefined} />}
             <path d={d} stroke="transparent" strokeWidth={14} />
           </g>
         )
       })}
       {r.ground && r.pieces.map((p, i) => {
         const a = (Math.atan2(p.a.y - p.b.y, p.a.x - p.b.x) * 180) / Math.PI - 90
-        return <path key={i} transform={`translate(${p.a.x} ${p.a.y}) rotate(${a})`} d="M-9 0H9M-5.5 4.5H5.5M-2 9H2" stroke="#96a2a5" strokeWidth={1.8} strokeLinecap="round" />
+        return <path key={i} transform={`translate(${p.a.x} ${p.a.y}) rotate(${a})`} d="M-9 0H9M-5.5 4.5H5.5M-2 9H2" stroke="#7f9daa" strokeWidth={1.8} strokeLinecap="round" />
       })}
-      {r.label && <text x={r.label.x} y={r.label.y} textAnchor="middle" fontSize={11} fill="#b9c2c3" fontFamily="B612" paintOrder="stroke" stroke="#0d1c21" strokeWidth={4}>{r.net.name}</text>}
+      {r.label && <text x={r.label.x} y={r.label.y} textAnchor="middle" fontSize={11} fill="#a9c3cd" fontFamily="B612" paintOrder="stroke" stroke="#061018" strokeWidth={4}>{r.net.name}</text>}
     </g>
   )
 }

@@ -68,7 +68,7 @@ export function Reading({ v, className = '' }: { v: Scalar | null | undefined; c
 export function Empty({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="graticule grid h-full place-items-center p-8">
-      <div className="max-w-md bg-screen px-6 py-4 text-center">
+      <div className="max-w-md px-6 py-4 text-center">
         <p className="text-lg font-semibold">{title}</p>
         <p className="mt-1 text-soft">{children}</p>
       </div>
@@ -83,7 +83,7 @@ export function Segmented<T extends string | number>({ label, value, options, on
     <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded border border-edge2">
       {options.map((o) => (
         <button key={o.value} role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
-          className={`min-h-7 px-2.5 text-sm ${o.value === value ? 'bg-ink font-semibold text-screen' : 'bg-raised text-soft hover:text-ink'}`}>
+          className={`min-h-7 px-2.5 text-sm ${o.value === value ? 'chosen font-semibold' : 'bg-raised text-soft hover:text-ink'}`}>
           {o.label}
         </button>
       ))}

@@ -2,7 +2,7 @@ import { Line, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import {
-  Box3, Color, DoubleSide, Group, Matrix4, Mesh, MeshStandardMaterial, PMREMGenerator, Vector3, type PerspectiveCamera, type Plane,
+  Box3, Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, type BufferGeometry, Mesh, MeshStandardMaterial, PMREMGenerator, Vector3, type PerspectiveCamera, type Plane,
 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { finishOf } from '@/lib/finish'
@@ -23,14 +23,50 @@ export function Stage3D({ children, bounds, view, fitKey, onMiss, label }: {
 }) {
   return (
     <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 35, near: 0.005, far: 50 }} onPointerMissed={onMiss} aria-label={label} role="img"
-      gl={{ antialias: true }} onCreated={({ gl, scene }) => { gl.localClippingEnabled = true; scene.background = new Color('#0d1c21') }}
+      gl={{ antialias: true }} className="table-light" onCreated={({ gl }) => { gl.localClippingEnabled = true }}
       fallback={<p className="p-6">This browser can’t show 3D graphics. Turn on hardware acceleration and reload.</p>}>
       <Lights />
-      <gridHelper args={[0.6, 30, '#2f4b54', '#1b3138']} />
+      <Table bounds={bounds} />
       <Rig bounds={bounds} view={view} fitKey={fitKey} />
       {children}
     </Canvas>
   )
+}
+
+/** The lit table under the work. One square is 20 mm, and every fifth line is stronger. */
+function Table({ bounds }: { bounds: Box3 }) {
+  const empty = bounds.isEmpty()
+  const c = empty ? new Vector3() : bounds.getCenter(new Vector3())
+  const radius = empty ? 0.3 : Math.max(0.12, bounds.getSize(new Vector3()).length() * 1.3)
+  const uniforms = useMemo(() => ({ centre: { value: new Vector3() }, radius: { value: 1 } }), [])
+  uniforms.centre.value.copy(c)
+  uniforms.radius.value = radius
+  return (
+    <mesh position={[c.x, empty ? 0 : bounds.min.y - 0.0005, c.z]} rotation={[-Math.PI / 2, 0, 0]} scale={radius * 2} raycast={() => null}>
+      <planeGeometry />
+      <shaderMaterial transparent depthWrite={false} side={DoubleSide} uniforms={uniforms}
+        vertexShader="varying vec3 at; void main() { vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }"
+        fragmentShader={`varying vec3 at; uniform vec3 centre; uniform float radius;
+          float grid(float cell) { vec2 p = at.xz / cell; vec2 w = fwidth(p); vec2 d = abs(fract(p - 0.5) - 0.5) / max(w, vec2(1e-5));
+            return (1.0 - min(min(d.x, d.y), 1.0)) * (1.0 - smoothstep(0.2, 0.6, max(w.x, w.y))); }
+          void main() { float r = distance(at.xz, centre.xz) / radius; float fade = pow(max(0.0, 1.0 - r), 1.5);
+            float a = max(grid(0.02) * 0.28, grid(0.1) * 0.6) + 0.16 * fade; gl_FragColor = vec4(0.42, 0.85, 1.0, a * fade); }`} />
+    </mesh>
+  )
+}
+
+const BEAM = '#8be4ff'
+const DEEP = new Color('#0a2a38')
+/** Light along a part's outline, as if it were projected. Its own colour stays readable. */
+const rim: MeshStandardMaterial['onBeforeCompile'] = (shader) => {
+  shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    totalEmissiveRadiance += vec3(0.16, 0.6, 0.85) * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0);`)
+}
+const edgeCache = new WeakMap<BufferGeometry, EdgesGeometry>()
+function edgesOf(g: BufferGeometry): EdgesGeometry {
+  let e = edgeCache.get(g)
+  if (!e) edgeCache.set(g, (e = new EdgesGeometry(g, 30)))
+  return e
 }
 
 function Lights() {
@@ -103,27 +139,37 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
   const order = useStudio((s) => s.view.partOrder.indexOf(part.id))
   const pop = useRef<Group>(null)
   const materials = useRef<MeshStandardMaterial[]>([])
+  const edges = useRef<LineBasicMaterial | null>(null)
   const model = useMemo(() => {
     if (!object) return null
     let root = object
     object.traverse((o) => { if (root === object && o.userData.part_id === part.id) root = o })
     const copy = root.clone(true)
     materials.current = []
+    const line = (edges.current = new LineBasicMaterial({ color: BEAM, transparent: true, opacity: 0.75 }))
+    const meshes: Mesh[] = []
     copy.traverse((o) => {
       if (!(o instanceof Mesh)) return
       const m = (o.material as MeshStandardMaterial).clone()
       m.side = DoubleSide
       const finish = finishOf(part.material, order)
-      m.color.set(finish.color)
+      m.color.set(finish.color).lerp(DEEP, 0.45) // dark bodies let the lit edges carry the shape
       m.metalness = finish.metalness
       m.roughness = finish.roughness
       m.userData.base = m.color.clone()
+      m.onBeforeCompile = rim
       o.material = m
+      meshes.push(o)
       materials.current.push(m)
     })
+    for (const o of meshes) {
+      const l = new LineSegments(edgesOf(o.geometry as BufferGeometry), line)
+      l.raycast = () => undefined // a click is for the part, and lines catch clicks from far away
+      o.add(l)
+    }
     return copy
   }, [object, part.id, part.material, order])
-  useEffect(() => () => { model?.traverse((o) => { if (o instanceof Mesh) (o.material as MeshStandardMaterial).dispose() }) }, [model])
+  useEffect(() => () => { model?.traverse((o) => { if (o instanceof Mesh) (o.material as MeshStandardMaterial).dispose() }); edges.current?.dispose() }, [model])
   useEffect(() => {
     for (const m of materials.current) {
       m.emissive.set(TONES[tone][0])
@@ -133,6 +179,12 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
       m.transparent = ghost
       m.opacity = ghost ? 0.25 : 1
       m.needsUpdate = true
+    }
+    if (edges.current) {
+      edges.current.color.set(tone === 'none' || tone === 'selected' ? BEAM : TONES[tone][0])
+      edges.current.opacity = ghost ? 0.25 : tone === 'none' ? 0.75 : 1
+      edges.current.clippingPlanes = clip ? [clip] : []
+      edges.current.needsUpdate = true
     }
     invalidate()
   }, [model, tone, clip, ghost, invalidate])
@@ -156,7 +208,7 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
     if (!box || (part.exports.glb && !error)) return null
     // No model file: show the bounding box, so the part isn't silently missing.
     const s = box.getSize(new Vector3())
-    return <mesh position={box.getCenter(new Vector3())}><boxGeometry args={[s.x, s.y, s.z]} /><meshBasicMaterial color="#96a2a5" wireframe /></mesh>
+    return <mesh position={box.getCenter(new Vector3())}><boxGeometry args={[s.x, s.y, s.z]} /><meshBasicMaterial color="#7f9daa" wireframe /></mesh>
   }
   return <group ref={pop}><primitive object={model} /></group>
 }
@@ -223,7 +275,7 @@ export function Dimensions({ box }: { box: Box3 }) {
   ]
   return lines.map(([a, b, len], i) => (
     <group key={i}>
-      <Line points={[a, b]} color="#edf0ee" lineWidth={1.4} />
+      <Line points={[a, b]} color="#e8f3f6" lineWidth={1.4} />
       <SceneLabel at={a.clone().lerp(b, 0.5)} text={mm(len)} />
     </group>
   ))

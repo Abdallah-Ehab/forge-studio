@@ -248,7 +248,7 @@ function LiveBench({ projectId }: { projectId: string }) {
         </section>
         {part && <BenchPart key={`${part.ref} ${JSON.stringify(part.value)}`} c={part} circuit={circuit} library={parts} edit={edit} />}
         <div role="tablist" aria-label="Side panel" className="flex border-b border-edge text-sm">
-          {(['controls', 'parts'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`flex-1 py-2 ${tab === t ? 'bg-screen font-semibold' : 'text-soft hover:text-ink'}`}>{t === 'controls' ? 'Controls' : 'Add parts'}</button>)}
+          {(['controls', 'parts'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{t === 'controls' ? 'Controls' : 'Add parts'}</button>)}
         </div>
         {tab === 'parts' ? <BenchParts parts={parts} onAdd={add} /> : <section className="grid gap-4 p-3">
           {bench.controls.length ? bench.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />)
@@ -317,7 +317,7 @@ function Hold({ label, set }: { label: string; set: (v: boolean) => void }) {
 function Slider({ label, value, min, max, unit, onChange }: { label: string; value: number; min: number; max: number; unit: string; onChange: (v: number) => void }) {
   return (
     <div className="flex items-center gap-2">
-      <input type="range" aria-label={label} aria-valuetext={`${sig(value, 3)} ${unit}`} className="min-w-0 flex-1 accent-ink" min={min} max={max} step={(max - min) / 200} value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value))))} />
+      <input type="range" aria-label={label} aria-valuetext={`${sig(value, 3)} ${unit}`} className="min-w-0 flex-1 accent-beam" min={min} max={max} step={(max - min) / 200} value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value))))} />
       <span className="w-20 text-right font-read text-xs whitespace-nowrap">{sig(value, 3)} {unit === '%' ? '%' : prettyUnit(unit)}</span>
     </div>
   )

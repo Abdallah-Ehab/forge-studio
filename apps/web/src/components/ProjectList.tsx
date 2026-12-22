@@ -30,8 +30,8 @@ export function ProjectList() {
   return (
     <div className="graticule h-full overflow-y-auto">
       <main className="mx-auto grid max-w-5xl gap-12 px-6 py-16 md:grid-cols-[3fr_2fr]">
-        <form onSubmit={(e) => { e.preventDefault(); void create() }} className="bg-screen">
-          <h1 className="text-[40px] leading-[1.1] font-semibold tracking-tight">What do you want to build?</h1>
+        <form onSubmit={(e) => { e.preventDefault(); void create() }} className="self-start">
+          <h1 className="text-[40px] leading-[1.15] font-bold tracking-tight">What do you want to build?</h1>
           <textarea aria-label="Describe your idea" rows={5} className="field mt-6 text-lg" value={idea} onChange={(e) => setIdea(e.target.value)}
             placeholder="A motorized camera slider, 60 cm long, that runs from a USB-C power bank" />
           <div className="mt-3 flex gap-2">
@@ -41,7 +41,7 @@ export function ProjectList() {
           {createError && <p role="alert" className="mt-3 text-bad">{createError}</p>}
           <p className="mt-3 text-soft">Forge designs and simulates it with you, and stops for your approval at each stage.</p>
         </form>
-        <section className="bg-screen">
+        <section className="sheet lit-left self-start p-5">
           <h2 className="text-lg font-semibold">Your projects</h2>
           {error && <div role="alert" className="mt-3"><p>{error}</p><button className="btn mt-2" onClick={load}>Try again</button></div>}
           {projects?.length === 0 && <p className="mt-2 text-soft">None yet. Describe one to start.</p>}

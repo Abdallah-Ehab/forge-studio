@@ -31,12 +31,12 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
   return (
     <div className="grid h-full grid-rows-[auto_1fr]">
       <Header mock={mock} />
-      <div className="flex min-h-0">
-        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(280px,22.5vw,360px)] max-w-[40vw] shrink-0" style={{ width: left }}><AiPanel /></div>
-        <Divider id="agent" label="Width of the agent panel" axis="x" sizes="before" min={180} rest={560} />
+      <div className="flex min-h-0 px-2 pb-2">
+        <div className="sheet lit-right grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(280px,22.5vw,360px)] max-w-[40vw] shrink-0" style={{ width: left }}><AiPanel /></div>
+        <Divider id="agent" label="Width of the agent panel" axis="x" gap sizes="before" min={180} rest={560} />
         <Workspace />
-        <Divider id="inspector" label="Width of the inspector" axis="x" sizes="after" min={160} rest={560} />
-        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(220px,18.75vw,300px)] max-w-[40vw] shrink-0" style={{ width: right }}><Inspector /></div>
+        <Divider id="inspector" label="Width of the inspector" axis="x" gap sizes="after" min={160} rest={560} />
+        <div className="sheet lit-left grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(220px,18.75vw,300px)] max-w-[40vw] shrink-0" style={{ width: right }}><Inspector /></div>
       </div>
     </div>
   )
@@ -51,7 +51,7 @@ function Workspace() {
   const { tab, setTab, follow, setFollow } = useUi()
   const conn = useStudio((s) => s.conn)
   return (
-    <main className="@container flex min-h-0 min-w-0 flex-1 flex-col">
+    <main className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md">
       <div className="flex shrink-0 items-stretch border-b border-edge">
         <div role="tablist" aria-label="Workspace" className="flex min-w-0 overflow-x-auto"
           onKeyDown={(e) => {
@@ -63,7 +63,7 @@ function Workspace() {
           }}>
           {TABS.map((t) => (
             <button key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === tab} aria-controls="view" tabIndex={t.id === tab ? 0 : -1} onClick={() => setTab(t.id)}
-              className={`relative px-2.5 py-2 whitespace-nowrap @3xl:px-4 ${t.id === tab ? 'bg-screen font-semibold' : 'text-soft hover:text-ink'}`}>
+              className={`relative px-2.5 py-2 whitespace-nowrap @3xl:px-4 ${t.id === tab ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>
               {t.label}
             </button>
           ))}

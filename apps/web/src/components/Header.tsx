@@ -11,10 +11,10 @@ export function Header({ mock }: { mock: boolean }) {
   const conn = useStudio((s) => s.conn)
   const seq = useStudio((s) => s.view.lastSeq)
   return (
-    <header className="flex min-h-12 items-center gap-6 border-b border-edge px-4">
+    <header className="flex min-h-12 items-center gap-6 px-4">
       <div className="flex min-w-0 items-baseline gap-3">
-        {mock ? <span className="text-lg font-semibold">Forge</span>
-          : <button onClick={() => { closeProject(); history.replaceState(null, '', '/') }} className="text-lg font-semibold hover:underline" title="All projects">Forge</button>}
+        {mock ? <span className="font-read text-lg font-bold">Forge</span>
+          : <button onClick={() => { closeProject(); history.replaceState(null, '', '/') }} className="font-read text-lg font-bold hover:text-beam" title="All projects">Forge</button>}
         <h1 className="truncate text-soft">{project?.name}</h1>
         {mock && <span className="shrink-0 rounded border border-edge2 px-1.5 text-xs whitespace-nowrap text-soft">Demo recording, not real parts</span>}
       </div>
@@ -48,7 +48,7 @@ function Phases() {
           const now = i === current
           return (
             <li key={p.label} aria-current={now ? 'step' : undefined} className="flex items-center text-sm whitespace-nowrap">
-              {i > 0 && <span className={`mx-2 h-px w-5 ${done || now ? 'bg-ink' : 'bg-edge2'}`} />}
+              {i > 0 && <span className={`mx-2 h-px w-5 ${done || now ? 'bg-beam' : 'bg-edge2'}`} />}
               <button disabled={!done || replaying} onClick={() => setReopening(p.gate)} title={done && !replaying ? 'Approved. Select to reopen this stage.' : undefined}
                 className={`flex items-center gap-1.5 disabled:cursor-default ${now ? 'font-semibold' : done ? 'enabled:underline enabled:decoration-edge2 enabled:decoration-dotted enabled:underline-offset-4 enabled:hover:decoration-ink' : 'text-dim'}`}>
                 {done && <Icon name="check" size={14} className="text-good" />}
@@ -98,7 +98,7 @@ function Replay() {
   return (
     <div className="flex items-center gap-2" data-testid="replay">
       <button className="btn px-2" aria-label={replay.playing ? 'Pause replay' : 'Continue replay'} onClick={toggleReplay}><Icon name={replay.playing ? 'pause' : 'play'} /></button>
-      <input type="range" aria-label="Replay position" className="w-32 accent-ink" min={0} max={replay.total} value={replay.index} onChange={(e) => seekReplay(Number(e.target.value))} />
+      <input type="range" aria-label="Replay position" className="w-32 accent-beam" min={0} max={replay.total} value={replay.index} onChange={(e) => seekReplay(Number(e.target.value))} />
       <button className="btn" onClick={stopReplay}>Back to live</button>
     </div>
   )

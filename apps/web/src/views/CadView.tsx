@@ -126,12 +126,12 @@ export default function CadView() {
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
         <label className="flex items-center gap-2">Spread apart
-          <input type="range" min={0} max={1} step={0.01} value={explode} onChange={(e) => setExplode(Number(e.target.value))} className="w-28 accent-ink" />
+          <input type="range" min={0} max={1} step={0.01} value={explode} onChange={(e) => setExplode(Number(e.target.value))} className="w-28 accent-beam" />
         </label>
         <div className="flex items-center gap-2">Cut through
           <Segmented label="Cut through" value={axis} onChange={setAxis} options={[{ value: 'off', label: 'Off' }, { value: 'x', label: 'X' }, { value: 'y', label: 'Y' }, { value: 'z', label: 'Z' }]} />
           {axis !== 'off' && <>
-            <input type="range" aria-label="Cut position" min={0} max={1} step={0.005} value={cut} onChange={(e) => setCut(Number(e.target.value))} className="w-28 accent-ink" />
+            <input type="range" aria-label="Cut position" min={0} max={1} step={0.005} value={cut} onChange={(e) => setCut(Number(e.target.value))} className="w-28 accent-beam" />
             <span className="w-20 font-read text-xs">{sig(cutAt * 1000, 3)} mm</span>
           </>}
         </div>
@@ -150,7 +150,7 @@ export default function CadView() {
         <ul aria-label="Parts" className="absolute top-3 left-3 max-h-[70%] overflow-y-auto text-sm">
           {assembly.instances.map((i) => (
             <li key={i.id}><button onClick={() => useUi.getState().select({ kind: 'instance', id: i.id })}
-              className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-left ${selected === i.id ? 'bg-ink text-screen' : 'text-soft hover:text-ink'}`}>
+              className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-left ${selected === i.id ? 'chosen' : 'text-soft hover:text-ink'}`}>
               {tones.get(i.id) === 'clash' && <Icon name="warn" size={13} className="text-bad" />}{nameOf(i.id)}
             </button></li>
           ))}

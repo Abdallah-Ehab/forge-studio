@@ -1,19 +1,21 @@
 @import 'tailwindcss';
 
-/* Forge looks like bench equipment: a neutral grey chassis, with data shown on green-glass screens.
+/* Forge looks like a projection table: the work is made of light above a dark table, and the panels around it are
+   sheets of edge-lit acrylic, bright on the edge that faces the work. Glow belongs to the work, so panels have none.
    Saturated colour is only for physical data (voltage cyan, current yellow, heat orange), live activity and limits. */
 @theme {
   --color-*: initial;
-  --color-chassis: #23282b;
-  --color-panel: #2b3135;
-  --color-raised: #363d42;
-  --color-edge: #434c51;
-  --color-edge2: #5d686e;
-  --color-screen: #0d1c21;
-  --color-grat: #1b3138;
-  --color-ink: #edf0ee;
-  --color-soft: #b9c2c3;
-  --color-dim: #96a2a5;
+  --color-chassis: #050d14;
+  --color-panel: #0c1a24;
+  --color-raised: #13293a;
+  --color-edge: #1b3645;
+  --color-edge2: #356073;
+  --color-screen: #061018;
+  --color-grat: #12303d;
+  --color-ink: #e8f3f6;
+  --color-soft: #a9c3cd;
+  --color-dim: #7f9daa;
+  --color-beam: #8be4ff;
   --color-live: #f0cf56;
   --color-volt: #4cc3e6;
   --color-amp: #f0cf56;
@@ -34,28 +36,41 @@
 @layer base {
   * { scrollbar-width: thin; scrollbar-color: var(--color-edge) transparent; }
   html, body, #root { height: 100%; }
-  body { background: var(--color-chassis); color: var(--color-ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.45; overflow: hidden; }
+  body { background: radial-gradient(ellipse 70% 60% at 50% 55%, #0a2230, transparent) var(--color-chassis); color: var(--color-ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.45; overflow: hidden; }
   button, summary, [role='tab'] { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--color-live); outline-offset: 2px; }
+  h1, h2 { font-family: var(--font-read); letter-spacing: -0.01em; }
+  input[type='range'], input[type='checkbox'] { accent-color: var(--color-beam); }
   table { font-variant-numeric: tabular-nums; }
 }
 
 @layer components {
   .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 3px 12px; border-radius: 4px; border: 1px solid var(--color-edge2); background: var(--color-raised); font-weight: 500; font-size: 13.5px; }
-  .btn:hover:not(:disabled) { border-color: var(--color-dim); }
+  .btn:hover:not(:disabled) { border-color: var(--color-beam); }
   .btn:disabled { opacity: 0.5; }
-  .btn-main { background: var(--color-ink); border-color: var(--color-ink); color: var(--color-screen); font-weight: 600; }
-  .btn-main:hover:not(:disabled) { background: #fff; }
-  .btn-on { background: var(--color-ink); color: var(--color-screen); border-color: var(--color-ink); }
+  .btn-main { background: var(--color-beam); border-color: var(--color-beam); color: var(--color-screen); font-weight: 600; }
+  .btn-main:hover:not(:disabled) { background: #c4f0ff; }
+  .btn-on, .chosen { background: color-mix(in srgb, var(--color-beam) 24%, var(--color-panel)); color: #fff; }
+  .btn-on { border-color: var(--color-beam); }
   .field { width: 100%; border-radius: 4px; border: 1px solid var(--color-edge2); background: var(--color-screen); padding: 5px 9px; font-size: 13.5px; color: var(--color-ink); }
   .field::placeholder { color: var(--color-dim); }
   .screen { background-color: var(--color-screen); }
   .graticule {
     background-color: var(--color-screen);
-    background-image: linear-gradient(var(--color-grat) 1px, transparent 1px), linear-gradient(90deg, var(--color-grat) 1px, transparent 1px);
-    background-size: 80px 80px; background-position: center;
+    background-image: radial-gradient(ellipse at center, transparent 25%, var(--color-screen) 85%),
+      linear-gradient(var(--color-grat) 1px, transparent 1px), linear-gradient(90deg, var(--color-grat) 1px, transparent 1px),
+      linear-gradient(#0c222d 1px, transparent 1px), linear-gradient(90deg, #0c222d 1px, transparent 1px),
+      radial-gradient(ellipse at center, #0b2936, transparent 70%);
+    background-size: 100% 100%, 80px 80px, 80px 80px, 16px 16px, 16px 16px, 100% 100%; background-position: center;
   }
+  .table-light { background: radial-gradient(ellipse at 50% 60%, #0c2c3a, var(--color-screen) 75%); }
+  /* One sheet of acrylic. --lit is the side that faces the work. */
+  .sheet { position: relative; background: color-mix(in srgb, var(--color-panel) 88%, transparent); border-radius: 6px; }
+  .sheet::after { content: ''; position: absolute; pointer-events: none; z-index: 10; background: linear-gradient(var(--along, 180deg), transparent, var(--color-beam) 30%, var(--color-beam) 70%, transparent); opacity: 0.7; }
+  .lit-right::after { inset: 6px 0 6px auto; width: 1.5px; }
+  .lit-left::after { inset: 6px auto 6px 0; width: 1.5px; }
+  .tab-lit::after { content: ''; position: absolute; inset: auto 10px 0; height: 2px; background: var(--color-beam); }
 }
 
 @keyframes wire-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
