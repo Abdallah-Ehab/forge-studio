@@ -14,11 +14,18 @@ Build the parts, assemble them, and prove that every driven joint does its job.
 4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits. `assembly_get` shows the
    result, with the total mass and centre of mass.
 5. **Add motors and loads.** `assembly_set_actuator` puts the motor and gearing approved at G3 on its joint, and
-   `assembly_set_load` adds the payload. Without them a simulation proves nothing.
+   `assembly_set_load` adds the payload. Without them a simulation proves nothing. For every actuator:
+   - Set `component_id` to the library part and `circuit_ref` to the same motor in the circuit. G4 refuses an actuator
+     without a `circuit_ref`, or one whose motor differs from the circuit's: that circuit was approved for another motor.
+   - Take the torque curve and rotor inertia from `calc_motor_curve`. Steppers can't be simulated without them.
+   - A stepper's curve has to match its driver in the circuit: same supply voltage, same `current_limit`. G4 also refuses
+     a stepper with no driver on its coils, or a driver with no `current_limit`. After setting a corrected curve, repeat
+     the simulation and the interference check.
 6. **Check collisions** with `assembly_check_interference`. It moves one joint at a time, so if two axes can meet, also
    look at the worst combined pose with `cad_render_views`.
-7. **Simulate**: `mjsim_build_model`, then `mjsim_run_scenario` with the real payload and the speed from the
-   requirements. Read the outcome with `mjsim_get_results`.
+7. **Simulate** with `mjsim_run_scenario`: the real payload, the speed from the requirements, and every driven joint
+   moved to both ends of its travel. In `measurements`, say which joint and quantity proves each requirement tagged
+   `motion`; the target comes from the requirement. Look at single channels with `mjsim_get_results`.
 
 ## Rules of thumb for 3D-printed parts
 
@@ -32,8 +39,15 @@ Starting points only. State the ones you use as assumptions.
 
 ## Gate G4
 
-Every actuated joint needs a passing mechanical simulation made with the current assembly. Changing a part, joint or
-actuator makes older runs invalid.
+All of this has to be made with the current design, because any later change makes it invalid:
+
+- Passing `mjsim_run_scenario` runs that together move every actuated joint through its whole range.
+- In those runs, a passing measurement of every requirement tagged `motion`, as the requirement stands now.
+- A passing `assembly_check_interference`.
+
+Cite only current runs: one outdated motion run in the proposal is enough for a refusal. A `warn` verdict doesn't count
+as passing. It usually means too little torque margin, and the fix is a stronger motor or more gearing, never a lower
+`safety_factor`.
 
 In the proposal, give for each joint the peak torque needed, the torque available and the margin, and the largest
 tracking error. Say that it's a rigid-body simulation: it doesn't show bending, breaking or wear. List the assumed

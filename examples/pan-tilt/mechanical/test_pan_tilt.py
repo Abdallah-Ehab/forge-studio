@@ -11,8 +11,8 @@ from forge_tools.mechanical import mechanical_design_hash
 from PIL import Image
 
 
-def test_pan_tilt_is_built_through_tools(call, store):
-    design.build(call)
+def test_pan_tilt_is_built_through_tools(pan_tilt):
+    call, store = pan_tilt
     info = call("assembly_get")
     assert len(info["assembly"]["instances"]) == len(design.INSTANCES)
     assert 1000 < Quantity(**info["mass"]["mass"]).m_as("g") < 1400

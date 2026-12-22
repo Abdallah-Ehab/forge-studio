@@ -1,5 +1,6 @@
 """A project that is open for mechanical design, in a temporary folder."""
 
+import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,7 @@ from forge_core.store import ProjectStore, Workspace
 from forge_tools import ToolContext, call_tool
 
 sys.path.insert(0, str(Path(__file__).parent))
+import design  # noqa: E402
 
 Call = Callable[..., dict[str, Any]]
 
@@ -37,6 +39,13 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Workspace:
     return Workspace(tmp_path / "projects")
 
 
+def caller(workspace: Workspace, project_id: str) -> Call:
+    def run(name: str, /, **args: Any) -> dict[str, Any]:
+        return call_tool(name, args, ToolContext(workspace, project_id))
+
+    return run
+
+
 @pytest.fixture
 def store(workspace: Workspace, monkeypatch: pytest.MonkeyPatch) -> ProjectStore:
     project = workspace.create("Pan tilt")
@@ -47,7 +56,29 @@ def store(workspace: Workspace, monkeypatch: pytest.MonkeyPatch) -> ProjectStore
 
 @pytest.fixture
 def call(workspace: Workspace, store: ProjectStore) -> Call:
-    def run(name: str, /, **args: Any) -> dict[str, Any]:
-        return call_tool(name, args, ToolContext(workspace, store.id))
+    return caller(workspace, store.id)
 
-    return run
+
+@pytest.fixture(scope="session")
+def pan_tilt_files(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The pan-tilt, built once through tools. Tests work on copies."""
+    root = tmp_path_factory.mktemp("built")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("FORGE_CONFIG_DIR", str(root / "config"))
+        patch.setenv("FORGE_PROJECTS_DIR", str(root / "projects"))
+        workspace = Workspace(root / "projects")
+        project = workspace.create("Pan tilt")
+        open_stage(workspace, project.id, [Gate.G1, Gate.G2, Gate.G3], patch)
+        design.build(caller(workspace, project.id))
+    return project.root
+
+
+@pytest.fixture
+def pan_tilt(workspace: Workspace, pan_tilt_files: Path) -> tuple[Call, ProjectStore]:
+    shutil.copytree(pan_tilt_files, workspace.root / pan_tilt_files.name)
+    # The key that signed the approvals of this test project.
+    shutil.copytree(
+        pan_tilt_files.parents[1] / "config", workspace.root.parent / "config", dirs_exist_ok=True
+    )
+    store = workspace.open(pan_tilt_files.name)
+    return caller(workspace, store.id), store

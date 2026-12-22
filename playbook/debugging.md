@@ -2,7 +2,8 @@
 
 A failed simulation is useful. Work out the cause, then make one change.
 
-1. **Read the failing check**: what was expected, what happened, and by how much. Look at when it happened too.
+1. **Read the failing check**: what was expected, what happened, and by how much. Look at when it happened too:
+   motion runs mark every stall and collision with its time.
 2. **Decide what kind of failure it is.** Is the design wrong, the model wrong, or did the simulator not finish? A run
    that didn't finish says nothing about the design.
 3. **Explain it with a calculation.** If your explanation is right, it predicts the number you saw.
@@ -23,6 +24,7 @@ After three failed attempts at the same problem, stop. Tell the user what you tr
 | Rail dips when a motor starts | Too little bulk capacitance, a shared supply path, supply current limit |
 | Large spike at switch-off | No flyback path |
 | Part over its power rating | Linear regulator with a large voltage drop, MOSFET not fully on |
+| Motor draws no current | No stimulus on the controller pin, or the driver isn't enabled |
 | Motor current over the driver limit | Stall current not considered, current limit not set |
 
 ## Mechanics
@@ -36,4 +38,5 @@ After three failed attempts at the same problem, stop. Tell the user what you tr
 | Collision | Joint limit too wide, or parts too close at the end of travel |
 | Assembly jumps apart at the start | Parts overlap in the starting position |
 
-A gearbox fixes torque and costs speed, so check both again after adding one.
+A gearbox fixes torque and costs speed, so check both again after adding one. `calc_motor_sizing` gives the range of
+ratios that satisfies both.

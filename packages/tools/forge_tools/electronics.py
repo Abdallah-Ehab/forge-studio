@@ -315,10 +315,6 @@ def requirement_hash(r: Requirement) -> str:
     return content_hash([r.text, r.metric, r.comparator, r.target, r.tolerance, r.priority])
 
 
-# Old names, until forge_tools/physics.py uses the new ones.
-_requirement_key, _requirement_hash = requirement_key, requirement_hash
-
-
 def _structural(issues: list[CircuitIssue]) -> list[str]:
     return [i.message for i in issues if i.severity == "error" and i.code in _UNSIMULATABLE]
 

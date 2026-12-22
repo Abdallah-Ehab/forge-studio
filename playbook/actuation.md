@@ -10,10 +10,12 @@ Choose how each axis moves: the motor, and what sits between the motor and the l
 3. **Compare options** with `mechanism_list_options` and `actuator_list_options`.
 4. **Gearing** with `calc_drivetrain`. A reduction of N gives N times the torque (less the losses) at 1/N of the speed.
    Reflected inertia drops by N².
-5. **Margin** with `calc_motor_sizing`. Aim for a safety factor of at least 2 on torque *at the working speed*. Holding
-   or stall torque on the box says little about a motor that is turning.
-
-6. **Travel.** Many hobby servos turn 180 degrees or less in total. Compare that with the range the joint needs, after
+5. **Torque at speed** with `calc_motor_curve`. Holding or stall torque on the box says little about a motor that is
+   turning. For a stepper, pass the driver's `supply_voltage` and the `current_limit` set on it in the approved circuit,
+   not the motor's rated current. G4 refuses a curve that promises more torque than the motor gives at that limit.
+6. **Margin** with `calc_motor_sizing`, using that curve. Aim for a safety factor of at least 2 *at the working speed*.
+   It also returns the range of gear ratios that would work with this motor.
+7. **Travel.** Many hobby servos turn 180 degrees or less in total. Compare that with the range the joint needs, after
    gearing.
 
 ## Present the trade-off
@@ -24,7 +26,7 @@ each option show:
 - Required and available torque at speed, and the margin, both with units.
 - Speed, precision and backlash, noise, cost, complexity.
 - What happens when power is lost. A worm gear or lead screw may hold the load; a belt or a direct drive lets it drop.
-- Whether the approved circuit already supports it. If an option needs a different driver or supply voltage, say so
+- Whether the approved circuit already supports it. If an option needs a different motor, driver or supply, say so
   clearly: that means reopening G2, and only the user can do that.
 
 Recommend one. Name the deciding factor in one sentence.

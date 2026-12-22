@@ -24,8 +24,18 @@ Save them with `requirements_set`, which replaces the whole list, so send every 
 - One measurable thing per requirement: a metric, a target with a unit, and a comparator (`ge`, `le`, `eq`).
   "Fast" isn't a requirement. "Pan speed ≥ 60 deg/s" is.
 - `source` is `user` for what the user said and `ai` for what you added.
-- Tag a requirement `electrical` if a circuit simulation has to prove it, such as a supply voltage or a motor
-  current. At G2, every one of these needs a passing check, so don't tag things a simulation can't show.
+- Tag every requirement `electrical` that a circuit simulation has to prove, such as a supply voltage or a motor
+  current. G2 checks only the tagged ones, so a missing tag silently skips the check. Every tagged one needs a passing
+  check, `should` and `could` included, so don't tag things a simulation can't show.
+- In the same way, tag every requirement `motion` that a mechanical simulation has to prove: speed, range of travel,
+  position, settling time, torque margin or payload. G4 checks only the tagged ones. Size and cost can't be simulated,
+  so leave them untagged.
+- Write a range in a form that can be measured. For ±45 deg, use either a travel of at least 90 deg, or two
+  requirements: highest position `ge` 45 deg and lowest position `le` -45 deg.
+- For `electrical` requirements, write the metric as a simulation channel if you can: `min V(5V)` is the lowest voltage on net 5V, and
+  `peak I(PS1)` the largest current of supply PS1. Runs then measure it without being told, as long as the circuit uses
+  the same names. A supply's current reads negative, so use `peak`, not `max`.
+- Requirements lock when G1 is approved. Settle metrics, targets and tags before that.
 - Mark real safety limits as `must`.
 
 ## Concepts

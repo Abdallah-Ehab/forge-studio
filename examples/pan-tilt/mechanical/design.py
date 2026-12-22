@@ -165,3 +165,69 @@ def build(call: Call) -> None:
         call("assembly_add_part", id=name, part_id=part, transform=transform)
     for joint in JOINTS:
         call("assembly_add_joint", **joint)
+
+
+# --- Actuation and motion -------------------------------------------------------------------------
+
+PAN_MOTOR = "stepperonline-17hs19-2004s1"
+TILT_SERVO = "towerpro-mg996r"
+UNDERSIZED = "pololu-998"  # N20 gearmotor, 0.86 kg*cm stall
+
+
+def qty(value: float, unit: str) -> dict[str, Any]:
+    return {"value": value, "unit": unit}
+
+
+def set_pan_motor(call: Call) -> None:
+    """The stepper as the circuit drives it: 1 A per phase from 12 V."""
+    curve = call(
+        "calc_motor_curve", component_id=PAN_MOTOR, supply_voltage=qty(12, "V"), current_limit=qty(1, "A")
+    )
+    call(
+        "assembly_set_actuator",
+        id="pan_motor",
+        joint_id="pan",
+        kind="stepper",
+        component_id=PAN_MOTOR,
+        circuit_ref="M1",
+        torque_speed_curve=curve["points"],
+        rotor_inertia=curve["rotor_inertia"],
+    )
+
+
+def set_tilt_motor(call: Call, component_id: str = TILT_SERVO, gear_ratio: float = 1) -> None:
+    """The servo, or another motor to compare with it. External gears are assumed 90 % efficient.
+
+    Both run from the 5 V rail. The servo's library curve is for 4.8 V already.
+    """
+    servo = component_id == TILT_SERVO
+    supply = {} if servo else {"supply_voltage": qty(5, "V")}
+    curve = call("calc_motor_curve", component_id=component_id, **supply)
+    call(
+        "assembly_set_actuator",
+        id="tilt_motor",
+        joint_id="tilt",
+        kind="hobby_servo" if servo else "dc_brushed",
+        component_id=component_id,
+        circuit_ref="M2" if servo else None,
+        torque_speed_curve=curve["points"],
+        rotor_inertia=curve["rotor_inertia"],
+        gear_ratio=gear_ratio,
+        gear_efficiency=1 if gear_ratio == 1 else 0.9,
+    )
+
+
+# Both axes sweep their whole range faster than the required 60 deg/s.
+SWEEP: dict[str, Any] = {
+    "name": "full sweep",
+    "moves": [
+        {"joint_id": "pan", "to": deg(90), "speed": qty(90, "deg/s")},
+        {"joint_id": "pan", "to": deg(-90), "speed": qty(90, "deg/s")},
+        {"joint_id": "tilt", "to": deg(45), "speed": qty(75, "deg/s")},
+        {"joint_id": "tilt", "to": deg(-45), "speed": qty(75, "deg/s")},
+    ],
+    "speed_goals": [
+        {"joint_id": "pan", "min_speed": qty(60, "deg/s")},
+        {"joint_id": "tilt", "min_speed": qty(60, "deg/s")},
+    ],
+}

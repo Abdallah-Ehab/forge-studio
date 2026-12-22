@@ -1,0 +1,16 @@
+<mujoco model="forge">
+  <compiler angle="radian"/>
+  <option timestep="0.001" gravity="0 0 -9.80665" integrator="implicitfast"/>
+  <worldbody>
+    <body name="base">
+      <inertial pos="0 0 0" mass="1" fullinertia="1e-05 1e-05 1e-05 0 0 0"/>
+      <body name="arm">
+        <joint name="tilt" type="hinge" pos="0 0 0.3" axis="0 -1 0" range="-2.0943951 1.57079633" damping="0.01" armature="0.000125"/>
+        <inertial pos="0.105 0 0.3" mass="0.4" fullinertia="3e-05 0.0003 0.0003 0 0 0"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <motor name="motor" joint="tilt"/>
+  </actuator>
+</mujoco>

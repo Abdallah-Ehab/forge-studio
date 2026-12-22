@@ -15,13 +15,23 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 2. **Choose parts** with `parts_search`, and read each one's limits with `parts_get`. Don't rely on remembered
    datasheet values. If a part is `unverified`, tell the user.
    Prefer parts that have a simulation model: the search results show which do. Without one, this gate can't be
-   proven for that part.
+   proven for that part. Read the part's notes too: some need a value set before they can be simulated.
 3. **Build in blocks**: power input, regulation, controller, drivers, motors, sensors. Add parts with
    `circuit_add_component` and connect them with `circuit_connect`, one block at a time, so the user can follow.
+   - Give every supply net its `voltage`. Runs check only declared rails against the 5 % limit.
+   - Use the net names and refs that the requirements mention.
+   - After each block, tidy the drawing with `circuit_arrange`. It doesn't invalidate runs.
+   - Change a value with `circuit_update_component`, which keeps the wiring.
 4. **Validate** each block with `circuit_validate`, and fix every error before you go on.
 5. **Simulate** with `spice_run`:
    - Operating point: do the rails sit where they should?
    - Transient: switching, motor start and the worst load step.
+   - Drive the controller's pins with `stimuli`. No firmware runs, so a pin without one does nothing, and a motor that
+     never starts passes every current limit.
+   - To see power-up, ramp the supplies with `supply_rise_time`. Checks then skip the first half of the run, unless you
+     set `settle_time`.
+   - Link a requirement to a measurement with `requirement_ids` if its metric isn't a channel.
+   - Runs of 1 s or more average the PWM, which only some drivers support. Simulate step pulses in shorter runs.
 6. **Read the checks** with `spice_get_results`. Compare them with your hand calculation. If they differ by more than
    the tolerance you'd expect, find the reason before you trust either.
 
@@ -38,8 +48,12 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 ## Gate G2
 
 Every requirement tagged `electrical` needs a check in a passing SPICE run made with the current circuit. Changing the
-circuit makes older runs invalid, so simulate again after the last change. An engineering calculation doesn't
-count as a SPICE run.
+circuit or a requirement makes older runs invalid, so simulate again after the last change. An engineering calculation
+doesn't count as a SPICE run.
+
+A failed `should` or `could` blocks the gate too. Change the design, or say openly that the requirement should change.
+Requirements are locked at this stage, so the user has to reopen G1 for that: explain why, and let them decide.
 
 In the proposal, state what was simulated and for how long, the worst margin, and what the simulation doesn't cover,
-such as heat, electrical noise, or the real firmware. Export the schematic with `kicad_export` if the user wants it.
+such as heat, electrical noise, or the real firmware. Export the schematic with `kicad_export` if the
+user wants it. It also runs KiCad's own rules check, which the gate doesn't look at, so report any errors yourself.
