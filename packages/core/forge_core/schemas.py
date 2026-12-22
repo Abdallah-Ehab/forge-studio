@@ -17,6 +17,7 @@ from forge_core.units import (
     Length,
     LengthVec3,
     Mass,
+    MomentOfInertia,
     Quantity,
     QuantityVec3,
     Torque,
@@ -527,6 +528,10 @@ class Joint(Model):
         default=None, description="gear, belt: driver speed / driven speed; negative reverses direction"
     )
     lead: Length | None = Field(default=None, description="screw: travel per driver revolution")
+    backlash: Quantity | None = Field(
+        default=None,
+        description="Couplings: play at the output, an angle for gear and belt, a length for screw",
+    )
     efficiency: Annotated[float, Field(gt=0, le=1)] = 1.0
 
     @model_validator(mode="after")
@@ -541,6 +546,8 @@ class Joint(Model):
                 raise ValueError(f"a {self.kind} joint needs a non-zero ratio")
         elif self.child is None:
             raise ValueError(f"a {self.kind} joint needs a child instance")
+        if self.backlash and not self.backlash.is_compatible("mm" if self.kind == "screw" else "rad"):
+            raise ValueError("backlash must be a length for screw joints and an angle otherwise")
         if self.limits:
             unit = "mm" if self.kind == "prismatic" else "rad"
             if self.limits.lower.m_as(unit) > self.limits.upper.m_as(unit):
@@ -563,6 +570,7 @@ class Actuator(Model):
     circuit_ref: Ref | None = Field(default=None, description="The same motor in the circuit")
     control: Literal["position", "velocity", "torque"] = "position"
     gear_ratio: Annotated[float, Field(gt=0)] = 1.0
+    rotor_inertia: MomentOfInertia | None = Field(default=None, description="At the motor shaft")
     gear_efficiency: Annotated[float, Field(gt=0, le=1)] = 1.0
     torque_speed_curve: list[TorqueSpeedPoint] = Field(
         default_factory=list, description="Available torque against speed, by increasing speed"

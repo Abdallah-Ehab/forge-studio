@@ -15,12 +15,25 @@ LAST = {gate: stages[-1] for stages, gate in wf.SEGMENTS if gate}
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ProjectStore:
     validators = {gate: dict(fns) for gate, fns in wf._validators.items()}
     for gate in (Gate.G2, Gate.G4):
-        validators[gate] = {"test": lambda store, proposal: []}
+        validators[gate] = {"test": lambda store, proposal, runs: []}
     monkeypatch.setattr(wf, "_validators", validators)
     return Workspace(tmp_path / "p").create("Demo")
 
 
-def _propose(store: ProjectStore, gate: Gate, name: str = "") -> str:
+def _run(store: ProjectStore, gate: Gate) -> SimRun:
+    run = SimRun(
+        id=f"run-{gate}",
+        kind=SimKind.MUJOCO if gate is Gate.G4 else SimKind.SPICE_OP,
+        inputs_hash="i",
+        status="completed",
+        verdict="pass",
+        checks=[SimCheck(name="v", expected=1, actual=1, passed=True)],
+    )
+    store.save_run(run)
+    return run
+
+
+def _propose(store: ProjectStore, gate: Gate, name: str = "", runs: list[str] | None = None) -> str:
     options = [ProposalOption(id=i, title=i) for i in "ab"]
     proposal = Proposal(
         id=f"p-{gate}{name}",
@@ -29,6 +42,7 @@ def _propose(store: ProjectStore, gate: Gate, name: str = "") -> str:
         title="t",
         options=options,
         recommended_option_id="a",
+        evidence_run_ids=[_run(store, gate).id] if runs is None else runs,
     )
     wf.create_proposal(store, proposal, "agent")
     return proposal.id
@@ -112,7 +126,7 @@ def test_reject(store: ProjectStore) -> None:
 
 def test_evidence_is_checked_twice(store: ProjectStore) -> None:
     problems = ["no passing run"]
-    wf.register_evidence_validator(Gate.G2, lambda store, proposal: problems)
+    wf.register_evidence_validator(Gate.G2, lambda store, proposal, runs: problems)
     _pass(store, Gate.G1)
     proposal_id = _propose(store, Gate.G2)
     with pytest.raises(ValidationFailed) as caught:
@@ -196,13 +210,33 @@ def test_key_is_private(store: ProjectStore) -> None:
     assert issubclass(Conflict, ForgeError)
 
 
-def test_counts_as_evidence() -> None:
-    check = SimCheck(name="v", expected=1, actual=1, passed=True)
-    good = SimRun(
-        id="r", kind=SimKind.SPICE_OP, inputs_hash="i", design_hash="d", status="completed", verdict="pass",
-        checks=[check],
-    )  # fmt: skip
-    assert wf.counts_as_evidence(good, "d")
-    assert not wf.counts_as_evidence(good, "newer design")
-    for change in ({"checks": []}, {"verdict": "warn"}, {"verdict": None}, {"status": "failed"}):
-        assert not wf.counts_as_evidence(good.model_copy(update=change), "d")
+@pytest.mark.parametrize("gate", [Gate.G2, Gate.G4])
+def test_empty_or_failing_runs_are_never_evidence(
+    store: ProjectStore, gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even when the domain validator is satisfied with anything."""
+    seen: list[list[str]] = []
+
+    def lenient(store: ProjectStore, proposal: Proposal, runs: list[SimRun]) -> list[str]:
+        seen.append([run.id for run in runs])
+        return []
+
+    monkeypatch.setitem(wf._validators, gate, {"test": lenient})
+    _pass(store, *[g for g in Gate if g < gate])
+    seen.clear()
+    good = _run(store, gate)
+    bad = {
+        "empty": {"checks": []},
+        "warn": {"verdict": "warn"},
+        "none": {"verdict": None},
+        "failed": {"status": "failed", "verdict": None},
+        "calc": {"kind": SimKind.ENGCALC},
+    }
+    for name, change in bad.items():
+        store.save_run(good.model_copy(update={"id": name, **change}))
+        with pytest.raises(ValidationFailed) as caught:
+            wf.request_approval(store, _propose(store, gate, name, [name]), "agent")
+        assert "cite a completed, passing run" in caught.value.details["problems"][0]
+    assert seen == []
+    wf.request_approval(store, _propose(store, gate, "ok", ["empty", good.id]), "agent")
+    assert seen == [[good.id]]

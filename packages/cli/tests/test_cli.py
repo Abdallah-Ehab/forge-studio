@@ -123,6 +123,7 @@ def test_serve_corrects_a_stale_agent_status() -> None:
     """A crash left "running" behind; nothing is running after a restart."""
     store = Workspace().create("Crashed")
     store.events.append("agent.status", {"state": "running"}, "agent")
+    states: list[str] = []
     with _serving():
         for _ in range(100):
             states = [e.data["state"] for e in store.events.read() if e.type == "agent.status"]

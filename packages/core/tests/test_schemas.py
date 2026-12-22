@@ -110,6 +110,13 @@ def test_joint_rules() -> None:
         {"kind": "revolute"},
         {"kind": "gear", "driver_joint_id": "a", "driven_joint_id": "b"},
         {"kind": "revolute", "child": "c", "axis": [0, 0, 2]},
+        {
+            "kind": "screw",
+            "driver_joint_id": "a",
+            "driven_joint_id": "b",
+            "lead": q("8 mm"),
+            "backlash": q("1 deg"),
+        },
         {"kind": "prismatic", "child": "c", "limits": {"lower": q("0 deg"), "upper": q("1 deg")}},
     ):
         with pytest.raises(ValidationError):

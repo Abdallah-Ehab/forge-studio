@@ -32,21 +32,13 @@ class LocalOnlyMiddleware:
         env = os.environ.get("FORGE_ALLOWED_ORIGINS", "").split(",")
         self.origins = {*DEV_ORIGINS, *extra_origins, *(o.strip() for o in env if o.strip())}
 
-    def _origin_allowed(self, origin: str, host: str, path: str) -> bool:
-        if origin in self.origins or origin == f"http://{host}":
-            return True
-        # /mcp can't approve a gate, so other local apps may use it.
-        is_mcp = path == "/mcp" or path.startswith("/mcp/")
-        scheme, _, netloc = origin.partition("://")
-        return is_mcp and scheme in ("http", "https") and _hostname(netloc) in LOCAL_NAMES
-
     def _problem(self, scope: Scope) -> str | None:
         headers = [(k.decode("latin-1"), v.decode("latin-1")) for k, v in scope["headers"]]
         hosts = [v for k, v in headers if k == "host"]
         if len(hosts) != 1 or _hostname(hosts[0]) not in LOCAL_NAMES:
             return "unexpected Host header"
         for origin in (v for k, v in headers if k == "origin"):
-            if not self._origin_allowed(origin, hosts[0], scope["path"]):
+            if origin not in self.origins and origin != f"http://{hosts[0]}":
                 return "unexpected Origin header"
         return None
 

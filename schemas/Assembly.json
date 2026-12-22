@@ -101,6 +101,18 @@
           "default": null,
           "description": "Linear actuators only"
         },
+        "rotor_inertia": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At the motor shaft"
+        },
         "torque_speed_curve": {
           "description": "Available torque against speed, by increasing speed",
           "items": {
@@ -118,6 +130,7 @@
         "circuit_ref",
         "control",
         "gear_ratio",
+        "rotor_inertia",
         "gear_efficiency",
         "torque_speed_curve",
         "max_force",
@@ -139,6 +152,18 @@
           "minItems": 3,
           "title": "Axis",
           "type": "array"
+        },
+        "backlash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Couplings: play at the output, an angle for gear and belt, a length for screw"
         },
         "child": {
           "anyOf": [
@@ -298,6 +323,7 @@
         "driven_joint_id",
         "ratio",
         "lead",
+        "backlash",
         "efficiency"
       ],
       "title": "Joint",

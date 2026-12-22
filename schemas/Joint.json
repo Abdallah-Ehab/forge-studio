@@ -79,6 +79,18 @@
       "title": "Axis",
       "type": "array"
     },
+    "backlash": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Couplings: play at the output, an angle for gear and belt, a length for screw"
+    },
     "child": {
       "anyOf": [
         {
@@ -237,6 +249,7 @@
     "driven_joint_id",
     "ratio",
     "lead",
+    "backlash",
     "efficiency"
   ],
   "title": "Joint",

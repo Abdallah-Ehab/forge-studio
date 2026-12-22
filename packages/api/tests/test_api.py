@@ -197,17 +197,9 @@ def test_cross_origin_page_cannot_touch_gates(client: TestClient, url: str, orig
     assert (refused.status_code, list(client.get(url).json()["approved_gates"])) == (403, ["G1"])
 
 
-@pytest.mark.parametrize(
-    ("path", "origin", "status"),
-    [
-        ("/mcp", "http://localhost:9999", 404),  # let through; this app has no MCP route
-        ("/mcp", "https://evil.example", 403),
-        ("/mcp", "http://localhost.evil.example", 403),
-        ("/mcpx", "http://localhost:9999", 403),
-    ],
-)
-def test_mcp_accepts_loopback_origins(client: TestClient, path: str, origin: str, status: int) -> None:
-    assert client.post(path, headers={"origin": origin}).status_code == status
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://localhost:9999"])
+def test_mcp_path_has_the_same_origin_check(client: TestClient, origin: str) -> None:
+    assert client.post("/mcp", headers={"origin": origin}).status_code == 403
 
 
 def test_web_ui_is_served(workspace: Workspace, tmp_path: Path) -> None:

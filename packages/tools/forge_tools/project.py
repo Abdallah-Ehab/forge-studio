@@ -23,7 +23,7 @@ from forge_core.workflow import (
     request_approval,
     segment_index,
 )
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from forge_tools.registry import ToolContext, tool
 
@@ -54,6 +54,27 @@ def project_create(ctx: ToolContext, inp: ProjectCreateIn) -> ProjectOut:
     store = ctx.workspace.create(inp.name, inp.description, ctx.actor)
     ctx.bind_project(store)
     return ProjectOut(project=store.load_project())
+
+
+class ProjectSummary(Model):
+    id: Id
+    name: str
+    description: str
+    stage: Stage
+    updated_at: AwareDatetime
+
+
+class ProjectListOut(Model):
+    projects: list[ProjectSummary]
+
+
+@tool(name="project_list", title="List projects", read_only=True, destructive=False, requires_project=False)
+def project_list(ctx: ToolContext, inp: Empty) -> ProjectListOut:
+    """List the projects in this workspace, newest first, with the id that other tools need, the current
+    stage and the time of the last change."""
+    fields = set(ProjectSummary.model_fields)
+    found = [ProjectSummary(**p.model_dump(include=fields)) for p in ctx.workspace.list()]
+    return ProjectListOut(projects=found)
 
 
 class ProjectStatusOut(Model):

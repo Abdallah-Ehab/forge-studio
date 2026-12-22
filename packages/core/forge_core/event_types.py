@@ -40,9 +40,11 @@ class UserMessage(Model):
 
 
 class AgentMessage(Model):
+    """Append every chunk with the same `message_id`, the final one too."""
+
     text: str
     message_id: str | None = Field(default=None, description="Same id on every chunk of a streamed message")
-    final: bool = Field(default=True, description="False when `text` is a chunk to append")
+    final: bool = Field(default=True, description="False while more chunks follow")
 
 
 class AgentThinkingSummary(Model):

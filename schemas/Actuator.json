@@ -140,6 +140,18 @@
       "default": null,
       "description": "Linear actuators only"
     },
+    "rotor_inertia": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "At the motor shaft"
+    },
     "torque_speed_curve": {
       "description": "Available torque against speed, by increasing speed",
       "items": {
@@ -157,6 +169,7 @@
     "circuit_ref",
     "control",
     "gear_ratio",
+    "rotor_inertia",
     "gear_efficiency",
     "torque_speed_curve",
     "max_force",

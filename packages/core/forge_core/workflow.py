@@ -11,7 +11,7 @@ from typing import Literal
 from forge_core.errors import Conflict, GateLocked, ValidationFailed
 from forge_core.event_types import GateAwaiting, StageChanged
 from forge_core.files import file_lock
-from forge_core.schemas import Actor, Decision, Gate, Project, Proposal, SimRun, Stage
+from forge_core.schemas import Actor, Decision, Gate, Project, Proposal, SimKind, SimRun, Stage
 from forge_core.signing import sign, verify
 from forge_core.store import ProjectStore
 
@@ -24,8 +24,17 @@ SEGMENTS: tuple[tuple[tuple[Stage, ...], Gate | None], ...] = (
     ((Stage.OUTPUTS,), None),
 )
 
-EvidenceValidator = Callable[[ProjectStore, Proposal], list[str]]
-"""Returns the problems found, in words the agent can act on. An empty list means the evidence is good."""
+EvidenceValidator = Callable[[ProjectStore, Proposal, list[SimRun]], list[str]]
+"""`fn(store, proposal, runs)` returns the problems found, in words the agent can act on.
+
+`runs` holds the only runs that may count as evidence; never look for others in the store.
+"""
+
+# Simulations that G2 and G4 can't do without.
+_REQUIRED_KINDS: dict[Gate, set[SimKind]] = {
+    Gate.G2: {SimKind.SPICE_OP, SimKind.SPICE_TRAN, SimKind.SPICE_AC, SimKind.COSIM},
+    Gate.G4: {SimKind.MUJOCO, SimKind.COSIM},
+}
 
 _validators: dict[Gate, dict[str, EvidenceValidator]] = {gate: {} for gate in Gate}
 
@@ -33,23 +42,19 @@ _validators: dict[Gate, dict[str, EvidenceValidator]] = {gate: {} for gate in Ga
 def register_evidence_validator(gate: Gate, fn: EvidenceValidator) -> None:
     """Add a check that runs when approval of `gate` is requested, and again when it is granted.
 
-    Read persisted runs and compare `SimRun.design_hash` with the current design, so that results from
-    an older design don't count.
+    Compare each run's `design_hash` with the current design, so that results from an older design don't
+    count.
     """
     _validators[gate][f"{fn.__module__}.{fn.__qualname__}"] = fn
 
 
-def counts_as_evidence(run: SimRun, design_hash: str) -> bool:
-    """A completed, passing run with at least one check, made from the current design."""
-    return (
-        run.status == "completed"
-        and run.verdict == "pass"
-        and bool(run.checks)
-        and run.design_hash == design_hash
-    )
+def usable_runs(store: ProjectStore, proposal: Proposal) -> list[SimRun]:
+    """The cited runs that can count at all: completed, passing, and with at least one check."""
+    runs = [store.load_run(run_id) for run_id in proposal.evidence_run_ids]
+    return [r for r in runs if r.status == "completed" and r.verdict == "pass" and r.checks]
 
 
-def _needs_a_choice(store: ProjectStore, proposal: Proposal) -> list[str]:
+def _needs_a_choice(store: ProjectStore, proposal: Proposal, runs: list[SimRun]) -> list[str]:
     problems = []
     if len(proposal.options) < 2:
         problems.append("the proposal needs at least 2 options")
@@ -84,7 +89,12 @@ def _check_evidence(store: ProjectStore, proposal: Proposal) -> None:
     validators = _validators[proposal.gate]
     if not validators:
         raise ValidationFailed(f"no evidence validator is registered for {proposal.gate}")
-    problems = [problem for fn in validators.values() for problem in fn(store, proposal)]
+    runs = usable_runs(store, proposal)
+    kinds = _REQUIRED_KINDS.get(proposal.gate)
+    if kinds and not any(run.kind in kinds for run in runs):
+        problems = [f"cite a completed, passing run with checks; accepted kinds: {', '.join(sorted(kinds))}"]
+    else:
+        problems = [problem for fn in validators.values() for problem in fn(store, proposal, runs)]
     if problems:
         raise ValidationFailed(f"not enough evidence for {proposal.gate}", {"problems": problems})
 

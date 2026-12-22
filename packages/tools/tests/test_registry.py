@@ -22,7 +22,7 @@ from forge_tools.registry import InternalError, load_tools, tool
 
 OPTIONS = [{"id": i, "title": i} for i in "ab"]
 EXPECTED = {
-    "project_create", "project_get_status", "requirements_set", "proposal_create",
+    "project_create", "project_list", "project_get_status", "requirements_set", "proposal_create",
     "workflow_request_approval", "decision_get_latest",
 }  # fmt: skip
 
@@ -83,6 +83,14 @@ def test_create_emits_call_and_result(workspace: Workspace) -> None:
     assert events[1].data["call_id"] == events[2].data["call_id"]
     assert events[2].data["ok"] and events[2].data["result"] == {"project": project}
     assert {e.actor for e in events} == {"agent"}
+
+
+def test_list_projects(workspace: Workspace) -> None:
+    assert _call(workspace, None, "project_list") == {"projects": []}
+    ids = [workspace.create(name).id for name in ("One", "Two")]
+    listed = _call(workspace, None, "project_list")["projects"]
+    assert [p["id"] for p in listed] == ids[::-1]
+    assert listed[0]["stage"] == "INTAKE"
 
 
 def test_errors(workspace: Workspace, pid: str) -> None:

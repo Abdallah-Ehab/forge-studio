@@ -1,10 +1,11 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "description": "Append every chunk with the same `message_id`, the final one too.",
   "properties": {
     "final": {
       "default": true,
-      "description": "False when `text` is a chunk to append",
+      "description": "False while more chunks follow",
       "title": "Final",
       "type": "boolean"
     },
