@@ -1,42 +1,24 @@
 // Against a real `forge serve` (which serves the built UI) and a real agent process over MCP stdio.
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { dotVelocity, FlowModel } from '../../src/lib/flow'
 import { RunFrames } from '../../src/lib/frames'
 import { layoutCircuit, pinTerm } from '../../src/lib/graph'
 import { applyEvents, initialState } from '../../src/state/reducer'
 import type { ForgeEvent } from '../../src/types/forge'
+import { Agent } from './agent'
 import { expect, lastSeq, openTab, test } from './helpers'
 import { BASE, BIN, ForgeServer } from './server'
-
-type Result = { ok: boolean; data: Record<string, any> } // eslint-disable-line
 
 let server: ForgeServer
 let agent: Agent
 
-class Agent {
-  private readonly proc = spawn(join(BIN, 'python'), [join(import.meta.dirname, 'agent.py')], { env: server.env, stdio: ['pipe', 'pipe', 'ignore'] })
-  private readonly lines = createInterface({ input: this.proc.stdout! })[Symbol.asyncIterator]()
-  async read(): Promise<Result> {
-    const { value, done } = await this.lines.next()
-    if (done) throw new Error('the agent process ended')
-    return JSON.parse(value) as Result
-  }
-  async call(name: string, args: Record<string, unknown> = {}): Promise<Result> {
-    this.proc.stdin!.write(`${JSON.stringify({ name, args })}\n`)
-    return this.read()
-  }
-  stop(): void { this.proc.stdin!.end(); this.proc.kill() }
-}
-
 test.beforeAll(async () => {
   server = await ForgeServer.create()
   await server.start()
-  agent = new Agent()
-  await agent.read()
+  agent = await Agent.start(server)
 })
 test.afterAll(async () => {
   agent?.stop()

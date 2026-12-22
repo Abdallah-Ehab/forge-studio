@@ -4,7 +4,7 @@ import { defineConfig } from '@playwright/test'
 // Two runs can go side by side when each has its own ports and build folder.
 const PORT = Number(process.env.FORGE_E2E_PORT ?? 5183)
 const DIST = resolve(import.meta.dirname, process.env.FORGE_E2E_DIST ?? 'dist')
-// Vite allows one preview per project. A run with its own build folder can't disturb another, so only that one may skip the check.
+// Vite allows one build and one preview per project at a time. A run with its own build folder can't disturb another, so only that one may skip the check.
 const BYPASS = process.env.FORGE_E2E_DIST ? ' --bypass-lock' : ''
 const URL = `http://127.0.0.1:${PORT}`
 
@@ -25,7 +25,7 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: `pnpm exec vite build --outDir "${DIST}" --emptyOutDir && pnpm exec vite preview --outDir "${DIST}" --host 127.0.0.1 --port ${PORT} --strictPort${BYPASS}`,
+    command: `pnpm exec vite build --outDir "${DIST}" --emptyOutDir${BYPASS} && pnpm exec vite preview --outDir "${DIST}" --host 127.0.0.1 --port ${PORT} --strictPort${BYPASS}`,
     url: URL,
     reuseExistingServer: false, // never test a stale build
     timeout: 120_000,

@@ -64,7 +64,7 @@ function Radar({ options, hover, onHover }: { options: ProposalOption[]; hover: 
   const ring = (v: number) => axes.map((_, i) => at(i, v).join(',')).join(' ')
   return (
     <figure data-testid="radar" className="w-[430px]">
-      <svg viewBox="-175 -135 350 270" className="mx-auto w-[360px]" role="img" aria-label="Trade-off profile per option, values in the table below">
+      <svg viewBox="-209 -135 418 270" className="mx-auto w-[430px]" role="img" aria-label="Trade-off profile per option, values in the table below">
         {[2.5, 5, 7.5, 10].map((v) => <polygon key={v} points={ring(v)} fill="none" stroke="#1b3138" />)}
         {axes.map((a, i) => {
           const [x, y] = at(i, 10)
