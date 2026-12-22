@@ -116,6 +116,29 @@ def _check_pins(d: _Design) -> None:
             )
 
 
+def _check_catch_diodes(d: _Design) -> None:
+    """The averaged converter model works without its diode; the real one doesn't."""
+    for instance, part in d.items():
+        if part.params.get("regulator_type") != "buck":
+            continue
+        out = next(p.id for p in instance.pins if p.kind == "power_out")
+        net = d.nets.get((instance.ref, out))
+        if net is None:
+            continue
+        for pin in net.pins:
+            anode = d.nets.get((pin.ref, "A")) if pin.pin == "K" else None
+            if anode is not None and anode.kind == "ground":
+                break
+        else:
+            d.add(
+                "missing_catch_diode",
+                "error",
+                f"{instance.ref} needs a catch diode from ground (A) to {net.name} (K)",
+                [instance.ref],
+                [net.name],
+            )
+
+
 def _mcu_powered(d: _Design, instance: ComponentInstance, part: Component) -> bool:
     pins = (part.params.get("supply_input_pin"), part.params.get("logic_rail_pin"))
     return any((instance.ref, p) in d.nets for p in pins)
@@ -491,6 +514,7 @@ def validate_circuit(circuit: Circuit) -> ValidationReport:
         d.add("empty_circuit", "error", "the circuit has no components")
     _check_pins(d)
     _check_ground(d)
+    _check_catch_diodes(d)
     _check_shorts(d)
     _check_voltages(d)
     _check_logic(d)

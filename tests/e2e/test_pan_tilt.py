@@ -90,7 +90,7 @@ class User:
 
     async def idle(self) -> None:
         """Wait until the agent has stopped working since the last call."""
-        async with asyncio.timeout(120):
+        async with asyncio.timeout(300):  # only against hangs; a busy machine is slow
             async for event in self.store.events.follow(self._since):
                 self._since = event.seq
                 if event.type == "agent.status" and event.data["state"] == "idle":

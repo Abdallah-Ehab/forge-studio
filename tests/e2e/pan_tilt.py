@@ -109,6 +109,9 @@ def final_design(run_id: str) -> dict[str, Any]:
 
 # --- The whole run --------------------------------------------------------------------------------
 
+# `apps/web/tests/e2e/journey.spec.ts` looks for the option and run titles, the verdicts and the number of
+# evidence runs per gate. Tell its owner before changing any of them.
+
 
 def script(call: Callable[..., dict[str, Any]]) -> Iterator[str]:
     """Design the mount in a new project. `call(tool_name, **arguments)` runs one tool, returns its result as

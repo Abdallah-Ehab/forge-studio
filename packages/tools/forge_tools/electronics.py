@@ -34,7 +34,7 @@ from forge_core.store import ProjectStore
 from forge_core.units import Current, Quantity, Voltage
 from forge_core.workflow import register_evidence_validator
 from forge_electronics import circuit as edit
-from forge_electronics.checks import Measurement, check_assumptions, run_checks, verdict
+from forge_electronics.checks import Measurement, check_assumptions, run_checks, unchecked, verdict
 from forge_electronics.kicad import ErcReport, export_kicad, run_erc
 from forge_electronics.layout import arrange
 from forge_electronics.netlist import Analysis, build_netlist
@@ -367,6 +367,7 @@ def spice_run(ctx: ToolContext, inp: SpiceRunIn) -> SpiceRunOut:
         save_waveforms(waves, results)
         run.results_ref = store.relative(results)
         run.checks = run_checks(circuit, waves, analysis, inp.measurements, requirements)
+        run.assumptions += unchecked(circuit, waves, analysis)
         checked = {id for c in run.checks for id in c.requirement_ids}
         for requirement in requirements:
             if requirement.id in checked:
@@ -395,7 +396,8 @@ class SpiceResultsIn(Model):
     run_id: Id
     channels: list[str] = Field(
         default_factory=list,
-        description="Channels to return as traces, e.g. V(5V); none gives statistics only",
+        description="Channels to look at, e.g. V(5V): their statistics and traces. "
+        "Leave out for the whole run with its checks, and statistics of every channel",
     )
     start: Quantity | None = Field(
         default=None, description="Start of the part to look at: time or frequency"
@@ -421,7 +423,7 @@ class Trace(Model):
 
 
 class SpiceResultsOut(Model):
-    run: SimRun
+    run: SimRun | None = Field(description="With its checks; left out when channels are given")
     stale: bool = Field(description="The circuit has changed since, so the run is no evidence for it")
     statistics: list[ChannelStats]
     traces: list[Trace] = Field(description="Thinned out, keeping every peak")
@@ -429,9 +431,11 @@ class SpiceResultsOut(Model):
 
 @tool(name="spice_get_results", title="Get simulation results", read_only=True, destructive=False)
 def spice_get_results(ctx: ToolContext, inp: SpiceResultsIn) -> SpiceResultsOut:
-    """Return a circuit simulation run: checks, verdict, assumptions, the minimum, maximum, mean and final
-    value of every channel, and traces of the channels asked for. Channels are V(<net>), I(<ref>) and
-    I(<ref>.<pin>); current is positive into the pin. Sweeps give magnitudes for a 1 V input."""
+    """Look at a circuit simulation run. Without `channels`: its checks, verdict and assumptions, and the
+    minimum, maximum, mean and final value of every channel. With `channels`: only those, with traces.
+    Channels are V(<net>), I(<ref>) and I(<ref>.<pin>); current is positive into the pin. Sweeps give
+    magnitudes for a 1 V input. These are the raw waveforms: converters and averaged PWM lack their
+    switching ripple, and a buck's catch diode its current. Only the checks estimate those."""
     store = ctx.project
     run = store.load_run(inp.run_id)
     if run.kind not in _SPICE:
@@ -461,6 +465,8 @@ def spice_get_results(ctx: ToolContext, inp: SpiceResultsIn) -> SpiceResultsOut:
             rounded = float(f"{float(value):.6g}")
             return Quantity(value=rounded, unit=unit) if unit else rounded
 
+        if inp.channels and name not in inp.channels:
+            continue
         statistics.append(
             ChannelStats(
                 channel=name,
@@ -481,7 +487,9 @@ def spice_get_results(ctx: ToolContext, inp: SpiceResultsIn) -> SpiceResultsOut:
                     values=[float(f"{v:.6g}") for v in y],
                 )
             )
-    return SpiceResultsOut(run=run, stale=stale, statistics=statistics, traces=traces)
+    return SpiceResultsOut(
+        run=None if inp.channels else run, stale=stale, statistics=statistics, traces=traces
+    )
 
 
 # --- Export ---------------------------------------------------------------------------------------

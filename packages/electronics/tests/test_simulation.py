@@ -7,9 +7,10 @@ import pytest
 from forge_core.errors import Cancelled, SimFailed
 from forge_core.event_types import MAX_FRAME_BATCH_BYTES
 from forge_core.units import q
+from forge_electronics.circuit import add_component
 from forge_electronics.netlist import Analysis, Stimulus, build_netlist
 from forge_electronics.ngspice import run_ngspice
-from forge_electronics.reference import dc_motor, pan_tilt, rc
+from forge_electronics.reference import dc_motor, pan_tilt, rc, wire
 from forge_electronics.simulation import (
     Waveforms,
     frame_batches,
@@ -131,3 +132,13 @@ def test_pan_tilt_transient_is_quick() -> None:
     waves = simulate(pan_tilt(), Analysis(stop_time=q("20 ms"), supply_rise_time=q("2 ms"), stimuli=stimuli))
     assert time.monotonic() - started < 5
     assert waves.channels["V(5V)"][-1] == pytest.approx(5, rel=0.03)
+
+
+@pytest.mark.parametrize("rise", ["1 ms", "5 ms", "20 ms"])
+def test_supplies_can_ramp_up(rise: str) -> None:
+    """Regulators pass through dropout on the way up, which used to stop the solver."""
+    c = pan_tilt()
+    add_component(c, "capacitor-electrolytic-generic", "C6", q("1000 uF"))
+    wire(c, {"5V": "C6.+", "GND": "C6.-"})
+    waves = simulate(c, Analysis(stop_time=q("60 ms"), supply_rise_time=q(rise)))
+    assert waves.channels["V(3V3)"][-1] == pytest.approx(3.3, rel=0.01)

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Annotated, Literal, Self
 
 from forge_core.errors import ValidationFailed
-from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Net, PinId, Ref
+from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Net, PinId, PinRef, Ref
 from forge_core.units import Duration, Quantity
 from forge_parts import get_part, spice_library_path
 from pydantic import Field, FiniteFloat, model_validator
@@ -488,10 +488,24 @@ class _Builder:
                         self._check_slow_decay(other.ref, other.pin)
                         continue
                 elif part.spice and part.spice.kind == "primitive":
+                    self._check_filtered(ref, pin, other)
                     continue
                 raise ValidationFailed(
                     f"{ref}.{pin} drives {other.ref} with PWM, and {part.id} has no averaged model; "
                     "use a transient shorter than 1 s"
+                )
+
+    def _check_filtered(self, ref: str, pin: str, part_pin: PinRef) -> None:
+        """Behind a resistor, an average level only suits a filter. A gate or an LED sees the pulses."""
+        behind = [n for (r, p), n in self.nets.items() if r == part_pin.ref and p != part_pin.pin]
+        for net in behind:
+            spices = {p.ref: self.parts[p.ref].spice for p in net.pins if p.ref != part_pin.ref}
+            letters = {s.name if s and s.kind == "primitive" else "" for s in spices.values()}
+            if net.kind == "signal" and "C" not in letters and "" in letters:
+                loads = ", ".join(r for r, s in spices.items() if not s or s.kind != "primitive")
+                raise ValidationFailed(
+                    f"{ref}.{pin} drives {loads} with PWM through {part_pin.ref}, which the average level "
+                    "doesn't describe; use a transient shorter than 1 s"
                 )
 
     def _check_slow_decay(self, ref: str, pin: str) -> None:

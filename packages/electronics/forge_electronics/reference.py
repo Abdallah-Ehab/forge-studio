@@ -80,7 +80,7 @@ def pan_tilt() -> Circuit:
     c = Circuit(name="pan-tilt")
     add_component(c, "meanwell-gst60a12", "PS1")
     add_component(c, "lm2596s-5.0", "U1")
-    add_component(c, "1n5819", "D1")
+    add_component(c, "1n5822", "D1")
     add_component(c, "inductor-generic", "L1", q("33 uH"))
     add_component(c, "capacitor-electrolytic-generic", "C1", q("470 uF"))
     add_component(c, "capacitor-electrolytic-generic", "C2", q("220 uF"))

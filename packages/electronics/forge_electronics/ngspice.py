@@ -102,7 +102,13 @@ def run_ngspice(
                 "ngspice found no operating point; for a transient, set supply_rise_time to start from 0 V"
             )
         if problems:
-            raise SimFailed(f"ngspice reported: {problems[0]}", {"log": problems[:20]})
+            hint = ""
+            if "timestep too small" in problems[0].lower():
+                hint = (
+                    ". The solver got stuck at a fast change; try a different supply_rise_time or a smaller "
+                    "max_step, and check the parts on the net it names"
+                )
+            raise SimFailed(f"ngspice reported: {problems[0]}{hint}", {"log": problems[:20]})
         if not vectors:
             raise SimFailed("ngspice returned no results", {"log": final["log"][-20:]})
         if stop_time is not None:

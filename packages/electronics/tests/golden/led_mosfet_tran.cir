@@ -38,7 +38,8 @@ V1 a N DC {VNOM} AC {ACMAG}
 R1 a P {RS}
 .ends
 .subckt forge_ldo VIN GN OUT VNOM=3.3 VDROP=1.3 ILIM=1 IQ=5m
-Bt t 0 V=max(0,min({VNOM},V(VIN,GN)-{VDROP}))
+* The corner at VIN = VDROP is rounded; a sharp one stopped the solver while supplies ramp up.
+Bt t 0 V=min({VNOM},0.5*(V(VIN,GN)-{VDROP}+sqrt((V(VIN,GN)-{VDROP})*(V(VIN,GN)-{VDROP})+1e-4)))
 Rt t t2 1k
 Ct t2 0 1n
 Bo x 0 V=(V(t2)-V(OUT,GN))/(0.02*{ILIM})

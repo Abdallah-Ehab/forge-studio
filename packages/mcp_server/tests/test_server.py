@@ -132,8 +132,18 @@ async def test_resources_and_prompts(client: Client) -> None:
         await client.read_resource("forge://projects/nope/circuit")
 
     pages = json.loads((await client.read_resource("forge://playbook"))[0].text)["pages"]
-    assert "overview" in pages
-    assert (await client.read_resource("forge://playbook/overview"))[0].text.startswith("#")
+    listed = {str(r.uri) for r in await client.list_resources()}
+    assert "forge://playbook/electronics" in listed
+    assert listed == {"forge://playbook"} | {p["uri"] for p in pages}
+    assert client.initialize_result
+    told = client.initialize_result.instructions or ""
+    for page in pages:
+        text = (await client.read_resource(page["uri"]))[0].text
+        assert text.startswith(f"# {page['title']}\n")
+        assert page["uri"] in told
+    assert len(told) < 2000  # some clients cut longer instructions
+    folder = Path(told.rpartition(": ")[2]).parent
+    assert (folder / "electronics.md").is_file()
 
     assert {p.name for p in await client.list_prompts()} == {"forge_start_project", "forge_resume"}
     prompt = await client.get_prompt("forge_start_project", {"description": "a pan-tilt mount"})

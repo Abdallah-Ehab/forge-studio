@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from fastmcp import FastMCP
@@ -56,8 +57,19 @@ def add_resources(server: FastMCP, backend: Backend) -> None:
 
     @server.resource("forge://playbook", name="playbook_index", title="Playbook index", mime_type=JSON)
     def playbook_index() -> str:
-        """Names of the playbook pages."""
-        return json.dumps({"pages": playbook.pages()})
+        """Addresses and titles of the playbook pages."""
+        pages = [{"uri": playbook.uri(p), "title": playbook.title(p)} for p in playbook.pages()]
+        return json.dumps({"pages": pages})
+
+    # Each page also has its own entry, because clients list resources but rarely show templates.
+    for page in playbook.pages():
+        server.resource(
+            playbook.uri(page),
+            name=f"playbook_{page}",
+            title=f"Playbook: {playbook.title(page)}",
+            description="The engineering process for this part of the work.",
+            mime_type="text/markdown",
+        )(partial(playbook.read, page))
 
     @server.resource(
         "forge://playbook/{page}", name="playbook", title="Playbook page", mime_type="text/markdown"

@@ -101,6 +101,12 @@ def test_smart_servo_counts_its_stall_current_and_supply_range() -> None:
     assert "supply_out_of_range" in codes(powered("5 V"))
 
 
+def test_buck_needs_its_catch_diode() -> None:
+    c = pan_tilt()
+    disconnect(c, [PinRef(ref="D1", pin="K")])
+    assert "missing_catch_diode" in codes(c)
+
+
 def test_supply_out_of_range_and_rail_mismatch() -> None:
     c = pan_tilt()
     rail(c, "12V", "48 V")

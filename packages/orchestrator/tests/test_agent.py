@@ -16,6 +16,7 @@ from forge_core.store import ProjectStore, Workspace
 from forge_orchestrator import AgentSession, Limits, serve
 from forge_orchestrator.fake import ScriptedProvider, Step, say
 from forge_orchestrator.llm import LLMProvider, ProviderError
+from forge_tools import all_tools
 
 FAST = Limits(retry_delay_s=0)
 PROPOSAL = {
@@ -44,6 +45,7 @@ async def running(
             raise provider
         return provider
 
+    all_tools()  # if a tool module is broken, fail here and not by waiting for an agent that never starts
     task = asyncio.create_task(serve(workspace, providers=factory, limits=limits))
     try:
         yield

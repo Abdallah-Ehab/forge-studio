@@ -38,7 +38,7 @@ COMPONENTS: list[dict[str, Any]] = [
     {"ref": "PS1", "part_id": "meanwell-gst60a12"},
     {"ref": "C1", "part_id": "capacitor-electrolytic-generic", "value": qty(470, "uF")},
     {"ref": "U1", "part_id": "lm2596s-5.0"},
-    {"ref": "D1", "part_id": "1n5819"},
+    {"ref": "D1", "part_id": "1n5822"},
     {"ref": "L1", "part_id": "inductor-generic", "value": qty(33, "uH")},
     {"ref": "C2", "part_id": "capacitor-electrolytic-generic", "value": qty(220, "uF")},
     {"ref": "U2", "part_id": "esp32-devkitc-32e"},

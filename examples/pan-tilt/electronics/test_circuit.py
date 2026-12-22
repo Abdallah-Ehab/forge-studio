@@ -50,3 +50,16 @@ def test_reference_circuit_goes_through_g2_with_tools_only(workspace: Workspace)
     call("workflow_request_approval", proposal_id=circuit)
     workflow.decide(project, Gate.G2, "approve", circuit)
     assert project.load_project().stage is Stage.ACTUATION_SELECTION
+
+
+def test_a_1_amp_catch_diode_fails() -> None:
+    """The converter model leaves the diode's current out, and this once passed at 0.86 mA."""
+    from forge_electronics.checks import run_checks
+    from forge_electronics.netlist import Analysis
+    from forge_electronics.simulation import simulate
+
+    circuit = pan_tilt()
+    next(c for c in circuit.components if c.ref == "D1").component_id = "1n5819"
+    analysis = Analysis.model_validate(circuit_design.RUN["analysis"])
+    checks = {c.name: c for c in run_checks(circuit, simulate(circuit, analysis), analysis)}
+    assert not checks["D1 current"].passed

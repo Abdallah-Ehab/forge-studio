@@ -9,21 +9,32 @@ from fastmcp.server.http import StarletteWithLifespan
 from starlette.applications import Starlette
 from starlette.routing import Route
 
+from forge_mcp import playbook
 from forge_mcp.backend import Backend
 from forge_mcp.prompts import add_prompts
 from forge_mcp.resources import add_resources
 from forge_mcp.tool_adapter import RegistryTool
 
-INSTRUCTIONS = (
+_INTRO = (
     "Forge designs hardware projects in stages: requirements, concept, electronics, actuation, mechanics and "
     "outputs. Each stage ends at a gate that only a person can approve, in the Forge UI. "
-    "The process for each stage is in the forge://playbook resources."
+    "Before working on a stage, read its playbook page: it says what the gate asks for."
 )
+
+
+def instructions() -> str:
+    """What every client is told on connecting, whether or not it can read resources."""
+    pages = "\n".join(f"- {playbook.uri(p)}: {playbook.title(p)}" for p in playbook.pages())
+    folder = playbook.playbook_dir()
+    return (
+        f"{_INTRO}\n\nPlaybook pages, as MCP resources:\n{pages}\n\n"
+        f"If you can't read MCP resources, the same pages are files: {folder}/<page>.md"
+    )
 
 
 def create_server(backend: Backend) -> FastMCP:
     """Create a server exposing every registry tool, plus resources and prompts."""
-    server: FastMCP = FastMCP("forge", instructions=INSTRUCTIONS)
+    server: FastMCP = FastMCP("forge", instructions=instructions())
     for spec in backend.all_tools():
         server.add_tool(RegistryTool.from_spec(spec, backend))
     add_resources(server, backend)

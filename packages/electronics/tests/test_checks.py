@@ -5,7 +5,7 @@ import pytest
 from forge_core.errors import ValidationFailed
 from forge_core.schemas import Circuit, Requirement, SimCheck
 from forge_core.units import Quantity, q
-from forge_electronics.checks import Measurement, check_assumptions, compare, run_checks, verdict
+from forge_electronics.checks import Measurement, check_assumptions, compare, run_checks, unchecked, verdict
 from forge_electronics.circuit import add_component
 from forge_electronics.netlist import Analysis, Stimulus
 from forge_electronics.reference import dc_motor, pan_tilt, rail, rc, wire
@@ -20,6 +20,16 @@ def check(circuit: Circuit, analysis: Analysis = OP, **options: Any) -> dict[str
     names = [c.name for c in checks]
     assert len(set(names)) == len(names)
     return {c.name: c for c in checks}
+
+
+def number(check: SimCheck) -> float:
+    assert isinstance(check.actual, Quantity)
+    return check.actual.value
+
+
+def measured(channel: str, statistic: Any) -> Measurement:
+    unit = {"V": "V", "I": "A", "P": "W"}[channel[0]]
+    return Measurement(channel=channel, statistic=statistic, target=q(1, unit))
 
 
 def load(volts: str, part: str, plus: str, minus: str, ohms: str | None = None, **params: Any) -> Circuit:
@@ -256,3 +266,106 @@ def test_verdict() -> None:
         "warn",
         "fail",
     ]
+
+
+# --- What averaged models leave out ---------------------------------------------------------
+
+
+def with_diode(part_id: str) -> Circuit:
+    c = pan_tilt()
+    next(x for x in c.components if x.ref == "D1").component_id = part_id
+    return c
+
+
+def test_catch_diode_is_judged_by_its_estimated_current() -> None:
+    small, large = check(with_diode("1n5819"), OP), check(pan_tilt(), OP)
+    assert not small["D1 current"].passed and large["D1 current"].passed
+    found, coil = large["D1 current"], check(pan_tilt(), OP, measurements=[measured("I(L1)", "mean")])
+    load = number(coil["mean I(L1)"])
+    # ESP32 and servo at their simulated load; 5 V from 12 V, so the diode conducts 58 % of the time.
+    assert number(found) == pytest.approx(load * (1 - 5 / 12), rel=0.03)
+    assert "inductor current x (1 - Vout/Vin)" in found.message
+
+
+def test_catch_diode_blocks_the_input_voltage() -> None:
+    found = check(pan_tilt(), OP)["D1 voltage"]
+    assert number(found) == pytest.approx(12, rel=0.03)
+
+
+def test_converter_ripple_matches_theory() -> None:
+    c = pan_tilt()
+    runs = [measured(ch, st) for ch in ("I(L1)", "V(5V)") for st in ("ripple", "mean")]
+    found = check(c, OP, measurements=runs)
+    swing = 5 * (1 - 5 / 12) / (33e-6 * 150e3)  # Vout (1 - D) / (L f)
+    assert number(found["ripple I(L1)"]) == pytest.approx(swing, rel=0.03)
+    assert number(found["L1 current"]) == pytest.approx(number(found["mean I(L1)"]) + swing / 2, rel=0.02)
+    assert number(found["U1 switch current"]) == pytest.approx(number(found["L1 current"]), rel=0.01)
+    esr, farad = 0.1, 470e-6  # the better one of the two output capacitors
+    assert number(found["ripple V(5V)"]) == pytest.approx(swing * (esr + 1 / (8 * 150e3 * farad)), rel=0.03)
+    assert "ripple" in found["5V rail"].message
+    assert number(found["5V rail"]) < number(found["mean V(5V)"])
+
+
+def test_ripple_can_fail_a_converter() -> None:
+    c = pan_tilt()
+    next(x for x in c.components if x.ref == "L1").value = q("4.7 uH")
+    for ref in ("C2", "C5"):
+        next(x for x in c.components if x.ref == ref).params["series_resistance"] = q("300 mohm")
+    found = check(c, OP)
+    assert not found["5V rail"].passed and not found["L1 current"].passed
+
+
+@pytest.mark.parametrize(
+    "channel, statistic",
+    [("V(SW)", "max"), ("I(U1.VIN)", "peak"), ("I(C2)", "rms"), ("I(D1)", "min"), ("P(D1)", "mean")],
+)
+def test_quantities_that_are_left_out_cannot_be_measured(channel: str, statistic: str) -> None:
+    with pytest.raises(ValidationFailed, match="can't be measured"):
+        check(pan_tilt(), OP, measurements=[measured(channel, statistic)])
+
+
+def test_diode_can_be_measured_by_its_estimate() -> None:
+    found = check(pan_tilt(), OP, measurements=[measured("I(D1)", "mean"), measured("I(D1)", "peak")])
+    assert number(found["mean I(D1)"]) == number(found["D1 current"])
+    assert number(found["peak I(D1)"]) == pytest.approx(number(found["L1 current"]), rel=0.01)
+
+
+def test_capacitor_ripple_current_is_reported_as_not_checked() -> None:
+    waves = simulate(pan_tilt(), OP)
+    assert any(
+        n.startswith("Not checked: capacitor ripple current at U1") for n in unchecked(pan_tilt(), waves, OP)
+    )
+
+
+def test_averaged_bridge_counts_its_ripple_or_says_it_cannot() -> None:
+    pins = [
+        Stimulus(ref="U1", pin="IO25", kind="high"),
+        Stimulus(ref="U1", pin="IO26", kind="pwm", frequency=q("1 kHz"), duty=0.5),
+    ]
+    c, averaged = dc_motor(), Analysis(kind="op", stimuli=pins)
+    found = check(c, averaged, measurements=[measured("I(M1)", "ripple")])
+    volts = number(found["VM rail"]) if "VM rail" in found else 6.0
+    assert number(found["ripple I(M1)"]) == pytest.approx(volts / (4 * 1e-3 * 1e3), rel=0.05)
+    assert "ripple" in found["U2.AOUT1 current peak"].message
+
+    c, _ = driver("10 ohm")
+    waves = simulate(c, averaged)
+    names = {x.name for x in run_checks(c, waves, averaged)}
+    assert not any(n.startswith("U2.AOUT") for n in names)
+    assert "U2.AOUT1 current" in " ".join(unchecked(c, waves, averaged))
+
+
+def test_transient_and_operating_point_agree_on_a_converter() -> None:
+    tran = Analysis(stop_time=q("20 ms"), supply_rise_time=q("2 ms"), settle_time=q("15 ms"))
+    wanted = [measured("V(5V)", "ripple"), measured("V(5V,GND)", "min"), measured("I(D1)", "peak")]
+    steady, moving = (check(pan_tilt(), a, measurements=wanted) for a in (OP, tran))
+    for name in (
+        *list(steady)[:3],
+        "5V rail",
+        "12V rail",
+        "D1 current",
+        "D1 voltage",
+        "L1 current",
+        "C5 voltage",
+    ):
+        assert number(moving[name]) == pytest.approx(number(steady[name]), rel=0.02), name

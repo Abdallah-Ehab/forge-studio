@@ -130,7 +130,11 @@ def test_run_streams_frames_and_is_saved(call: Call, store: ProjectStore) -> Non
 
     view = call("spice_get_results", run_id=run["id"], channels=["V(OUT)"], max_points=20)
     stats = {s["channel"]: s for s in view["statistics"]}
+    assert list(stats) == ["V(OUT)"] and view["run"] is None
+    whole = call("spice_get_results", run_id=run["id"])
+    stats = {s["channel"]: s for s in whole["statistics"]}
     assert stats["I(R1)"]["mean"]["value"] == pytest.approx(2.5e-3, rel=1e-3)
+    assert whole["run"]["checks"] == run["checks"]
     trace = view["traces"][0]
     assert trace["unit"] == "V" and len(trace["axis"]) == len(trace["values"]) <= 20
     with pytest.raises(ValidationFailed, match="no channels"):

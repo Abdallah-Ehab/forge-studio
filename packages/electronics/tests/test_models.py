@@ -11,7 +11,7 @@ from forge_core.errors import ValidationFailed
 from forge_core.schemas import Circuit
 from forge_core.units import Quantity, q
 from forge_electronics.circuit import add_component
-from forge_electronics.netlist import Analysis, build_netlist
+from forge_electronics.netlist import Analysis, Stimulus, build_netlist
 from forge_electronics.reference import dc_motor, wire
 from forge_electronics.simulation import Waveforms
 from forge_parts import all_parts, spice_library_path
@@ -412,3 +412,19 @@ def test_library_models_are_all_covered() -> None:
     for name in used - {"forge_supply", "forge_stepper"}:  # covered by the parametrised and stepper tests
         ids = [p.id for p in all_parts() if p.spice and p.spice.name == name]
         assert any(i in here for i in ids), name
+
+
+def test_averaged_pwm_is_refused_where_the_pulses_matter() -> None:
+    pin = Stimulus(ref="U1", pin="IO25", kind="pwm", frequency=q("1 kHz"), duty=0.5)
+    parts = {
+        "U1": ("esp32-devkitc-32e", {}),
+        "R1": ("resistor-generic", {}),
+        "D1": ("kingbright-wp7113id", {}),
+    }
+    led = build(parts, {"P": "U1.IO25 R1.1", "A": "R1.2 D1.A", "GND": "U1.GND D1.K"})
+    with pytest.raises(ValidationFailed, match="U1.IO25 drives D1 with PWM through R1"):
+        build_netlist(led, Analysis(kind="op", stimuli=[pin]))
+    parts["C1"] = ("capacitor-ceramic-generic", {})
+    del parts["D1"]
+    filtered = build(parts, {"P": "U1.IO25 R1.1", "A": "R1.2 C1.1", "GND": "U1.GND C1.2"})
+    build_netlist(filtered, Analysis(kind="op", stimuli=[pin]))

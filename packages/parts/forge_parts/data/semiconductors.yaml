@@ -145,6 +145,26 @@
   notes:
     - "forward_voltage is the maximum at 1 A. Model fitted to the maximum drops at 0.1, 1 and 3 A."
 
+- id: 1n5822
+  category: semiconductor
+  name: 1N5822 Schottky diode
+  description: 40 V 3 A Schottky rectifier for low drop and fast switching, e.g. as the catch diode of a 3 A buck.
+  manufacturer: onsemi
+  mpn: 1N5822
+  params: {max_voltage: !q 40 V, max_current: !q 3 A, forward_voltage: !q 0.525 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_1N5822
+    text: ".model FORGE_1N5822 D(IS=2.2e-6 N=1 RS=0.0533 BV=40)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/1n5820-d.pdf
+  source_urls: ["https://www.vishay.com/docs/88526/1n5820.pdf"]
+  notes:
+    - "forward_voltage is the maximum at 3 A. Model fitted to the maximum drops at 1 and 3 A; at 9.4 A it is about 0.05 V too low."
+    - "3 A average holds at 95 C lead temperature (onsemi, Vishay)."
+
 - id: 1n4148
   category: semiconductor
   name: 1N4148 signal diode
