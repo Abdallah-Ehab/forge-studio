@@ -28,12 +28,14 @@ def main() -> int:
 
     report: dict[str, Any]
     try:
-        from build123d import Compound, export_brep
-        from build123d.topology import Shape
-
         scope: dict[str, Any] = {"__name__": "forge_part"}
         exec(compile(job["source"], "part.py", "exec"), scope)
         shape = scope["build"](**job["params"])
+
+        # Imported late because it takes seconds, and a script that fails doesn't need it.
+        from build123d import Compound, export_brep
+        from build123d.topology import Shape
+
         shape = getattr(shape, "part", shape)  # accept a BuildPart
         if isinstance(shape, (list, tuple)):
             shape = Compound(children=list(shape))

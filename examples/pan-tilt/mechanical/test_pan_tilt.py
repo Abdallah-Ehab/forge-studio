@@ -15,9 +15,7 @@ def test_pan_tilt_is_built_through_tools(call, store):
     design.build(call)
     info = call("assembly_get")
     assert len(info["assembly"]["instances"]) == len(design.INSTANCES)
-    servos = [i for i in info["assembly"]["instances"] if i["part_id"] == "servo"]
-    assert len(servos) == 2
-    assert 550 < Quantity(**info["mass"]["mass"]).m_as("g") < 800
+    assert 1000 < Quantity(**info["mass"]["mass"]).m_as("g") < 1400
 
     result = call("assembly_check_interference", sweep_steps=5)["report"]
     assert result["interferences"] == []

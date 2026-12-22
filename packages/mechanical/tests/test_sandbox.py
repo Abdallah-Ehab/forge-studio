@@ -1,5 +1,8 @@
+import ast
 import os
 import subprocess
+import sys
+import sysconfig
 import time
 from pathlib import Path
 
@@ -84,13 +87,39 @@ def test_host_loopback_is_unreachable():
             isolated(f"import socket\ndef build():\n    socket.create_connection(('127.0.0.1', {port}))\n")
 
 
+def seen_by_script(body: str) -> str:
+    """What a script manages to print. It then fails on purpose, so build123d is never imported."""
+    lines = "".join(f"    {line}\n" for line in body.splitlines())
+    with pytest.raises(ValidationFailed, match="ZeroDivisionError") as info:
+        isolated(f"import glob, os\ndef build():\n{lines}    1 / 0\n")
+    return info.value.details["output"]
+
+
 def test_host_files_are_invisible(tmp_path: Path):
     secret = tmp_path / "secret.txt"
     secret.write_text("secret")
     repo = Path(__file__).parents[3] / "pyproject.toml"
-    for path in (secret, Path.home() / ".bashrc", repo, Path("/etc/passwd")):
-        with pytest.raises(ValidationFailed, match="FileNotFoundError"):
-            isolated(f"def build():\n    open({str(path)!r}).read()\n")
+    hidden = [secret, repo, Path("/etc/passwd")]
+    assert all(p.exists() for p in hidden)
+    assert seen_by_script(f"print([os.path.exists(p) for p in {[str(p) for p in hidden]}])") == (
+        "[False, False, False]\n"
+    )
+
+
+def test_home_directory_is_invisible():
+    """API keys and Forge's signing key live here. Only the Python environment may show through."""
+    home = Path.home().resolve()
+    allowed = [Path(sys.base_prefix).resolve(), Path(sysconfig.get_path("purelib")).resolve()]
+    out = seen_by_script(f"""\
+allowed = {[str(p) for p in allowed]}
+for folder, folders, files in os.walk({str(home)!r}):
+    folders[:] = [f for f in folders if os.path.join(folder, f) not in allowed]
+    for f in files:
+        print("FILE", os.path.join(folder, f))
+    if not folders and not files and not any(a.startswith(folder + "/") for a in allowed):
+        print("FOLDER", folder)
+print("done", os.path.expanduser("~"))""")
+    assert out == "done /tmp\n"
 
 
 def test_cannot_write_outside(tmp_path: Path):
@@ -103,9 +132,16 @@ def test_cannot_write_outside(tmp_path: Path):
 
 
 def test_environment_is_not_inherited(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("SECRET_API_KEY", "k")
-    with pytest.raises(ValidationFailed, match="KeyError"):
-        isolated("import os\ndef build():\n    os.environ['SECRET_API_KEY']\n")
+    monkeypatch.setenv("SECRET_API_KEY", "k3y-value")
+    out = seen_by_script("""\
+print(sorted(os.environ))
+found = [open(p, "rb").read() for p in glob.glob("/proc/[0-9]*/environ")]
+print(len(found) >= 2, any(b"SECRET" in e or b"k3y-value" in e for e in found))""")
+    names, processes = out.splitlines()
+    assert ast.literal_eval(names) == sorted(
+        ["HOME", "LANG", "OPENBLAS_NUM_THREADS", "PATH", "PWD", "PYTHONDONTWRITEBYTECODE", "PYTHONPATH"]
+    )
+    assert processes == "True False"
 
 
 def test_time_limit_ends_every_process():
@@ -113,9 +149,9 @@ def test_time_limit_ends_every_process():
     start = time.monotonic()
     source = f"import subprocess\ndef build():\n    subprocess.run(['sleep', '{marker}'])\n"
     with pytest.raises(SandboxViolation, match="time limit") as info:
-        isolated(source, SandboxLimits(wall_s=5))
+        isolated(source, SandboxLimits(wall_s=1))
     assert info.value.details["reason"] == "timeout"
-    assert time.monotonic() - start < 10
+    assert time.monotonic() - start < 5
     time.sleep(0.3)
     assert subprocess.run(["pgrep", "-f", marker], capture_output=True).returncode == 1
 

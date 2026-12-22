@@ -1,7 +1,10 @@
 """The pan-tilt reference design as a list of Forge tool calls.
 
-Z is up. The pan axis is Z through the origin and the tilt axis is Y at z=98 mm. Servo dimensions are typical
-of the standard size and unverified; check them against the servo you buy.
+Z is up. The pan axis is Z through the origin and the tilt axis is Y at z=126 mm.
+
+Pan is a NEMA 17 stepper between the base and a deck, because the MG996R turns only 120 degrees in total and
+pan needs 180. Tilt is an MG996R. Servo dimensions are typical of the standard size and unverified; check them
+against the servo you buy.
 """
 
 from collections.abc import Callable
@@ -10,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 PARTS = Path(__file__).parent / "parts"
-TILT_Z = 98.0
+DECK_Z = 55.0  # underside of the deck, where the pan motor's face sits
+YOKE_Z = 74.0
+TILT_Z = YOKE_Z + 52
 _R = sqrt(0.5)
 UPRIGHT = [1.0, 0.0, 0.0, 0.0]
 Z_TO_PLUS_Y = [_R, -_R, 0.0, 0.0]
@@ -38,8 +43,43 @@ PART_CALLS: list[dict[str, Any]] = [
         "generator": "plate",
         "parameters": {"length": mm(120), "width": mm(120), "thickness": mm(5), "corner_radius": mm(8)},
     },
+    {
+        "part_id": "deck",
+        "name": "Motor deck",
+        "generator": "motor_mount_plate",
+        "parameters": {"frame": "NEMA17", "width": mm(100), "height": mm(100), "thickness": mm(5)},
+    },
+    {
+        "part_id": "standoff",
+        "name": "Deck standoff",
+        "generator": "tube",
+        "parameters": {"outer_diameter": mm(10), "inner_diameter": mm(4.3), "length": mm(DECK_Z - 5)},
+        "material": "aluminium",
+    },
+    # The user manual gives about 0.4 kg: https://manuals.plus/asin/B00PNEQKC0
+    {
+        "part_id": "pan_stepper",
+        "name": "NEMA 17 pan motor",
+        "generator": "stepper_motor",
+        "parameters": {"frame": "NEMA17", "body_length": mm(48), "shaft_length": mm(24)},
+        "mass": grams(400),
+        "component_id": "stepperonline-17hs19-2004s1",
+    },
+    {
+        "part_id": "pan_hub",
+        "name": "Pan hub",
+        "generator": "tube",
+        "parameters": {"outer_diameter": mm(30), "inner_diameter": mm(5), "length": mm(12)},
+        "material": "aluminium",
+    },
     # 55 g is the commonly listed MG996R mass; see the parts library for its source.
-    {"part_id": "servo", "name": "Standard servo", "generator": "hobby_servo", "mass": grams(55)},
+    {
+        "part_id": "servo",
+        "name": "Tilt servo",
+        "generator": "hobby_servo",
+        "mass": grams(55),
+        "component_id": "towerpro-mg996r",
+    },
     {"part_id": "horn", "name": "Servo horn", "generator": "servo_horn"},
     {"part_id": "yoke", "name": "Pan yoke", "script": "yoke.py", "material": "petg"},
     {"part_id": "cradle", "name": "Tilt cradle", "script": "cradle.py", "material": "petg"},
@@ -59,12 +99,16 @@ PART_CALLS: list[dict[str, Any]] = [
     },
 ]
 
+STANDOFFS = [(-42, -42), (42, -42), (42, 42), (-42, 42)]
+
 # instance id, part id, x, y, z, rotation
 INSTANCES: list[tuple[str, str, float, float, float, list[float]]] = [
     ("base", "base", 0, 0, 0, UPRIGHT),
-    ("pan_servo", "servo", 0, 0, 41, UPRIGHT),
-    ("pan_horn", "horn", 0, 0, 42, UPRIGHT),
-    ("yoke", "yoke", 0, 0, 46, UPRIGHT),
+    *((f"standoff_{n}", "standoff", x, y, 5, UPRIGHT) for n, (x, y) in enumerate(STANDOFFS)),
+    ("pan_stepper", "pan_stepper", 0, 0, DECK_Z, UPRIGHT),
+    ("deck", "deck", 0, 0, DECK_Z, UPRIGHT),
+    ("pan_hub", "pan_hub", 0, 0, YOKE_Z - 12, UPRIGHT),
+    ("yoke", "yoke", 0, 0, YOKE_Z, UPRIGHT),
     ("tilt_servo", "servo", 0, 40.5, TILT_Z, SERVO_IN_ARM),
     ("tilt_bearing", "bearing", 0, -47, TILT_Z, Z_TO_PLUS_Y),
     ("tilt_horn", "horn", 0, 35.5, TILT_Z, Z_TO_PLUS_Y),
@@ -80,16 +124,18 @@ def _fixed(child: str, parent: str) -> dict[str, Any]:
 
 JOINTS: list[dict[str, Any]] = [
     {"id": "base_ground", "kind": "fixed", "child": "base"},
-    _fixed("pan_servo", "base"),
+    *(_fixed(f"standoff_{n}", "base") for n in range(4)),
+    _fixed("deck", "standoff_0"),
+    _fixed("pan_stepper", "deck"),
     {
         "id": "pan",
         "kind": "revolute",
-        "parent": "pan_servo",
-        "child": "pan_horn",
+        "parent": "pan_stepper",
+        "child": "pan_hub",
         "axis": [0, 0, 1],
         "limits": {"lower": deg(-90), "upper": deg(90)},
     },
-    _fixed("yoke", "pan_horn"),
+    _fixed("yoke", "pan_hub"),
     _fixed("tilt_servo", "yoke"),
     _fixed("tilt_bearing", "yoke"),
     {

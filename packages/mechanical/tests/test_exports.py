@@ -91,8 +91,8 @@ def test_nearest_body_wins(tmp_path: Path):
     colors = []
     for near, far in ((-40, 0), (0, -40)):
         bodies = [Body("a", cube, move(near)), Body("b", cube, move(far))]
-        path = render_views(bodies, ["front"], tmp_path, "two")["front"]
-        colors.append(np.asarray(Image.open(path).convert("RGB"))[350, 450])
+        path = render_views(bodies, ["front"], tmp_path, "two", size=(450, 350))["front"]
+        colors.append(np.asarray(Image.open(path).convert("RGB"))[175, 225])
     blue_first, orange_first = colors
     assert blue_first[2] > blue_first[0]
     assert orange_first[0] > orange_first[2]
