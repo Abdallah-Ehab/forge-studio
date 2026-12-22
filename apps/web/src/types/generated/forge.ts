@@ -171,6 +171,13 @@ export interface Event {
   data: Record<string, unknown>;
 }
 
+/** The code of a microcontroller. The user's own changes are only announced when it begins or ends. */
+export interface FirmwareChanged {
+  ref: string;
+  /** False if the code was removed */
+  exists: boolean;
+}
+
 export type Gate = "G1" | "G2" | "G3" | "G4";
 
 export interface GateAwaiting {
@@ -538,6 +545,7 @@ export interface EventPayloads {
   "circuit.component_removed": ComponentRemoved;
   "circuit.net_connected": Net;
   "draft.changed": DraftChanged;
+  "firmware.changed": FirmwareChanged;
   "sim.started": SimStarted;
   "sim.progress": SimProgress;
   "sim.frame_batch": SimFrameBatch;

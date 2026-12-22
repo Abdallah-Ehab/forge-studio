@@ -161,6 +161,16 @@ def _refreshed(bench: Bench, design: Circuit) -> Bench:
     return fresh
 
 
+def shown_circuit(store: ProjectStore) -> Circuit:
+    """The circuit as the user sees it: their draft, or the design if there is none."""
+    design = store.load_circuit()
+    try:
+        bench = _load(store)
+    except ValidationFailed:
+        return design
+    return _refreshed(bench, design).circuit if bench else design
+
+
 @tool(name="bench_open", title="Open circuit draft", read_only=True, destructive=False, recorded=False)
 def bench_open(ctx: ToolContext, inp: BenchOpenIn) -> BenchOut:
     """Open the user's draft: a copy of the project's circuit to try things on, with everything that can be

@@ -20,11 +20,12 @@ from forge_mechanical.stdlib import GENERATORS
 from forge_parts.library import get_part
 from pydantic import Field
 
+from forge_tools.firmware import sketches
 from forge_tools.mechanical import part_shape
 from forge_tools.registry import ToolContext, tool
 
-Content = Literal["print", "cad", "circuit", "parts_list"]
-ALL: tuple[Content, ...] = ("print", "cad", "circuit", "parts_list")
+Content = Literal["print", "cad", "circuit", "code", "parts_list"]
+ALL: tuple[Content, ...] = ("print", "cad", "circuit", "code", "parts_list")
 PRINTABLE = {"abs", "nylon", "petg", "pla"}
 _BOUGHT = {"fastener", "motor"}
 COLUMNS = (
@@ -37,7 +38,8 @@ class OutputsExportIn(Model):
     contents: Annotated[list[Content], Field(min_length=1)] = Field(
         default_factory=lambda: list(ALL),
         description="print: one STL in mm per printable part. cad: a STEP file per part and a GLB of the "
-        "assembly. circuit: a KiCad project. parts_list: a CSV of everything to buy or make",
+        "assembly. circuit: a KiCad project. code: an Arduino sketch per microcontroller. parts_list: a CSV "
+        "of everything to buy or make",
     )
 
 
@@ -112,9 +114,9 @@ def parts_list(circuit: Circuit, parts: list[Part], counts: Counter[Id]) -> str:
 )
 def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
     """Pack the current design into one ZIP: STL files for 3D printing, STEP files for CAD programs, a KiCad
-    project and a parts list. The user can do the same with the app's Download files button. It works at any
-    stage and doesn't change the design. Kinds the project has no data for are left out and named in `notes`.
-    It doesn't check whether a part can be printed well."""
+    project, the code of the microcontrollers and a parts list. The user can do the same with the app's
+    Download files button. It works at any stage and doesn't change the design. Kinds the project has no data
+    for are left out and named in `notes`. It doesn't check whether a part can be printed well."""
     store = ctx.project
     wanted = set(inp.contents)
     circuit, assembly, parts = store.load_circuit(), store.load_assembly(), store.list_parts()
@@ -151,6 +153,11 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
                 files[f"circuit/{path.relative_to(folder).as_posix()}"] = path.read_bytes()
         else:
             notes.append("There is no circuit yet.")
+    if "code" in wanted:
+        code = sketches(store)
+        files |= {f"code/{ref}/{ref}.ino": path.read_bytes() for ref, path in code.items()}
+        if not code:
+            notes.append("There is no code yet.")
     if "parts_list" in wanted and (circuit.components or parts):
         # The mark at the start makes Excel read the file as UTF-8.
         files["parts_list.csv"] = parts_list(circuit, parts, counts).encode("utf-8-sig")

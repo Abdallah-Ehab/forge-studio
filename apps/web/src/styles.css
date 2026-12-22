@@ -26,6 +26,7 @@
   --color-transparent: transparent;
   --font-sans: 'Barlow', system-ui, sans-serif;
   --font-read: 'B612', 'Barlow', sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, monospace;
   --text-xs: 12px;
   --text-sm: 13.5px;
   --text-base: 15px;

@@ -5,6 +5,7 @@ import type { Circuit, ForgeEvent, SimRun } from '@/types/forge'
 export const TABS = [
   { id: 'requirements', label: 'Requirements' },
   { id: 'circuit', label: 'Circuit' },
+  { id: 'code', label: 'Code' },
   { id: 'mechanism', label: 'Mechanism' },
   { id: 'cad', label: '3D model' },
   { id: 'motion', label: 'Motion sim' },
@@ -65,6 +66,7 @@ export const useUi = create<UiState>()((set) => ({
 export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type.startsWith('requirements.')) return 'requirements'
   if (e.type.startsWith('circuit.') || e.type === 'draft.changed') return 'circuit'
+  if (e.type === 'firmware.changed') return e.actor === 'user' ? null : 'code'
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed') return 'cad'
   if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : null
   if (e.type === 'proposal.created') {

@@ -3,8 +3,8 @@
 Produce what the user needs to build the approved design. There is no gate after this stage, and the design itself is
 closed: if you find a design error now, tell the user which gate has to be reopened.
 
-1. Call `outputs_export`. It packs everything into one ZIP: STL files for 3D printing, STEP files, the KiCad project and a
-   parts list. Pass on what its `notes` say was left out.
+1. Call `outputs_export`. It packs everything into one ZIP: STL files for 3D printing, STEP files, the KiCad project,
+   the code and a parts list. Pass on what its `notes` say was left out.
 2. Read the parts list's facts with `circuit_get` and `assembly_get`. Point out every `unverified` part.
 3. Write the assembly steps in your message, in the order that a person would build: printed parts, bearings and motors,
    wiring, first test.

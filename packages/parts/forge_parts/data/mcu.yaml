@@ -66,7 +66,7 @@
     - "supply_current is the module's peak while transmitting 802.11b at 19.5 dBm (average 239 mA). It excludes the USB bridge and LED."
     - "Output resistances are derived: (3.3 - 2.64) V / 40 mA and 0.495 V / 28 mA."
     - "GND stands for J2-14, J3-1 and J3-7. D0-D3, CMD and CLK belong to the module's flash; don't use them."
-    - "Assumed: the on-board LDO drops 1.3 V, supplies up to 0.8 A and uses 5 mA (AMS1117-class); the user guide doesn't state this."
+    - "Assumed: the on-board LDO drops 1.3 V, supplies up to 0.8 A, uses 5 mA and has 10 uF at its output (AMS1117-class); the user guide doesn't state this."
 
 - id: arduino-uno-r3
   category: mcu
@@ -126,7 +126,7 @@
     - "Output resistances are derived from VOH >= 4.1 V and VOL <= 0.8 V at 20 mA."
     - "The board's own supply current isn't in its datasheet, so power budgets leave it out and say so."
     - "GND stands for all ground pins. Pads follow the datasheet's connector tables."
-    - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A and uses 5 mA."
+    - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A, uses 5 mA and has 10 uF at its output."
 
 - id: arduino-nano
   category: mcu
@@ -174,7 +174,7 @@
     - "Output resistances are derived from VOH >= 4.1 V and VOL <= 0.8 V at 20 mA."
     - "The board's own supply current isn't in its datasheet, so power budgets leave it out and say so."
     - "Pads are connector table rows, not physical pin numbers: the datasheet numbers GND and VIN both 12."
-    - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A and uses 5 mA."
+    - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A, uses 5 mA and has 10 uF at its output."
 
 - id: raspberry-pi-pico
   category: mcu
@@ -241,4 +241,4 @@
     - "Unverified: GPIO pad numbers and the MPN are from memory, and the 4 mA drive assumes the default pad setting."
     - "Output resistances are derived from VOH >= 2.62 V at 4 mA; the low side is assumed equal."
     - "The board's own supply current isn't recorded, so power budgets leave it out and say so."
-    - "Assumed: the on-board converter is modelled as a linear regulator that drops 0.1 V and uses 1 mA."
+    - "Assumed: the on-board converter is modelled as a linear regulator that drops 0.1 V, uses 1 mA and has 10 uF at its output."

@@ -7,13 +7,14 @@ const CONTENTS = [
   { id: 'print', label: '3D printing', hint: 'One STL file for each printed part' },
   { id: 'cad', label: 'CAD', hint: 'STEP files of every part, and the whole assembly' },
   { id: 'circuit', label: 'Circuit', hint: 'A KiCad project' },
+  { id: 'code', label: 'Code', hint: 'The program of each microcontroller, for the Arduino IDE' },
   { id: 'parts_list', label: 'Parts list', hint: 'What to buy and what to make, as a spreadsheet' },
 ] as const
 type Content = (typeof CONTENTS)[number]['id']
 
 /** Forge makes the files itself, so this works with any AI model, or none. */
 export function Download() {
-  const ready = useStudio((s) => s.live.partOrder.length > 0 || s.live.circuit.components.length > 0)
+  const ready = useStudio((s) => s.live.partOrder.length > 0 || s.live.circuit.components.length > 0 || s.live.code.length > 0)
   const [open, setOpen] = useState(false)
   return (
     <>

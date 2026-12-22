@@ -40,6 +40,8 @@ export interface StudioState {
   /** Changes whenever a part is rebuilt, so its GLB is loaded again. */
   partVersion: Record<string, number>
   assembly: Assembly | null
+  /** Microcontrollers that have code. The code itself is read from the project. */
+  code: string[]
   interference: Interference[]
   /** The last check's result was too large for its event, so it has to be read from the project's files. */
   interferenceMissing: boolean
@@ -55,7 +57,7 @@ export const emptyCircuit: Circuit = { name: 'main', components: [], nets: [], r
 export function initialState(): StudioState {
   return {
     project: null, requirements: [], proposals: {}, pending: null, decisions: [], circuit: emptyCircuit, runs: {},
-    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, interference: [], interferenceMissing: false, feed: [],
+    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, code: [], interference: [], interferenceMissing: false, feed: [],
     agent: 'none', fresh: {}, lastSeq: 0,
   }
 }
@@ -210,6 +212,12 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         if (e.actor !== 'user') mark(`net:${e.data.name}`)
         break
       }
+      case 'firmware.changed':
+        s.code = [...s.code.filter((r) => r !== e.data.ref), ...(e.data.exists ? [e.data.ref] : [])]
+        if (e.actor === 'user') break
+        mark(`code:${e.data.ref}`)
+        s.feed.push({ ...base, kind: 'tool', callId: base.key, name: 'firmware_set', title: e.data.exists ? 'Write code' : 'Remove code', args: { ref: e.data.ref }, status: 'ok', by: e.actor })
+        break
       case 'draft.changed': // the draft itself is fetched by the page that shows it
         mark('draft')
         for (const ref of e.data.refs) mark(`draft:ref:${ref}`)

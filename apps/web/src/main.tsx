@@ -1,5 +1,6 @@
 import '@fontsource/b612/latin-400.css'
 import '@fontsource/b612/latin-700.css'
+import '@fontsource/jetbrains-mono/latin-400.css'
 import '@fontsource/barlow/latin-400.css'
 import '@fontsource/barlow/latin-500.css'
 import '@fontsource/barlow/latin-600.css'

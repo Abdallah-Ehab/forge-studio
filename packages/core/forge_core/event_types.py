@@ -102,6 +102,13 @@ class DraftChanged(Model):
     nets: list[str] = Field(default_factory=list, description="Wires that are new or connect other pins")
 
 
+class FirmwareChanged(Model):
+    """The code of a microcontroller. The user's own changes are only announced when it begins or ends."""
+
+    ref: Ref
+    exists: bool = Field(description="False if the code was removed")
+
+
 class SimStarted(Model):
     run_id: Id
     kind: SimKind
@@ -160,6 +167,7 @@ EVENT_PAYLOADS: dict[str, type[Model]] = {
     "circuit.component_removed": ComponentRemoved,
     "circuit.net_connected": Net,
     "draft.changed": DraftChanged,
+    "firmware.changed": FirmwareChanged,
     "sim.started": SimStarted,
     "sim.progress": SimProgress,
     "sim.frame_batch": SimFrameBatch,

@@ -164,6 +164,9 @@ Ct t2 0 1n
 Bo x 0 V=(V(t2)-V(OUT,GN))/(0.02*{ILIM})
 Bp VIN o I={ILIM}*tanh(0.5*(V(x)+sqrt(V(x)*V(x)+1e-4)))
 Ro OUT GN 100k
+* Boards have a capacitor here. Without it, a load that switches on stopped the solver.
+Co OUT oc 10u
+Rc oc GN 0.05
 Vo o OUT 0
 Xq VIN GN forge_load IQ={IQ}
 .ends

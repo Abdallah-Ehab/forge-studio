@@ -13,8 +13,9 @@ import { CircuitView } from './views/CircuitView'
 import { MechanismView } from './views/MechanismView'
 import { RequirementsView } from './views/RequirementsView'
 
-// three.js is most of the bundle, so it loads only when a 3D view opens.
+// three.js and the code editor are most of the bundle, so they load only when they are needed.
 const CadView = lazy(() => import('./views/CadView'))
+const CodeView = lazy(() => import('./views/CodeView'))
 const MotionView = lazy(() => import('./views/MotionView'))
 
 export function App({ mock, initialProject }: { mock: boolean; initialProject: string | null }) {
@@ -43,7 +44,7 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
 }
 
 const VIEWS: Record<Tab, () => React.ReactNode> = {
-  requirements: () => <RequirementsView />, circuit: () => <CircuitView />,
+  requirements: () => <RequirementsView />, circuit: () => <CircuitView />, code: () => <CodeView />,
   mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />,
 }
 
@@ -80,7 +81,7 @@ function Workspace() {
       <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">
         {conn === 'missing'
           ? <p className="p-8">This project doesn’t exist any more. Go back to the project list to open another one.</p>
-          : <Suspense fallback={<p className="p-8 text-soft">Loading the 3D view…</p>}><Catch at={tab}>{VIEWS[tab]()}</Catch></Suspense>}
+          : <Suspense fallback={<p className="p-8 text-soft">Loading…</p>}><Catch at={tab}>{VIEWS[tab]()}</Catch></Suspense>}
       </div>
       {sweep > 0 && <div key={sweep} aria-hidden data-testid="sweep" className="sweep pointer-events-none absolute inset-0 z-30" />}
     </main>

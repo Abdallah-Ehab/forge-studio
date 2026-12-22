@@ -53,6 +53,13 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
   for that.
 - Stall current. It's often 5 to 10 times the running current, and the driver has to survive it.
 
+## Code
+
+If the circuit has a microcontroller, write its program with `firmware_set` once the pins are settled. `firmware_get` lists the
+connected pins, what they lead to and how the code calls them. Read it again before every change, because the user edits the
+same code. After you move a wire to another pin, update the code too. Forge doesn't compile or run code yet: tell the user
+that it is untested, and never use it as evidence.
+
 ## Gate G2
 
 Every requirement tagged `electrical` needs a check in a passing SPICE run made with the current circuit. Changing the

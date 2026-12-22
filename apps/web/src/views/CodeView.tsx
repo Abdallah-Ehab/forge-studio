@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { CodeEditor, type EditorHandle } from '@/components/CodeEditor'
+import { Divider, usePaneSize } from '@/components/Panes'
+import { Empty, Icon, Segmented } from '@/components/ui'
+import { errorText } from '@/lib/api'
+import { CodeFile, type BoardCode } from '@/lib/code'
+import { api, useStudio } from '@/state/studio'
+
+/** Files that are open or still being saved, so that coming back to the tab can't show an older version. */
+const files = new Map<string, CodeFile>()
+
+function useFiles(projectId: string) {
+  const [open, setOpen] = useState<CodeFile[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const circuit = useStudio((s) => s.live.circuit)
+  const fresh = useStudio((s) => s.live.fresh)
+  const news = Object.entries(fresh).flatMap(([k, at]) => (k === 'draft' || k.startsWith('code:') ? [`${k}${at}`] : [])).join()
+  const latest = useRef(0)
+  const load = useCallback(async () => {
+    const turn = ++latest.current
+    try {
+      await Promise.all([...files].map(([key, f]) => (key.startsWith(`${projectId}/`) ? f.flush() : undefined)))
+      const { boards } = (await api.callTool(projectId, 'firmware_get', {})) as { boards: BoardCode[] }
+      if (turn !== latest.current) return
+      setOpen(boards.map((b) => {
+        const key = `${projectId}/${b.ref}`
+        const old = files.get(key)
+        if (old) { old.arrive(b); return old }
+        const file = new CodeFile(api, projectId, b)
+        files.set(key, file)
+        return file
+      }))
+      setError(null)
+    } catch (e) { if (turn === latest.current) setError(errorText(e, 'The code couldn’t be read.')) }
+  }, [projectId])
+  useEffect(() => { void load() }, [load, circuit, news])
+  useEffect(() => {
+    const save = () => { for (const f of files.values()) void f.flush() }
+    const hidden = () => { if (document.hidden) save() }
+    document.addEventListener('visibilitychange', hidden)
+    return () => { latest.current = -1; document.removeEventListener('visibilitychange', hidden); save() }
+  }, [])
+  return { open, error, load }
+}
+
+export default function CodeView() {
+  const projectId = useStudio((s) => s.projectId)
+  return projectId ? <Boards key={projectId} projectId={projectId} /> : null
+}
+
+function Boards({ projectId }: { projectId: string }) {
+  const { open, error, load } = useFiles(projectId)
+  const [chosen, setChosen] = useState<string | null>(null)
+  if (error && !open) return <Empty title="The code can’t be shown">{error} <button className="btn mt-3" onClick={() => void load()}>Try again</button></Empty>
+  if (!open) return <p className="p-8 text-soft">Loading…</p>
+  const file = open.find((f) => f.board.ref === chosen) ?? open[0]
+  if (!file) return <Empty title="No microcontroller yet">Code runs on a microcontroller, such as an Arduino. Add one in the Circuit tab under “Add parts”, and its code will appear here.</Empty>
+  return <Editor key={file.board.ref} file={file} choice={open.length > 1 && <Segmented label="Board" value={file.board.ref} onChange={setChosen} options={open.map((f) => ({ value: f.board.ref, label: f.board.ref }))} />} />
+}
+
+function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0)
+  const width = usePaneSize('pins')
+  const editor = useRef<EditorHandle>(null)
+  useEffect(() => { file.onChange = redraw; redraw(); return () => { file.onChange = () => undefined } }, [file])
+  const { board, state } = file
+  const download = async () => {
+    await file.flush()
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([file.text], { type: 'text/plain' }))
+    link.download = `${board.ref}.ino`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-edge bg-panel px-3 py-1.5 text-sm">
+        {choice}
+        <span><span className="font-semibold">{board.ref}</span> <span className="text-soft">{board.name}</span></span>
+        <span role="status" data-testid="save-state" className={state.kind === 'failed' || state.kind === 'conflict' ? 'text-bad' : 'text-soft'}>
+          {{ saved: 'Saved', waiting: 'Saving…', new: 'Not saved yet', failed: 'Not saved', conflict: 'Not saved' }[state.kind]}
+        </span>
+        <button className="btn ml-auto" onClick={() => void download()}><Icon name="download" />Download sketch</button>
+      </div>
+      {!board.in_circuit && <Note>{board.ref} isn’t in the circuit any more. Its code is kept. To remove it, delete all the text.</Note>}
+      {state.kind === 'new' && <Note>This is a starting point, made from your circuit. It’s saved as soon as you change it.</Note>}
+      {state.kind === 'failed' && <Note bad>{state.why} <button className="btn ml-2" onClick={() => void file.flush()}>Save again</button></Note>}
+      {state.kind === 'conflict' && (
+        <Note bad>This code was also changed by the agent or in another window. Which version do you want?
+          <span className="ml-3 inline-flex gap-2">
+            <button className="btn" onClick={() => void file.keepMine(state.theirs)}>Keep mine</button>
+            <button className="btn" onClick={() => file.take(state.theirs)}>Use the other one</button>
+          </span>
+        </Note>
+      )}
+      <div className="flex min-h-0 flex-1">
+        <div className="min-w-0 flex-1"><CodeEditor ref={editor} text={file.text} label={`Code of ${board.ref}`} onChange={(text) => file.edit(text)} /></div>
+        <Divider id="pins" label="Width of the pin list" axis="x" sizes="after" min={170} rest={300} />
+        <aside aria-label="Pins" className="w-64 max-w-[45%] shrink-0 overflow-y-auto bg-panel p-3 text-sm" style={{ width }}>
+          <h2 className="font-semibold">Connected pins</h2>
+          {board.pins.length ? <p className="mt-0.5 text-soft">Click one to put its number in the code.</p>
+            : <p className="mt-0.5 text-soft">None yet. Connect a pin of {board.ref} in the Circuit tab.</p>}
+          <ul className="mt-2 grid gap-1">
+            {board.pins.map((p) => (
+              <li key={p.pin}>
+                <button onClick={() => editor.current?.insert(p.in_code)} aria-label={`Insert pin ${p.in_code}`} className="flex w-full gap-3 rounded border border-transparent px-1.5 py-1 text-left hover:border-edge2 hover:bg-raised">
+                  <span className="w-7 shrink-0 text-right font-read text-beam">{p.in_code}</span>
+                  <span className="min-w-0 break-words">{p.connected_to.join(', ') || p.net}
+                    <span className="block text-xs text-dim">{p.pin} on the board{p.input_only && ', input only'}</span></span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <h2 className="mt-5 font-semibold">Try it on a real board</h2>
+          <p className="mt-0.5 text-soft">Forge can’t check or run code yet. Open the sketch in the Arduino IDE{board.ide_name && <>, choose the board <span className="text-ink">{board.ide_name}</span></>} and upload it.</p>
+        </aside>
+      </div>
+    </div>
+  )
+}
+
+const Note = ({ bad, children }: { bad?: boolean; children: React.ReactNode }) => (
+  <div role={bad ? 'alert' : undefined} className={`border-b px-3 py-2 text-sm ${bad ? 'border-bad' : 'border-edge text-soft'} bg-panel`}>{children}</div>
+)

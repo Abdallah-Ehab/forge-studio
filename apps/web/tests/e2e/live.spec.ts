@@ -9,7 +9,7 @@ import { layoutCircuit, pinTerm } from '../../src/lib/graph'
 import { applyEvents, initialState } from '../../src/state/reducer'
 import type { ForgeEvent } from '../../src/types/forge'
 import { Agent } from './agent'
-import { expect, lastSeq, openCircuit, test } from './helpers'
+import { expect, lastSeq, openCircuit, openTab, test } from './helpers'
 import { BASE, BIN, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
@@ -69,6 +69,62 @@ test('what the agent does to the draft draws itself while it is open', async ({ 
   await expect(page.locator('[data-ref=PS1] .part-build, [data-ref=PS1].part-build')).toHaveCount(0) // it was there already
   await expect(page.locator('[data-building=false]')).toHaveCount(1, { timeout: 5000 })
   await expect(page.locator('[data-ref]')).toHaveCount(2)
+})
+
+test.describe('code', () => {
+  test.use({ allowErrors: [/status of 409/] })
+  test('code: a starter from the circuit, saved while typing, and shared with the agent', async ({ page }) => {
+  const id = await newProject('Blinker')
+  await agent.call('bench_open', { project_id: id })
+  await page.goto(`${BASE}/?project=${id}`)
+  await openTab(page, 'Code')
+  await expect(page.getByText('No microcontroller yet')).toBeVisible()
+  const operations = [
+    { op: 'add', part_id: 'arduino-uno-r3', x: 0, y: 0 }, { op: 'add', part_id: 'resistor-generic', x: 20, y: 0, value: { value: 220, unit: 'ohm' } },
+    { op: 'add', part_id: 'kingbright-wp7113id', x: 30, y: 0 }, { op: 'connect', a: 'U1.D9', b: 'R1.1' }, { op: 'connect', a: 'R1.2', b: 'D1.A' },
+  ]
+  expect((await agent.call('bench_edit', { project_id: id, operations })).ok).toBe(true)
+  const editor = page.getByRole('textbox', { name: 'Code of U1' })
+  const state = page.getByTestId('save-state')
+  await expect(editor).toContainText('const int D1_PIN = 9;') // the open tab follows the draft
+  await expect(state).toHaveText('Not saved yet')
+  await expect(page.getByRole('button', { name: 'Insert pin 9' })).toContainText('R1 (220 ohm), then D1')
+
+  await editor.press('Control+End')
+  await editor.pressSequentially('// hello')
+  await expect(state).toHaveText('Saved')
+  const read = async () => (await agent.call('firmware_get', { project_id: id, ref: 'U1' })).data.boards[0] as { code: string; revision: string }
+  expect((await read()).code).toMatch(/\/\/ hello$/)
+  await editor.pressSequentially(' there') // leaving at once loses nothing
+  await openTab(page, 'Circuit')
+  await openTab(page, 'Code')
+  await expect(editor).toContainText('// hello there')
+  await expect.poll(async () => (await read()).code).toMatch(/there$/)
+
+  const write = async (code: string) => expect((await agent.call('firmware_set', { project_id: id, ref: 'U1', code, revision: (await read()).revision })).ok).toBe(true)
+  await write('void setup() {}\nvoid loop() { delay(500); } // agent\n')
+  await expect(editor).toContainText('// agent')
+  await expect(page.getByTestId('tool-call').filter({ hasText: 'Write code' })).toHaveCount(1)
+  await page.screenshot({ path: 'test-results/code.png' })
+  await editor.press('Control+z')
+  await expect(editor).toContainText('// hello there') // undo brings back what the agent replaced
+  await expect(state).toHaveText('Saved')
+
+  await page.route('**/tools/firmware_set', async (r) => { await write('// newer\n'); await r.continue() }, { times: 1 })
+  await editor.press('Control+End')
+  await editor.pressSequentially('!')
+  await expect(page.getByRole('alert')).toContainText('Which version do you want?')
+  await page.screenshot({ path: 'test-results/code-conflict.png' })
+  await page.getByRole('button', { name: 'Use the other one' }).click()
+  await expect(editor).toHaveText(/^\s*\/\/ newer\s*$/)
+  await expect(state).toHaveText('Saved')
+
+  const saved = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download sketch' }).click()
+  const file = await saved
+  expect(file.suggestedFilename()).toBe('U1.ino')
+  expect(await readFile(await file.path(), 'utf8')).toBe('// newer\n')
+})
 })
 
 test('G1: request changes, approve, then reopen', async ({ page }) => {

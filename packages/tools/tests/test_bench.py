@@ -539,3 +539,19 @@ def test_only_the_agents_changes_are_announced(store: ProjectStore) -> None:
     assert told("agent", "bench_simulate", changes=[change("SW1.active", True)]) == [{"refs": [], "nets": []}]
     assert told("user", "bench_edit", operations=add[:1]) == []
     assert len(told("agent", "bench_open", reset=True)) == 1
+
+
+@pytest.mark.parametrize("board", ["arduino-uno-r3", "arduino-nano"])
+def test_a_first_led_on_a_board_with_its_own_regulator(store: ProjectStore, board: str) -> None:
+    c = Circuit()
+    add_component(c, "generic-dc-source", "PS1", params={"output_voltage": q("9 V")})
+    add_component(c, board, "U1")
+    add_component(c, "resistor-generic", "R1", q("220 ohm"))
+    add_component(c, "kingbright-wp7113id", "D1")
+    wire(c, {"9V": "PS1.V+ U1.VIN", "PIN": "U1.D9 R1.1", "LED": "R1.2 D1.A", "GND": "PS1.V- U1.GND D1.K"})
+    fill(store, c)
+    call(store, "bench_open")
+    for value, amps in (("high", 0.0116), ("off", 0.0), ("high", 0.0116), ("low", 0.0)):
+        out = call(store, "bench_simulate", changes=[change("U1.D9", {"level": value})])
+        assert out["error"] is None and out["problems"] == []
+        assert level(out, "I(D1)") == pytest.approx(amps, abs=2e-4)

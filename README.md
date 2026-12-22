@@ -122,6 +122,7 @@ and stronger models make better designs.
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
 | Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays the simulations that the agent ran |
+| Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. Forge can't check or run code yet, so try it on a real board with the Arduino IDE |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
@@ -143,6 +144,7 @@ Click **Download files** at the top. Forge makes these itself, so it doesn't mat
 | 3D printing | one STL file for each printed part, in millimetres |
 | CAD | STEP files of every part, and the whole assembly as GLB |
 | Circuit | a KiCad project with the schematic |
+| Code | an Arduino sketch for each microcontroller |
 | Parts list | a spreadsheet of what to buy and what to make |
 
 Everything is also in the project's folder, in `~/ForgeProjects`. To use another place, set `FORGE_PROJECTS_DIR` before you

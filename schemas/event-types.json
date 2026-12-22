@@ -13,6 +13,7 @@
   "circuit.net_connected": "Net",
   "draft.changed": "DraftChanged",
   "error": "ErrorInfo",
+  "firmware.changed": "FirmwareChanged",
   "gate.awaiting": "GateAwaiting",
   "gate.decided": "Decision",
   "project.created": "Project",

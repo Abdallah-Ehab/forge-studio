@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The code of a microcontroller. The user's own changes are only announced when it begins or ends.",
+  "properties": {
+    "exists": {
+      "description": "False if the code was removed",
+      "title": "Exists",
+      "type": "boolean"
+    },
+    "ref": {
+      "pattern": "^[^\\s().]+$",
+      "title": "Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref",
+    "exists"
+  ],
+  "title": "FirmwareChanged",
+  "type": "object"
+}
