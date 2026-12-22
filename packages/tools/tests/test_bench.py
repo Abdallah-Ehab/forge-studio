@@ -297,6 +297,29 @@ def test_cut_and_reconnect(store: ProjectStore) -> None:
     assert store.load_circuit().design_hash() == button_led().design_hash()
 
 
+def test_ground_goes_on_any_pin(store: ProjectStore) -> None:
+    call(store, "bench_open")
+    edit(store, *[{"op": "add", "part_id": p, "x": 9 * i, "y": 0} for i, p in enumerate(LOOP)])
+    out = edit(store, {"op": "ground", "pin": "PS1.V-"})
+    assert nets(out) == {"GND": {"PS1.V-"}}
+    edit(store, {"op": "connect", "a": "PS1.V+", "b": "R1.1"}, {"op": "connect", "a": "R1.2", "b": "D1.A"})
+    assert abs(led(store)) < 1e-6
+    out = edit(store, {"op": "ground", "pin": "D1.K"})  # two symbols are one ground
+    assert nets(out)["GND"] == {"PS1.V-", "D1.K"} and led(store) > 1e-5
+    out = edit(store, {"op": "cut", "net": "GND", "pins": ["PS1.V-"]})
+    assert nets(out)["GND"] == {"D1.K"} and abs(led(store)) < 1e-6
+    out = edit(store, {"op": "cut", "net": "GND", "pins": ["D1.K"]})
+    assert "GND" not in nets(out)
+    # A wire between the two, grounded afterwards, is the same thing.
+    out = edit(store, {"op": "ground", "pin": "R1.2"}, {"op": "ground", "pin": "PS1.V-"})
+    assert nets(out)["GND"] == {"R1.2", "D1.A", "PS1.V-"}
+    out = edit(store, {"op": "undo"}, {"op": "undo"})
+    assert "GND" not in nets(out)
+
+
+LOOP = ["generic-dc-source", "resistor-generic", "kingbright-wp7113id"]
+
+
 def test_joining_nets_and_a_short_circuit(store: ProjectStore) -> None:
     fill(store, button_led())
     call(store, "bench_open")

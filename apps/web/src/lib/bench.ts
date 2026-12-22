@@ -42,7 +42,7 @@ export function grow(old: Scales | null, levels: BenchRun['levels'], watts: numb
 export type Operation =
   | { op: 'add'; part_id: string; x: number; y: number; value?: Quantity } | { op: 'move'; ref: string; x: number; y: number }
   | { op: 'rotate'; ref: string } | { op: 'remove'; ref: string } | { op: 'set_value'; ref: string; value: Quantity }
-  | { op: 'connect'; a: string; b: string } | { op: 'cut'; net: string; pins: string[] } | { op: 'undo' } | { op: 'redo' }
+  | { op: 'connect'; a: string; b: string } | { op: 'ground'; pin: string } | { op: 'cut'; net: string; pins: string[] } | { op: 'undo' } | { op: 'redo' }
 
 /** Moving and turning parts doesn't change what the circuit does. */
 export const isCosmetic = (o: Operation): boolean => o.op === 'move' || o.op === 'rotate'
@@ -50,7 +50,7 @@ export const isCosmetic = (o: Operation): boolean => o.op === 'move' || o.op ===
 /** Cutting this piece of wire takes these pins off the net. */
 export function cutAt(route: Route, piece: Piece): Operation | null {
   const pins = piece.far.map((i) => route.pins[i]!).map((p) => `${p.ref}.${p.pin}`)
-  return pins.length && pins.length < route.pins.length ? { op: 'cut', net: route.net.name, pins } : null
+  return pins.length && (route.ground || pins.length < route.pins.length) ? { op: 'cut', net: route.net.name, pins } : null
 }
 
 export type Target = { pin: string; at: Pt }

@@ -5,6 +5,7 @@ import { fmtScalar } from '@/lib/units'
 import { api } from '@/state/studio'
 import type { Circuit, ComponentInstance, Params } from '@/types/forge'
 import { PART_MIME } from './SchematicSurface'
+import { Icon } from './ui'
 
 export interface LibraryPart { id: string; category: string; name: string; description: string; params: Params; can_simulate: boolean }
 
@@ -26,16 +27,26 @@ export function usePartList(projectId: string): LibraryPart[] | null {
   return parts
 }
 
-export function BenchParts({ parts, onAdd }: { parts: LibraryPart[] | null; onAdd: (id: string) => void }) {
+/** Ground isn't a part but a mark on a pin, so it's placed differently. */
+export const GROUND = 'ground'
+
+export function BenchParts({ parts, onAdd, placing }: { parts: LibraryPart[] | null; onAdd: (id: string) => void; placing: boolean }) {
   const [search, setSearch] = useState('')
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
   const found = (parts ?? []).filter((p) => { const text = `${p.name} ${p.id} ${p.description} ${p.category}`.toLowerCase(); return words.every((w) => text.includes(w)) })
+  const ground = words.every((w) => 'ground gnd earth 0 v zero minus'.includes(w))
   return (
     <section className="grid gap-3 p-3 text-sm">
       <input className="field" type="search" aria-label="Find a part" placeholder="Find a part" value={search} onChange={(e) => setSearch(e.target.value)} />
       <p className="text-soft">Click a part to add it, or drag it onto the drawing. Then drag from one pin to another to connect them.</p>
       {!parts && <p className="text-soft">Loading the parts…</p>}
-      {parts && !found.length && <p className="text-soft">No part matches.</p>}
+      {ground && (
+        <button draggable aria-pressed={placing} title="0 V, the point that voltages are measured from" onClick={() => onAdd(GROUND)} onDragStart={(e) => { e.dataTransfer.setData(PART_MIME, GROUND); e.dataTransfer.effectAllowed = 'copy' }}
+          className={`flex w-full cursor-grab items-center gap-2 rounded border px-2 py-1 text-left hover:border-dim ${placing ? 'chosen border-beam' : 'border-edge2 bg-raised'}`}>
+          <Icon name="ground" />Ground<span className="ml-auto text-xs text-soft">{placing ? 'Now click a pin' : 'Goes on a pin'}</span>
+        </button>
+      )}
+      {parts && !found.length && !ground && <p className="text-soft">No part matches.</p>}
       {GROUPS.map(([category, title]) => {
         const list = found.filter((p) => p.category === category)
         return list.length > 0 && (
@@ -82,11 +93,12 @@ export function BenchPart({ c, circuit, library, edit }: { c: ComponentInstance;
         return (
           <li key={p.id} className="flex items-center gap-1.5">
             <span className="w-1/4 shrink-0 [overflow-wrap:anywhere]">{p.name || p.id}</span>
-            <select aria-label={`Connect ${id} to`} className="field min-w-0 flex-1 py-0.5" value="" onChange={(e) => { if (e.target.value) edit({ op: 'connect', a: id, b: e.target.value }) }}>
+            <select aria-label={`Connect ${id} to`} className="field min-w-0 flex-1 py-0.5" value="" onChange={(e) => { if (e.target.value) edit(e.target.value === GROUND ? { op: 'ground', pin: id } : { op: 'connect', a: id, b: e.target.value }) }}>
               <option value="">{net ? `on ${net.name}` : 'not connected'}</option>
+              {net?.kind !== 'ground' && <option value={GROUND}>connect to ground</option>}
               {all.filter((o) => o.id !== id && (!net || netOf.get(o.id) !== net)).map((o) => <option key={o.id} value={o.id}>connect to {o.label}</option>)}
             </select>
-            <button className="px-1 text-dim hover:text-ink disabled:invisible" disabled={!net || net.pins.length < 2} aria-label={`Disconnect ${id}`} title="Disconnect" onClick={() => net && edit({ op: 'cut', net: net.name, pins: [id] })}>×</button>
+            <button className="px-1 text-dim hover:text-ink disabled:invisible" disabled={!net || (net.pins.length < 2 && net.kind !== 'ground')} aria-label={`Disconnect ${id}`} title="Disconnect" onClick={() => net && edit({ op: 'cut', net: net.name, pins: [id] })}>×</button>
           </li>
         )
       })}

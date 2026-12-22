@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
-import { BenchPart, BenchParts, usePartList } from '@/components/BenchParts'
+import { BenchPart, BenchParts, GROUND, usePartList } from '@/components/BenchParts'
 import { SchematicSurface, type Editing, type SimLayer } from '@/components/SchematicSurface'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { addTrace, type Trace } from '@/components/Scope'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
-import { cutAt, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
+import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
 import { FlowModel } from '@/lib/flow'
 import { RunFrames } from '@/lib/frames'
 import { layoutCircuit, type Route } from '@/lib/graph'
@@ -135,6 +135,7 @@ function LiveBench({ projectId }: { projectId: string }) {
   const [piece, setPiece] = useState<{ route: Route; index: number } | null>(null)
   const [tab, setTab] = useState<'controls' | 'parts'>('controls')
   const [sure, setSure] = useState(false)
+  const [placing, setPlacing] = useState(false) // ground waits for a click on a pin
   const [traces, setTraces] = useState<{ volts: Trace[]; amps: Trace[] } | null>(null)
   useEffect(() => { void open(false) }, [open, design])
 
@@ -182,9 +183,16 @@ function LiveBench({ projectId }: { projectId: string }) {
     surface, cutting: piece?.index ?? null,
     onMove: (ref, at) => edit({ op: 'move', ref, x: at.x / 20, y: at.y / 20 }),
     onConnect: (a, b) => { setPiece(null); edit({ op: 'connect', a, b }) },
-    onDrop: (part_id, at) => edit({ op: 'add', part_id, x: Math.round(at.x / 10) / 2, y: Math.round(at.y / 10) / 2 }),
-  }), [edit, piece])
+    onPick: placing ? (pin) => { setPlacing(false); edit({ op: 'ground', pin }) } : undefined,
+    onDrop: (part_id, at) => {
+      if (part_id !== GROUND) { edit({ op: 'add', part_id, x: Math.round(at.x / 10) / 2, y: Math.round(at.y / 10) / 2 }); return }
+      const target = surface.current && wireTarget(surface.current.layout, at, '', 30)
+      if (target) edit({ op: 'ground', pin: target.pin })
+      setPlacing(!target)
+    },
+  }), [edit, piece, placing])
   const add = (part_id: string) => {
+    if (part_id === GROUND) { setPlacing(!placing); return }
     const s = surface.current
     const at = s ? freeSpot(s.layout, s.centre()) : { x: 0, y: 0 }
     edit({ op: 'add', part_id, x: at.x / 20, y: at.y / 20 })
@@ -202,7 +210,7 @@ function LiveBench({ projectId }: { projectId: string }) {
     else if (command && key === 'z' && !e.shiftKey) { if (bench?.can_undo) edit({ op: 'undo' }) }
     else if (command && (key === 'y' || key === 'z')) { if (bench?.can_redo) edit({ op: 'redo' }) }
     else if (key === 'r' && !command && part) edit({ op: 'rotate', ref: part.ref })
-    else if (key === 'escape') { setSelection(null); setPiece(null) }
+    else if (key === 'escape') { setSelection(null); setPiece(null); setPlacing(false) }
     else return
     e.preventDefault()
   }
@@ -225,7 +233,7 @@ function LiveBench({ projectId }: { projectId: string }) {
           {bench.design_changed && <span className="text-warn">The design has changed since.</span>}
           <button className="btn ml-auto" onBlur={() => setSure(false)} onClick={() => { if (bench.can_undo && !sure) { setSure(true); return } setSure(false); setSelection(null); setPiece(null); void open(true) }}><Icon name="history" />{sure ? 'Throw away my changes?' : 'Start over'}</button>
         </div>
-        <div className="min-h-24 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} /></div>
+        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} /></div>
         {frames && scope && (
           <CircuitGraphs id="graphs" run={frames} version={0} scope={scope} onScope={setTraces} playback={benchPlayback} />
         )}
@@ -250,9 +258,9 @@ function LiveBench({ projectId }: { projectId: string }) {
         <div role="tablist" aria-label="Side panel" className="flex border-b border-edge text-sm">
           {(['controls', 'parts'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{t === 'controls' ? 'Controls' : 'Add parts'}</button>)}
         </div>
-        {tab === 'parts' ? <BenchParts parts={parts} onAdd={add} /> : <section className="grid gap-4 p-3">
+        {tab === 'parts' ? <BenchParts parts={parts} onAdd={add} placing={placing} /> : <section className="grid gap-4 p-3">
           {bench.controls.length ? bench.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />)
-            : <p className="text-sm text-soft">{circuit.components.length ? 'This circuit has nothing to operate.' : 'Start with “Add parts”: a supply, a resistor and an LED make a first circuit.'}</p>}
+            : <p className="text-sm text-soft">{circuit.components.length ? 'This circuit has nothing to operate.' : 'Start with “Add parts”: a supply, a resistor, an LED and a ground make a first circuit.'}</p>}
         </section>}
         <section className="mt-auto border-t border-edge p-3 text-sm">
           <p className="mb-1.5 text-soft">Length of each run</p>

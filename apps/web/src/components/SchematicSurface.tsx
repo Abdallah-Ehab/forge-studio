@@ -27,6 +27,8 @@ interface Props {
 /** What the user can do to the drawing. Without it, the drawing is only for looking. */
 export interface Editing {
   onMove: (ref: string, at: Pt) => void
+  /** When set, a click on a pin or wire picks it instead of selecting. */
+  onPick?: (pin: string) => void
   onConnect: (a: string, b: string) => void
   /** A part from the library was dropped here. */
   onDrop: (partId: string, at: Pt) => void
@@ -166,6 +168,10 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
     part.current = null
     if (!editing || e.button) return
     const el = e.target as Element
+    if (editing.onPick) {
+      const target = wireTarget(layout, toDrawing(e), '', 20)
+      if (target) { drag.current.moved = true; editing.onPick(target.pin); return }
+    }
     const pin = el.closest('[data-pin]')?.getAttribute('data-pin')
     if (pin) {
       const [ref, id] = [pin.slice(0, pin.indexOf('.')), pin.slice(pin.indexOf('.') + 1)]
@@ -244,7 +250,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
             const on = circuit.nets.some((n) => n.pins.some((x) => x.ref === p.c.ref && x.pin === q.id))
             return (
               <g key={`${p.c.ref}.${q.id}`} data-pin={`${p.c.ref}.${q.id}`} className="group cursor-crosshair">
-                <title>{`${p.c.ref} ${q.name}: drag to connect`}</title>
+                <title>{`${p.c.ref} ${q.name}${editing.onPick ? ': click to ground' : ': drag to connect'}`}</title>
                 <circle cx={q.x} cy={q.y} r={8} fill="transparent" />
                 <circle cx={q.x} cy={q.y} r={on ? 3 : 4} fill={on ? '#c4f0ff' : '#061018'} stroke={on ? 'none' : '#f0cf56'} strokeWidth={1.6} className="pointer-events-none" />
                 <circle cx={q.x} cy={q.y} r={8} fill="none" stroke="#4cc3e6" strokeWidth={2} className="pointer-events-none opacity-0 group-hover:opacity-100" />

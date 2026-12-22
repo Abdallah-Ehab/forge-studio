@@ -3,6 +3,7 @@ isn't finished yet can still be simulated."""
 
 import re
 from collections.abc import Sequence
+from itertools import chain, count
 
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Circuit, Net, PinRef, PowerRail
@@ -61,6 +62,25 @@ def join(circuit: Circuit, a: PinRef, b: PinRef) -> Net:
     return connect(circuit, keep.name, gone.pins)
 
 
+def ground(circuit: Circuit, pin: PinRef) -> Net:
+    """Put a ground symbol on a pin, with everything wired to it. All ground symbols are connected."""
+    if all(p.id != pin.pin for p in find_component(circuit, pin.ref).pins):
+        raise NotFound(f"{pin.ref} has no pin {pin.pin!r}")
+    common = next((n for n in circuit.nets if n.kind == "ground"), None)
+    own = net_of(circuit, pin.ref, pin.pin)
+    if common is None:
+        used = {n.name.lower() for n in circuit.nets if n is not own}
+        name = next(n for n in chain(["GND"], (f"GND{i}" for i in count(2))) if n.lower() not in used)
+        if own is None:
+            return connect(circuit, name, [pin], "ground")
+        circuit.rails = [r for r in circuit.rails if r.net != own.name]
+        own.name, own.kind, own.route = name, "ground", []
+        return own
+    if own is None:
+        return connect(circuit, common.name, [pin])
+    return join(circuit, common.pins[0], pin) if own is not common else own
+
+
 def cut(circuit: Circuit, net_name: str, pins: Sequence[PinRef]) -> None:
     """Cut a wire: `pins` lose their connection to the rest of the net, but stay connected to each other."""
     net = find_net(circuit, net_name)
@@ -70,6 +90,11 @@ def cut(circuit: Circuit, net_name: str, pins: Sequence[PinRef]) -> None:
         raise ValidationFailed(f"{', '.join(unknown)} isn't on net {net_name!r}")
     away = list(pins)
     rest = [p for p in net.pins if p not in away]
+    if away and net.kind == "ground":  # each pin has its own ground symbol, so one alone is fine
+        disconnect(circuit, away)
+        if rest and len(away) > 1:
+            _new_net(circuit, away)
+        return
     if not away or not rest:
         raise ValidationFailed("a cut needs pins on both sides")
     # The name stays with the side that feeds the net, or else with the larger one.
@@ -96,11 +121,14 @@ def runnable(circuit: Circuit) -> tuple[Circuit, list[str]]:
             remove_component(out, instance.ref)
             notes.append(f"{instance.ref} is left out, because {part.name} has no simulation model.")
     if out.nets and all(n.kind != "ground" for n in out.nets):
-        ground = max(out.nets, key=lambda n: ("ground" in _kinds(out, n.pins), len(n.pins)))
-        ground.kind = "ground"
-        out.rails = [r for r in out.rails if r.net != ground.name]
-        notes.append(f"There is no ground, so voltages are measured from {ground.name}.")
+        reference = max(out.nets, key=lambda n: ("ground" in _kinds(out, n.pins), len(n.pins)))
+        reference.kind = "ground"
+        out.rails = [r for r in out.rails if r.net != reference.name]
+        notes.append(
+            f"There is no ground, so voltages are measured from {reference.name}. "
+            "Add one from the parts list."
+        )
     return out, notes
 
 
-__all__ = ["cut", "join", "runnable"]
+__all__ = ["cut", "ground", "join", "runnable"]

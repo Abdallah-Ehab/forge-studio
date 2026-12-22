@@ -31,7 +31,7 @@ from forge_electronics.circuit import (
 from forge_electronics.layout import arrange
 from forge_electronics.netlist import Analysis, Step, build_netlist
 from forge_electronics.simulation import Waveforms, frame_batches, simulate
-from forge_electronics.sketch import cut, join, runnable
+from forge_electronics.sketch import cut, ground, join, runnable
 from forge_electronics.validation import validate_circuit
 from forge_parts import get_part, search_parts
 from pydantic import Field, FiniteFloat
@@ -156,6 +156,11 @@ class ConnectPins(Model):
     b: PinName
 
 
+class GroundPin(Model):
+    op: Literal["ground"]
+    pin: PinName
+
+
 class CutWire(Model):
     op: Literal["cut"]
     net: str
@@ -167,7 +172,7 @@ class History(Model):
 
 
 Operation = Annotated[
-    AddPart | MovePart | RotatePart | SetValue | RemovePart | ConnectPins | CutWire | History,
+    AddPart | MovePart | RotatePart | SetValue | RemovePart | ConnectPins | GroundPin | CutWire | History,
     Field(discriminator="op"),
 ]
 
@@ -208,6 +213,8 @@ def _edit(circuit: Circuit, op: Operation) -> None:
             remove_component(circuit, op.ref)
         case ConnectPins():
             join(circuit, _pin(op.a), _pin(op.b))
+        case GroundPin():
+            ground(circuit, _pin(op.pin))
         case CutWire():
             cut(circuit, op.net, [_pin(p) for p in op.pins])
         case History():
@@ -217,8 +224,8 @@ def _edit(circuit: Circuit, op: Operation) -> None:
 @tool(name="bench_edit", title="Edit live circuit", read_only=True, destructive=False, recorded=False)
 def bench_edit(ctx: ToolContext, inp: BenchEditIn) -> BenchOut:
     """Change the live circuit: add, move, rotate and remove parts, set values, connect two pins with a wire,
-    cut a wire, undo and redo. Connecting pins of two nets joins the nets. All operations of a call succeed,
-    or none does. This changes only the user's copy, never the project's circuit."""
+    put a pin on ground, cut a wire, undo and redo. Connecting pins of two nets joins the nets. All operations
+    of a call succeed, or none does. This changes only the user's copy, never the project's circuit."""
     store = ctx.project
     with store.lock("bench"):
         bench = _load(store)
