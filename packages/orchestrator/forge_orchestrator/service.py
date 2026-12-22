@@ -10,6 +10,7 @@ from forge_core.event_types import AgentStatus, ErrorInfo
 from forge_core.schemas import Decision, Event
 from forge_core.store import ProjectStore, Workspace
 from forge_mcp import build_server
+from pydantic import BaseModel
 
 from forge_orchestrator.agent import AgentSession, Limits, ProviderFactory, describe_decision
 from forge_orchestrator.config import create_provider, load_config
@@ -42,9 +43,10 @@ class _Worker:
     async def set_status(self, state: Any) -> None:
         if state != self.status:
             self.status = state
-            await asyncio.to_thread(
-                self.store.events.append, "agent.status", AgentStatus(state=state), "agent"
-            )
+            await self._emit("agent.status", AgentStatus(state=state))
+
+    async def _emit(self, event_type: str, data: BaseModel) -> None:
+        await asyncio.to_thread(self.store.events.append, event_type, data, "agent")
 
     def _scan(self) -> None:
         for event in self.store.events.read():
@@ -100,10 +102,8 @@ class _Worker:
                     await self.session.run()
                 except Exception as exc:
                     log.exception("the agent failed on %s", self.store.id)
-                    error = ErrorInfo(
-                        code="InternalError", message=f"The agent stopped: {type(exc).__name__}"
-                    )
-                    await asyncio.to_thread(self.store.events.append, "error", error, "agent")
+                    message = f"The agent stopped: {type(exc).__name__}"
+                    await self._emit("error", ErrorInfo(code="InternalError", message=message))
                 await self.set_status("idle")
 
 

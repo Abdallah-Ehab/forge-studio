@@ -1,0 +1,78 @@
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { AiPanel } from './components/AiPanel'
+import { Header } from './components/Header'
+import { Inspector } from './components/Inspector'
+import { ProjectList } from './components/ProjectList'
+import { Icon } from './components/ui'
+import { openProject, useStudio } from './state/studio'
+import { TABS, useUi, type Tab } from './state/ui'
+import { CircuitSimView } from './views/CircuitSimView'
+import { MechanismView } from './views/MechanismView'
+import { RequirementsView } from './views/RequirementsView'
+import { SchematicView } from './views/SchematicView'
+
+// three.js is most of the bundle, so it loads only when a 3D view opens.
+const CadView = lazy(() => import('./views/CadView'))
+const MotionView = lazy(() => import('./views/MotionView'))
+
+export function App({ mock, initialProject }: { mock: boolean; initialProject: string | null }) {
+  const projectId = useStudio((s) => s.projectId)
+  const [booted, setBooted] = useState(!mock && !initialProject)
+  useEffect(() => {
+    if (mock) openProject('demo-pan-tilt')
+    else if (initialProject) openProject(initialProject)
+    setBooted(true)
+  }, [mock, initialProject])
+  if (!booted) return null
+  if (!projectId) return <ProjectList />
+  return (
+    <div className="grid h-full grid-rows-[auto_1fr]">
+      <Header mock={mock} />
+      <div className="grid min-h-0 grid-cols-[minmax(290px,360px)_minmax(0,1fr)_minmax(230px,300px)]">
+        <AiPanel />
+        <Workspace />
+        <Inspector />
+      </div>
+    </div>
+  )
+}
+
+const VIEWS: Record<Tab, () => React.ReactNode> = {
+  requirements: () => <RequirementsView />, schematic: () => <SchematicView />, circuit: () => <CircuitSimView />,
+  mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />,
+}
+
+function Workspace() {
+  const { tab, setTab, follow, setFollow } = useUi()
+  const conn = useStudio((s) => s.conn)
+  return (
+    <main className="flex min-h-0 min-w-0 flex-col">
+      <div className="flex shrink-0 items-stretch border-b border-edge">
+        <div role="tablist" aria-label="Workspace" className="flex"
+          onKeyDown={(e) => {
+            const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+            if (!d) return
+            const next = TABS[(TABS.findIndex((t) => t.id === tab) + d + TABS.length) % TABS.length]!
+            setTab(next.id)
+            document.getElementById(`tab-${next.id}`)?.focus()
+          }}>
+          {TABS.map((t) => (
+            <button key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === tab} aria-controls="view" tabIndex={t.id === tab ? 0 : -1} onClick={() => setTab(t.id)}
+              className={`relative px-4 py-2 whitespace-nowrap ${t.id === tab ? 'bg-screen font-semibold' : 'text-soft hover:text-ink'}`}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <button aria-pressed={follow} onClick={() => setFollow(!follow)} title="Switch to whatever the agent is working on"
+          className={`mr-3 ml-auto flex items-center gap-1.5 self-center rounded px-2 py-0.5 text-sm whitespace-nowrap ${follow ? 'text-live' : 'text-soft hover:text-ink'}`}>
+          <Icon name="eye" />{follow ? 'Following the agent' : 'Follow the agent'}
+        </button>
+      </div>
+      <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">
+        {conn === 'missing'
+          ? <p className="p-8">This project doesn’t exist any more. Go back to the project list to open another one.</p>
+          : <Suspense fallback={<p className="p-8 text-soft">Loading the 3D view…</p>}>{VIEWS[tab]()}</Suspense>}
+      </div>
+    </main>
+  )
+}

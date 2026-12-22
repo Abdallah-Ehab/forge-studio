@@ -59,8 +59,8 @@ BUILT_IN_NOTES = """
 
 You are the built-in agent of the Forge app, working on one project. Tools already know the project, so they
 take no project_id. The user sees your messages, every tool call and the live design next to this chat.
-Write to them briefly and in plain language. To ask a question, ask it and end your turn; the answer arrives as
-the next message. Your turn ends by itself once an approval request succeeds, and you continue after the
+Write to them briefly and in plain language. To ask a question, ask it and end your turn; the answer arrives
+as the next message. Your turn ends by itself once an approval request succeeds, and you continue after the
 decision.
 """
 

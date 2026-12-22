@@ -1,0 +1,62 @@
+import { useEffect, useRef } from 'react'
+import { si } from '@/lib/units'
+import type { Playback } from '@/state/playback'
+import type { SimMarker } from '@/types/forge'
+import { Icon } from './ui'
+
+const SPEEDS = [0.05, 0.1, 0.25, 0.5, 1, 2, 4]
+
+export function Transport({ playback, markers = [] }: { playback: Playback; markers?: SimMarker[] }) {
+  const s = playback.use()
+  const slider = useRef<HTMLInputElement>(null)
+  const time = useRef<HTMLSpanElement>(null)
+  useEffect(() => playback.onTick((t) => {
+    if (slider.current) {
+      slider.current.max = String(playback.duration || 1)
+      slider.current.value = String(t)
+      slider.current.setAttribute('aria-valuetext', si(t, 's'))
+    }
+    if (time.current) time.current.textContent = `${si(t, 's')} of ${si(playback.duration, 's')}`
+  }), [playback])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || (e.target as HTMLElement).closest('input:not([type=range]),textarea,select,button,summary,[role=button]')) return
+      e.preventDefault()
+      playback.toggle()
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [playback])
+  // Samples can still be arriving, so marker positions use the length known now.
+  const d = playback.duration || 1
+  return (
+    <div className="flex items-center gap-2 border-t border-edge bg-panel px-3 py-2" data-testid="transport" data-run={s.runId}>
+      <button className="btn px-2" aria-label="Back one frame" onClick={() => playback.stepFrames(-1)}><Icon name="back" /></button>
+      <button className="btn btn-main px-3" aria-label={s.playing ? 'Pause' : 'Play'} onClick={() => playback.toggle()}><Icon name={s.playing ? 'pause' : 'play'} /></button>
+      <button className="btn px-2" aria-label="Forward one frame" onClick={() => playback.stepFrames(1)}><Icon name="next" /></button>
+      <div className="relative mx-2 min-w-24 flex-1">
+        <input ref={slider} type="range" aria-label="Time" min={0} step="any" defaultValue={0} className="block w-full accent-ink"
+          onChange={(e) => { playback.pause(); playback.seek(Number(e.target.value)) }} />
+        {markers.map((m) => {
+          const t = m.t.unit === 'ms' ? m.t.value / 1000 : m.t.value
+          return (
+            <button key={`${m.kind}${t}`} data-testid="marker" title={`${m.message}, ${si(t, 's')}`} onClick={() => { playback.pause(); playback.seek(t) }}
+              className="absolute -top-3.5 -translate-x-1/2 text-bad" style={{ left: `calc(8px + (100% - 16px) * ${Math.min(1, t / d)})` }}>
+              <Icon name="warn" size={14} /><span className="sr-only">{m.message}</span>
+            </button>
+          )
+        })}
+      </div>
+      <span ref={time} data-testid="time" className="w-40 text-right font-read text-xs" />
+      <label className="flex items-center gap-1.5 text-sm text-soft">Speed
+        <select className="field w-auto py-1" value={s.speed} onChange={(e) => playback.setSpeed(Number(e.target.value))}>
+          {SPEEDS.map((v) => <option key={v} value={v}>{v}×</option>)}
+        </select>
+      </label>
+      <span className="w-44 text-sm text-soft" title="Simulated time shown per second of watching">
+        {playback.rate ? `1 s here is ${si(playback.rate, 's', 2)}` : ''}
+      </span>
+      <button className={`btn px-2 ${s.loop ? 'btn-on' : ''}`} aria-pressed={s.loop} aria-label="Repeat" onClick={() => playback.setLoop(!s.loop)}><Icon name="loop" /></button>
+    </div>
+  )
+}

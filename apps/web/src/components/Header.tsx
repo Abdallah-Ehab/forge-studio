@@ -1,0 +1,99 @@
+import { useRef, useState } from 'react'
+import { GATE, PHASES } from '@/lib/labels'
+import { api, closeProject, seekReplay, startReplay, stopReplay, toggleReplay, useStudio } from '@/state/studio'
+import type { Gate } from '@/types/forge'
+import { Icon } from './ui'
+
+export function Header({ mock }: { mock: boolean }) {
+  const project = useStudio((s) => s.view.project)
+  const conn = useStudio((s) => s.conn)
+  const seq = useStudio((s) => s.view.lastSeq)
+  return (
+    <header className="flex min-h-12 items-center gap-6 border-b border-edge px-4">
+      <div className="flex min-w-0 items-baseline gap-3">
+        {mock ? <span className="text-lg font-semibold">Forge</span>
+          : <button onClick={() => { closeProject(); history.replaceState(null, '', '/') }} className="text-lg font-semibold hover:underline" title="All projects">Forge</button>}
+        <h1 className="truncate text-soft">{project?.name}</h1>
+        {mock && <span className="shrink-0 rounded border border-edge2 px-1.5 text-xs whitespace-nowrap text-soft">Demo recording, not real parts</span>}
+      </div>
+      <Phases />
+      <div className="ml-auto flex shrink-0 items-center gap-3">
+        <Replay />
+        <span data-testid="connection" data-state={conn} data-seq={seq} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-soft">
+          {conn === 'open' ? <><span className="size-2 rounded-full bg-good" />Live</>
+            : conn === 'reconnecting' ? <><span className="busy size-2 rounded-full bg-warn" />Reconnecting…</>
+            : conn === 'connecting' ? 'Connecting…' : 'Not connected'}
+        </span>
+      </div>
+    </header>
+  )
+}
+
+function Phases() {
+  const project = useStudio((s) => s.view.project)
+  const pending = useStudio((s) => s.view.pending)
+  const [reopening, setReopening] = useState<Gate | null>(null)
+  if (!project) return null
+  const current = pending ? PHASES.findIndex((p) => p.gate === pending.gate) : PHASES.findIndex((p) => p.stages.includes(project.stage))
+  return (
+    <>
+      <ol aria-label="Progress" className="hidden min-w-0 items-center lg:flex">
+        {PHASES.map((p, i) => {
+          const done = !!p.gate && !!project.approved_gates[p.gate]
+          const stale = p.stages.some((s) => project.stale_stages.includes(s))
+          const now = i === current
+          return (
+            <li key={p.label} aria-current={now ? 'step' : undefined} className="flex items-center text-sm whitespace-nowrap">
+              {i > 0 && <span className={`mx-2 h-px w-5 ${done || now ? 'bg-ink' : 'bg-edge2'}`} />}
+              <button disabled={!done} onClick={() => setReopening(p.gate)} title={done ? 'Approved. Select to go back to this stage.' : undefined}
+                className={`flex items-center gap-1.5 disabled:cursor-default ${now ? 'font-semibold' : done ? 'enabled:hover:underline' : 'text-dim'}`}>
+                {done && <Icon name="check" size={14} className="text-good" />}
+                {now && pending && <span className="busy size-2 rounded-full bg-live" />}
+                {p.label}{now && pending && <span className="font-normal text-live">needs you</span>}
+                {stale && <span className="font-normal text-warn">out of date</span>}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+      {reopening && <Reopen gate={reopening} onClose={() => setReopening(null)} />}
+    </>
+  )
+}
+
+function Reopen({ gate, onClose }: { gate: Gate; onClose: () => void }) {
+  const projectId = useStudio((s) => s.projectId)
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const opened = useRef(false)
+  const submit = async () => {
+    try { await api.reopen(projectId!, gate, text.trim()); onClose() }
+    catch (e) { setError(e instanceof Error ? e.message : 'The stage wasn’t reopened.') }
+  }
+  return (
+    <dialog ref={(d) => { if (d && !opened.current) { opened.current = true; d.showModal() } }} onClose={onClose} aria-labelledby="reopen-title"
+      className="m-auto w-full max-w-md rounded border border-edge2 bg-panel p-5 text-ink backdrop:bg-black/60">
+      <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
+        <h2 id="reopen-title" className="text-lg font-semibold">Go back to {GATE[gate].toLowerCase()}?</h2>
+        <p className="mt-1 text-sm text-soft">You’ll need to approve this stage again. Everything made after it is kept, but marked out of date.</p>
+        <label className="mt-3 block text-sm" htmlFor="reopen-why">What should change? (optional)</label>
+        <textarea id="reopen-why" rows={2} className="field mt-1" value={text} onChange={(e) => setText(e.target.value)} />
+        {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
+        <div className="mt-3 flex gap-2"><button className="btn btn-main">Reopen {GATE[gate].toLowerCase()}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+      </form>
+    </dialog>
+  )
+}
+
+function Replay() {
+  const replay = useStudio((s) => s.replay)
+  const any = useStudio((s) => s.live.lastSeq > 0)
+  if (!replay) return <button className="btn" disabled={!any} onClick={startReplay}><Icon name="history" />Replay session</button>
+  return (
+    <div className="flex items-center gap-2" data-testid="replay">
+      <button className="btn px-2" aria-label={replay.playing ? 'Pause replay' : 'Continue replay'} onClick={toggleReplay}><Icon name={replay.playing ? 'pause' : 'play'} /></button>
+      <input type="range" aria-label="Replay position" className="w-32 accent-ink" min={0} max={replay.total} value={replay.index} onChange={(e) => seekReplay(Number(e.target.value))} />
+      <button className="btn" onClick={stopReplay}>Back to live</button>
+    </div>
+  )
+}

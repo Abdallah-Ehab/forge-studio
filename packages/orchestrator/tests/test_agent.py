@@ -190,6 +190,18 @@ async def test_cut_off_calls_and_bad_calls_are_answered_not_run(
     assert len(events(store, "agent.tool_call")) == 1
 
 
+async def test_output_limit_gives_up_but_the_conversation_stays_valid(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    cut = say("", ("project_get_status", {}), stop="max_tokens")
+    model = ScriptedProvider([cut, cut, say("Better.")])
+    async with running(workspace, model, Limits(max_continues=1)):
+        await chat(store, "go")
+        assert "output limit" in events(store, "error")[0]["message"]
+        await chat(store, "continue")
+    assert model.seen[2][-1].tool_results, "every tool call needs an answer"
+
+
 async def test_context_overflow_starts_a_fresh_conversation(
     workspace: Workspace, store: ProjectStore
 ) -> None:

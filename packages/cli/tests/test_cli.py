@@ -5,7 +5,6 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -67,12 +66,18 @@ def test_doctor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "not found on PATH" in runner.invoke(app, ["doctor"]).output
 
 
-@contextmanager
-def _serving() -> Iterator[str]:
+@pytest.fixture(scope="module")
+def shared_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[str, dict[str, str]]]:
+    """One `forge serve` process for this module, because starting it takes seconds."""
+    root = tmp_path_factory.mktemp("server")
+    env = {"FORGE_PROJECTS_DIR": str(root / "projects"), "FORGE_CONFIG_DIR": str(root / "config")}
+    # A project whose agent was running when an earlier server crashed.
+    crashed = Workspace(root / "projects").create("Crashed")
+    crashed.events.append("agent.status", {"state": "running"}, "agent")
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    process = subprocess.Popen([*FORGE, "serve", "--port", str(port)])
+    process = subprocess.Popen([*FORGE, "serve", "--port", str(port)], env=os.environ | env)
     try:
         for _ in range(300):
             assert process.poll() is None, "the server exited"
@@ -81,16 +86,19 @@ def _serving() -> Iterator[str]:
                 break
             except httpx.TransportError:
                 time.sleep(0.1)
-        yield f"127.0.0.1:{port}"
+        yield f"127.0.0.1:{port}", env
     finally:
         process.terminate()
         process.wait(15)
 
 
 @pytest.fixture
-def server() -> Iterator[str]:
-    with _serving() as address:
-        yield address
+def server(shared_server: tuple[str, dict[str, str]], monkeypatch: pytest.MonkeyPatch) -> str:
+    """The server's address, with this test pointed at the server's folders. Use a new project name."""
+    address, env = shared_server
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    return address
 
 
 async def test_agent_over_stdio_is_seen_live_by_the_server(server: str) -> None:
@@ -119,23 +127,21 @@ def test_slow_reader_does_not_block_others(server: str) -> None:
         assert [json.loads(slow.recv(10))["seq"] for _ in range(120)] == list(range(2, 122))
 
 
-def test_serve_corrects_a_stale_agent_status() -> None:
+def test_serve_corrects_a_stale_agent_status(server: str) -> None:
     """A crash left "running" behind; nothing is running after a restart."""
-    store = Workspace().create("Crashed")
-    store.events.append("agent.status", {"state": "running"}, "agent")
+    events = Workspace().open("crashed").events
     states: list[str] = []
-    with _serving():
-        for _ in range(100):
-            states = [e.data["state"] for e in store.events.read() if e.type == "agent.status"]
-            if len(states) > 1:
-                break
-            time.sleep(0.05)
-    assert states[1] == "stopped"
+    for _ in range(200):
+        states = [e.data["state"] for e in events.read() if e.type == "agent.status"]
+        if len(states) > 1:
+            break
+        time.sleep(0.05)
+    assert states == ["running", "stopped"]
 
 
 async def test_mcp_over_http(server: str) -> None:
     async with Client(f"http://{server}/mcp") as agent:
         await agent.call_tool("project_create", {"name": "Via HTTP"})
-    assert [p["id"] for p in httpx.get(f"http://{server}/api/projects").json()] == ["via-http"]
+    assert "via-http" in [p["id"] for p in httpx.get(f"http://{server}/api/projects").json()]
     attack = httpx.post(f"http://{server}/mcp", json={}, headers={"origin": "https://evil.example"})
     assert attack.status_code == 403

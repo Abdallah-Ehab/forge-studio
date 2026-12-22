@@ -1,0 +1,229 @@
+import type {
+  Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, Project, Proposal,
+  Requirement, SimRun, Stage,
+} from '@/types/forge'
+
+export type FeedItem = { key: string; seq: number; ts: string } & (
+  | { kind: 'user' | 'agent' | 'thinking'; text: string }
+  | {
+      kind: 'tool'; callId: string; name: string; title: string; args: Record<string, unknown>
+      status: 'running' | 'ok' | 'error'; by: 'agent' | 'user' | 'system'
+      seconds?: number; error?: ErrorInfo; progress?: number; note?: string
+    }
+  | { kind: 'stage'; from: Stage; to: Stage; reason: string }
+  | { kind: 'gate'; gate: Gate; proposalId: string; title: string }
+  | { kind: 'decision'; decision: Decision; title: string }
+  | { kind: 'sim'; runId: string }
+  | { kind: 'error'; error: ErrorInfo }
+)
+
+export interface RunView {
+  run: SimRun
+  progress: number
+  message: string
+  /** The design as it was when the run started, so an old run replays on the design it simulated. */
+  circuit: Circuit
+  assembly: Assembly | null
+}
+
+export interface StudioState {
+  project: Project | null
+  requirements: Requirement[]
+  proposals: Record<string, Proposal>
+  pending: { gate: Gate; proposalId: string } | null
+  decisions: Decision[]
+  circuit: Circuit
+  runs: Record<string, RunView>
+  runOrder: string[]
+  parts: Record<string, Part>
+  partOrder: string[]
+  /** Changes whenever a part is rebuilt, so its GLB is loaded again. */
+  partVersion: Record<string, number>
+  assembly: Assembly | null
+  interference: Interference[]
+  feed: FeedItem[]
+  agent: 'none' | 'running' | 'idle' | 'stopped'
+  /** Arrival time (ms) of things that appeared live; replayed history isn't listed, so it doesn't animate. */
+  fresh: Record<string, number>
+  lastSeq: number
+}
+
+export const emptyCircuit: Circuit = { name: 'main', components: [], nets: [], rails: [], subcircuits: [] }
+
+export function initialState(): StudioState {
+  return {
+    project: null, requirements: [], proposals: {}, pending: null, decisions: [], circuit: emptyCircuit, runs: {},
+    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, interference: [], feed: [],
+    agent: 'none', fresh: {}, lastSeq: 0,
+  }
+}
+
+const upsert = <T,>(list: T[], item: T, same: (x: T) => boolean): T[] =>
+  list.some(same) ? list.map((x) => (same(x) ? item : x)) : [...list, item]
+
+const placeholderRun = (d: EventPayloads['sim.started'], ts: string): SimRun => ({
+  id: d.run_id, kind: d.kind, title: d.title, inputs_hash: '', design_hash: null, parameters: {}, status: 'running',
+  verdict: null, results_ref: null, checks: [], derivation: [], markers: [], assumptions: [], error: null,
+  created_at: ts, completed_at: null,
+})
+
+function readInterference(result: Record<string, unknown> | null): Interference[] | null {
+  const raw = result?.interferences ?? result?.interference ?? result?.collisions
+  if (!Array.isArray(raw)) return null
+  return raw.filter((r): r is Interference =>
+    typeof r === 'object' && r !== null && typeof (r as Interference).a === 'string' && typeof (r as Interference).b === 'string')
+}
+
+/**
+ * Applies a batch of events and returns a new state. `now` is the arrival time of live events, or null for history.
+ * Collections are copied once per batch, so replaying a long log stays linear.
+ */
+export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number | null = null): StudioState {
+  const s: StudioState = {
+    ...prev, feed: prev.feed.slice(), runs: { ...prev.runs }, proposals: { ...prev.proposals },
+    parts: { ...prev.parts }, partVersion: { ...prev.partVersion },
+    fresh: now === null ? prev.fresh : { ...prev.fresh },
+  }
+  const mark = (key: string) => { if (now !== null) s.fresh[key] = now }
+  const patchTool = (callId: string | null | undefined, patch: object) => {
+    if (!callId) return
+    for (let i = s.feed.length - 1; i >= 0; i--) {
+      const item = s.feed[i]!
+      if (item.kind === 'tool' && item.callId === callId) { s.feed[i] = { ...item, ...patch }; return }
+    }
+  }
+  const setRun = (run: SimRun, seq: number, ts: string) => {
+    const old = s.runs[run.id]
+    if (!old) {
+      s.runOrder = [...s.runOrder, run.id]
+      s.feed.push({ key: `e${seq}`, seq, ts, kind: 'sim', runId: run.id })
+    }
+    s.runs[run.id] = {
+      run, message: old?.message ?? '', circuit: old?.circuit ?? s.circuit, assembly: old?.assembly ?? s.assembly,
+      progress: run.status === 'running' ? (old?.progress ?? 0) : 1,
+    }
+  }
+
+  for (const e of events) {
+    if (e.seq <= s.lastSeq) continue
+    s.lastSeq = e.seq
+    const base = { key: `e${e.seq}`, seq: e.seq, ts: e.ts }
+    switch (e.type) {
+      case 'project.created': s.project = e.data; break
+      case 'requirements.changed': s.requirements = e.data.requirements; break
+      case 'user.message': s.feed.push({ ...base, kind: 'user', text: e.data.text }); break
+      case 'agent.message': {
+        const id = e.data.message_id
+        const key = id ? `m${id}` : base.key
+        const i = id ? s.feed.findLastIndex((f) => f.key === key) : -1
+        const old = s.feed[i]
+        if (old?.kind === 'agent') s.feed[i] = { ...old, text: old.text + e.data.text }
+        else s.feed.push({ ...base, key, kind: 'agent', text: e.data.text })
+        break
+      }
+      case 'agent.thinking_summary': s.feed.push({ ...base, kind: 'thinking', text: e.data.text }); break
+      case 'agent.status': s.agent = e.data.state; break
+      case 'agent.tool_call':
+        s.feed.push({
+          ...base, kind: 'tool', callId: e.data.call_id, name: e.data.name, title: e.data.title || e.data.name,
+          args: e.data.args, status: 'running', by: e.actor,
+        })
+        break
+      case 'agent.tool_result': {
+        patchTool(e.data.call_id, {
+          status: e.data.ok ? 'ok' : 'error', seconds: e.data.duration_s, error: e.data.error ?? undefined,
+        })
+        if (e.data.ok && e.data.name === 'assembly_check_interference') {
+          s.interference = readInterference(e.data.result) ?? s.interference
+        }
+        break
+      }
+      case 'workflow.stage_changed':
+        if (s.project) s.project = { ...s.project, stage: e.data.to_stage, stale_stages: e.data.stale_stages }
+        if (e.data.to_stage !== 'AWAITING_APPROVAL') {
+          s.feed.push({ ...base, kind: 'stage', from: e.data.from_stage, to: e.data.to_stage, reason: e.data.reason })
+        }
+        break
+      case 'proposal.created': s.proposals[e.data.id] = e.data; mark(`proposal:${e.data.id}`); break
+      case 'gate.awaiting': {
+        const { gate, proposal } = e.data
+        for (const p of Object.values(s.proposals)) {
+          if (p.gate === gate && p.id !== proposal.id && p.status === 'pending') {
+            s.proposals[p.id] = { ...p, status: 'superseded' }
+          }
+        }
+        s.proposals[proposal.id] = { ...proposal, status: 'pending' }
+        s.pending = { gate, proposalId: proposal.id }
+        s.feed.push({ ...base, kind: 'gate', gate, proposalId: proposal.id, title: proposal.title })
+        break
+      }
+      case 'gate.decided': {
+        const d = e.data
+        s.decisions = [...s.decisions, d]
+        const p = d.proposal_id ? s.proposals[d.proposal_id] : undefined
+        if (p && d.decision !== 'reopen') {
+          s.proposals[p.id] = { ...p, status: d.decision === 'approve' ? 'approved' : 'rejected' }
+        }
+        if (s.pending?.gate === d.gate) s.pending = null
+        if (s.project && d.decision !== 'reject') {
+          const approved = { ...s.project.approved_gates }
+          if (d.decision === 'approve') approved[d.gate] = d.id
+          else for (const g of ['G1', 'G2', 'G3', 'G4'] as const) if (g >= d.gate) delete approved[g]
+          s.project = { ...s.project, approved_gates: approved }
+        }
+        s.feed.push({ ...base, kind: 'decision', decision: d, title: p?.title ?? '' })
+        break
+      }
+      case 'circuit.component_added':
+        s.circuit = { ...s.circuit, components: upsert(s.circuit.components, e.data, (c) => c.ref === e.data.ref) }
+        mark(`ref:${e.data.ref}`)
+        break
+      case 'circuit.component_removed': {
+        const { ref } = e.data
+        s.circuit = {
+          ...s.circuit,
+          components: s.circuit.components.filter((c) => c.ref !== ref),
+          nets: s.circuit.nets
+            .map((n) => (n.pins.some((p) => p.ref === ref) ? { ...n, pins: n.pins.filter((p) => p.ref !== ref) } : n))
+            .filter((n) => n.pins.length > 0),
+        }
+        break
+      }
+      case 'circuit.net_connected': {
+        const nets = upsert(s.circuit.nets, e.data, (n) => n.name === e.data.name)
+        s.circuit = { ...s.circuit, nets: nets.filter((n) => n.pins.length > 0) }
+        mark(`net:${e.data.name}`)
+        break
+      }
+      case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts); break
+      case 'sim.progress': {
+        const run = e.data.run_id ? s.runs[e.data.run_id] : undefined
+        if (run) s.runs[run.run.id] = { ...run, progress: e.data.fraction, message: e.data.message }
+        patchTool(e.data.call_id, { progress: e.data.fraction, note: e.data.message })
+        break
+      }
+      case 'sim.frame_batch': break // samples go to the frame store
+      case 'sim.completed':
+      case 'calc.completed': setRun(e.data, e.seq, e.ts); break
+      case 'cad.part_created':
+      case 'cad.part_updated':
+        if (!s.parts[e.data.id]) s.partOrder = [...s.partOrder, e.data.id]
+        s.parts[e.data.id] = e.data
+        s.partVersion[e.data.id] = e.seq
+        mark(`part:${e.data.id}`)
+        break
+      case 'assembly.changed': {
+        const known = new Set(s.assembly?.instances.map((i) => i.id))
+        for (const i of e.data.instances) if (!known.has(i.id)) mark(`inst:${i.id}`)
+        s.assembly = e.data
+        s.interference = [] // found on the previous geometry
+        break
+      }
+      case 'error':
+        if (e.data.call_id) patchTool(e.data.call_id, { status: 'error', error: e.data })
+        else s.feed.push({ ...base, kind: 'error', error: e.data })
+        break
+    }
+  }
+  return s
+}

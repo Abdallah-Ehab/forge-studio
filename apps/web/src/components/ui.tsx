@@ -1,0 +1,81 @@
+import { useEffect, useRef, type ReactNode } from 'react'
+import { fmtScalar, prettyUnit, isQuantity } from '@/lib/units'
+import type { Scalar, SimRun } from '@/types/forge'
+
+export function Icon({ name, size = 16, className = '' }: { name: keyof typeof ICONS; size?: number; className?: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className}`} aria-hidden>
+      <path d={ICONS[name]} />
+    </svg>
+  )
+}
+const ICONS = {
+  check: 'M3 8.5l3.2 3.2L13 4.8', cross: 'M4 4l8 8M12 4l-8 8', warn: 'M8 2.5L14.2 13H1.8L8 2.5zM8 6.5v3M8 11.4v.1',
+  play: 'M5 3.2v9.6L12.5 8 5 3.2z', pause: 'M5.5 3.5v9M10.5 3.5v9', back: 'M10.5 3.5L6 8l4.5 4.5M4 3.5v9', next: 'M5.5 3.5L10 8l-4.5 4.5M12 3.5v9',
+  loop: 'M3 8a5 5 0 018.7-3.4L13 6M13 3v3h-3M13 8a5 5 0 01-8.7 3.4L3 10M3 13v-3h3', fit: 'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
+  eye: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 9.8a1.8 1.8 0 100-3.6 1.8 1.8 0 000 3.6z',
+  send: 'M2.5 8h10M8.5 4l4 4-4 4', history: 'M2.8 8a5.2 5.2 0 105.2-5.2c-2 0-3.7 1.1-4.6 2.7M3 2.8v2.9h2.9M8 5.2V8l2 1.4',
+} as const
+
+export function VerdictMark({ run }: { run: Pick<SimRun, 'status' | 'verdict'> }) {
+  if (run.status === 'running') return <span className="busy inline-block size-2.5 rounded-full bg-live" title="Running" />
+  if (run.status === 'cancelled') return <span className="text-dim text-xs">Cancelled</span>
+  if (run.status === 'failed' || run.verdict === 'fail') return <Icon name="cross" className="text-bad" />
+  if (run.verdict === 'warn') return <Icon name="warn" className="text-warn" />
+  return <Icon name="check" className={run.verdict === 'pass' ? 'text-good' : 'text-dim'} />
+}
+
+export function verdictText(run: Pick<SimRun, 'status' | 'verdict'>): string {
+  if (run.status !== 'completed') return { running: 'Running', failed: 'Did not finish', cancelled: 'Cancelled' }[run.status]
+  return run.verdict ? { pass: 'Passed', fail: 'Failed', warn: 'Passed with warnings' }[run.verdict] : 'Done'
+}
+
+/** A physical value: number in the readout face, unit quieter beside it. */
+export function Reading({ v, className = '' }: { v: Scalar | null | undefined; className?: string }) {
+  if (v === null || v === undefined) return <span className="text-dim">Not measured</span>
+  if (!isQuantity(v)) return <span className={typeof v === 'number' ? `font-read text-[0.92em] ${className}` : className}>{fmtScalar(v)}</span>
+  const n = Number(v.value.toPrecision(4))
+  const u = prettyUnit(v.unit)
+  return <span className={`whitespace-nowrap ${className}`}><span className="font-read text-[0.92em]">{n}</span>{u.startsWith('°') ? '' : ' '}<span className="text-soft">{u}</span></span>
+}
+
+export function Empty({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="graticule grid h-full place-items-center p-8">
+      <div className="max-w-md bg-screen px-6 py-4 text-center">
+        <p className="text-lg font-semibold">{title}</p>
+        <p className="mt-1 text-soft">{children}</p>
+      </div>
+    </div>
+  )
+}
+
+export function Segmented<T extends string | number>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded border border-edge2">
+      {options.map((o) => (
+        <button key={o.value} role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
+          className={`min-h-7 px-2.5 text-sm ${o.value === value ? 'bg-ink font-semibold text-screen' : 'bg-raised text-soft hover:text-ink'}`}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Calls `draw` on resize with the element's size, so canvases match device pixels. */
+export function useResize(fn: (w: number, h: number) => void) {
+  const ref = useRef<HTMLDivElement>(null)
+  const cb = useRef(fn)
+  useEffect(() => { cb.current = fn })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const o = new ResizeObserver(() => cb.current(el.clientWidth, el.clientHeight))
+    o.observe(el)
+    return () => o.disconnect()
+  }, [])
+  return ref
+}

@@ -1,1 +1,632 @@
 """Mechanical tools. Register functions with `@tool` from `forge_tools.registry`."""
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Annotated, Literal
+
+from build123d.topology import Shape
+from forge_core.errors import NotFound, ValidationFailed
+from forge_core.files import write_text_atomic
+from forge_core.schemas import (
+    Actuator,
+    Assembly,
+    Id,
+    ImageRef,
+    Joint,
+    Load,
+    Model,
+    Params,
+    Part,
+    PartExports,
+    PartInstance,
+    RelPath,
+    Stage,
+    Transform,
+    content_hash,
+)
+from forge_core.store import ProjectStore
+from forge_core.units import Length, Mass, Quantity
+from forge_mechanical.assembly import (
+    AssemblyMass,
+    InterferenceReport,
+    assembly_mass,
+    check_interference,
+    pose,
+    resolve_positions,
+    sweep_positions,
+    validate_joints,
+)
+from forge_mechanical.geometry import (
+    GlbNode,
+    bounding_box,
+    density_of,
+    load_shape,
+    mass_properties,
+    placed,
+    save_shape,
+    tessellate,
+    write_assembly_glb,
+    write_glb,
+    write_step,
+    write_stl,
+)
+from forge_mechanical.library import GeneratorInfo, generate, list_generators
+from forge_mechanical.render import Axis, Body, View, render_views
+from forge_mechanical.report import GeometryReport, geometry_report
+from forge_mechanical.sandbox import run_script
+from forge_mechanical.stdlib import GENERATORS
+from pydantic import Field
+
+from forge_tools.registry import ToolContext, tool
+
+INTERFERENCE_FILE = ("mechanical", "sim", "interference.json")
+
+
+class NoArgs(Model):
+    """No arguments."""
+
+
+# --- Shared helpers -------------------------------------------------------------------------------
+
+
+def _brep(store: ProjectStore, part_id: str) -> Path:
+    return store.artifact_path("mechanical", "exports", f"{part_id}.brep")
+
+
+def part_shape(store: ProjectStore, part_id: str) -> Shape:
+    path = _brep(store, part_id)
+    if not path.exists():
+        raise NotFound(f"part {part_id!r} has no geometry; create it again")
+    return load_shape(path)
+
+
+def assembly_parts(store: ProjectStore, assembly: Assembly) -> dict[str, Part]:
+    return {part_id: store.load_part(part_id) for part_id in sorted({i.part_id for i in assembly.instances})}
+
+
+def mechanical_design_hash(store: ProjectStore) -> str:
+    """Hash of everything that defines the mechanical design. Exports and names don't affect it."""
+    assembly = store.load_assembly()
+    parts = {}
+    for part_id, part in assembly_parts(store, assembly).items():
+        data = part.model_dump(mode="json", exclude={"exports", "name"})
+        if part.script_path:
+            data["script"] = hashlib.sha256(store.resolve(part.script_path).read_bytes()).hexdigest()
+        parts[part_id] = data
+    return content_hash({"assembly": assembly.model_dump(mode="json"), "parts": parts})
+
+
+# --- Parts ----------------------------------------------------------------------------------------
+
+
+class PartOut(Model):
+    part: Part
+    report: GeometryReport
+    notes: list[str] = Field(description="What the geometry simplifies and what the mass assumes")
+
+
+Source = Annotated[
+    str | None,
+    Field(
+        description="build123d script defining build(...) that returns one shape. Length parameters arrive "
+        "as floats in mm, angles in degrees. It runs isolated: no network, no files."
+    ),
+]
+
+
+def _build(
+    ctx: ToolContext,
+    part_id: str,
+    name: str,
+    generator: str | None,
+    script: str | None,
+    parameters: Params,
+    material: str | None,
+    mass: Quantity | None,
+    component_id: str | None,
+) -> PartOut:
+    """Build, measure and save a part."""
+    if (generator is None) == (script is None):
+        raise ValidationFailed("give exactly one of generator and script")
+    notes: list[str] = []
+    if generator:
+        shape, parameters = generate(generator, parameters)
+        entry = GENERATORS[generator]
+        material = material or entry.default_material
+        if entry.simplified:
+            notes.append(f"Simplified geometry: {entry.simplified}.")
+    else:
+        shape = run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
+        material = material or "pla"
+    density = density_of(material)
+    properties = mass_properties(shape, density, mass)
+    if mass:
+        notes.append("Mass was given; the inertia assumes it is spread evenly through the geometry.")
+    else:
+        notes.append(f"Mass assumes solid {material} at a nominal {density}.")
+
+    ctx.check_cancelled()
+    store = ctx.project
+    script_path = None
+    if script is not None:
+        path = store.artifact_path("mechanical", "parts", f"{part_id}.py")
+        write_text_atomic(path, script)
+        script_path = store.relative(path)
+    save_shape(shape, _brep(store, part_id))
+    glb = store.artifact_path("mechanical", "exports", f"{part_id}.glb")
+    identity = pose(Assembly(instances=[PartInstance(id="part", part_id=part_id)]))["part"]
+    write_glb({part_id: tessellate(shape)}, [GlbNode(part_id, identity)], glb)
+    part = Part(
+        id=part_id,
+        name=name,
+        script_path=script_path,
+        generator=generator,
+        component_id=component_id,
+        parameters=parameters,
+        material=material,
+        mass=properties.mass,
+        center_of_mass=properties.center_of_mass,
+        inertia=properties.inertia,
+        bounding_box=bounding_box(shape),
+        exports=PartExports(glb=store.relative(glb)),
+    )
+    store.save_part(part)
+    return PartOut(part=part, report=geometry_report(shape), notes=notes)
+
+
+class GeneratorsOut(Model):
+    generators: list[GeneratorInfo]
+
+
+@tool(
+    name="cad_list_generators",
+    title="List standard parts",
+    read_only=True,
+    destructive=False,
+    requires_project=False,
+)
+def cad_list_generators(ctx: ToolContext, inp: NoArgs) -> GeneratorsOut:
+    """List the standard-library part generators (gears, pulleys, bearings, fasteners, motor envelopes,
+    brackets, plates, extrusions) with their parameters, defaults, placement and simplifications."""
+    return GeneratorsOut(generators=list_generators())
+
+
+class CreatePartIn(Model):
+    part_id: Id
+    name: str
+    generator: str | None = Field(default=None, description="Name from cad_list_generators")
+    script: Source = None
+    parameters: Params = Field(default_factory=dict)
+    material: str | None = Field(default=None, description="Sets the density used for mass")
+    mass: Mass | None = Field(default=None, description="Known mass, instead of computing it")
+    component_id: Id | None = Field(default=None, description="Parts-library entry this part represents")
+
+
+@tool(
+    name="cad_create_part",
+    title="Create part",
+    read_only=False,
+    destructive=False,
+    stage=Stage.MECH_DESIGN,
+    long_running=True,
+)
+def cad_create_part(ctx: ToolContext, inp: CreatePartIn) -> PartOut:
+    """Create a parametric part from a standard generator or a build123d script. Returns the part with its
+    mass properties and a geometric report. It does not place the part in the assembly."""
+    try:
+        ctx.project.load_part(inp.part_id)
+    except NotFound:
+        pass
+    else:
+        raise ValidationFailed(f"part {inp.part_id!r} already exists; use cad_update_part")
+    out = _build(
+        ctx,
+        inp.part_id,
+        inp.name,
+        inp.generator,
+        inp.script,
+        inp.parameters,
+        inp.material,
+        inp.mass,
+        inp.component_id,
+    )
+    ctx.emit("cad.part_created", out.part)
+    return out
+
+
+class UpdatePartIn(Model):
+    part_id: Id
+    name: str | None = None
+    generator: str | None = Field(default=None, description="Switch to this generator")
+    script: Source = None
+    parameters: Params = Field(default_factory=dict, description="Merged into the current parameters")
+    material: str | None = None
+    mass: Mass | None = None
+
+
+@tool(
+    name="cad_update_part",
+    title="Update part",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+    long_running=True,
+)
+def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
+    """Change a part's parameters, script, generator, material or mass, and rebuild it. Fields left out keep
+    their value, including a mass that was given earlier. Every instance of the part changes. Returns the
+    same as cad_create_part."""
+    store = ctx.project
+    old = store.load_part(inp.part_id)
+    if inp.generator and inp.script:
+        raise ValidationFailed("give at most one of generator and script")
+    generator, script = old.generator, None
+    if old.script_path:
+        script = store.resolve(old.script_path).read_text()
+    if inp.generator:
+        generator, script = inp.generator, None
+    elif inp.script:
+        generator, script = None, inp.script
+    # Another generator has other parameters, so the old ones only carry over if the source stays.
+    keep = old.parameters if generator == old.generator else {}
+    out = _build(
+        ctx,
+        old.id,
+        inp.name or old.name,
+        generator,
+        script,
+        {**keep, **inp.parameters},
+        inp.material or old.material,
+        inp.mass or _given_mass(store, old),
+        old.component_id,
+    )
+    ctx.emit("cad.part_updated", out.part)
+    return out
+
+
+def _given_mass(store: ProjectStore, part: Part) -> Quantity | None:
+    """The part's mass if it was given rather than computed from its material."""
+    if part.mass is None or part.material is None:
+        return part.mass
+    computed = mass_properties(part_shape(store, part.id), density_of(part.material)).mass.m_as("g")
+    return None if abs(part.mass.m_as("g") - computed) < 1e-6 * computed else part.mass
+
+
+class PartRef(Model):
+    part_id: Id
+
+
+class GetPartOut(Model):
+    part: Part
+    script: str | None
+    report: GeometryReport
+
+
+@tool(name="cad_get_part", title="Get part", read_only=True, destructive=False)
+def cad_get_part(ctx: ToolContext, inp: PartRef) -> GetPartOut:
+    """Return a part, its script if it has one, and a structured report of its geometry: size, volume,
+    holes with diameters and positions, bosses and symmetry."""
+    part = ctx.project.load_part(inp.part_id)
+    script = ctx.project.resolve(part.script_path).read_text() if part.script_path else None
+    return GetPartOut(part=part, script=script, report=geometry_report(part_shape(ctx.project, part.id)))
+
+
+# --- Views and exports ----------------------------------------------------------------------------
+
+
+class RenderIn(Model):
+    part_id: Id | None = Field(default=None, description="A single part; leave out for the assembly")
+    views: Annotated[list[View], Field(min_length=1, max_length=8)] = Field(
+        default_factory=lambda: ["iso", "front", "top", "section"]
+    )
+    section_axis: Axis = "x"
+    section_at: Length | None = Field(default=None, description="Plane position; default is the middle")
+    joint_positions: dict[str, Quantity] = Field(default_factory=dict, description="Pose of the assembly")
+
+
+class RenderedBody(Model):
+    id: str
+    part_id: Id
+    report: GeometryReport = Field(description="In assembly coordinates")
+
+
+class RenderOut(Model):
+    images: list[ImageRef]
+    bodies: list[RenderedBody]
+
+
+@tool(name="cad_render_views", title="Render views", read_only=True, destructive=False, long_running=True)
+def cad_render_views(ctx: ToolContext, inp: RenderIn) -> RenderOut:
+    """Render PNG views of one part or of the assembly, with axes and a scale bar, plus a structured
+    geometric report of the same bodies for models that can't see images. Section views show cut material
+    in red. The front view looks along +Y, the right view along -X."""
+    store = ctx.project
+    if inp.part_id:
+        store.load_part(inp.part_id)
+        assembly = Assembly(instances=[PartInstance(id=inp.part_id, part_id=inp.part_id)])
+    else:
+        assembly = store.load_assembly()
+    shapes = {p: part_shape(store, p) for p in {i.part_id for i in assembly.instances}}
+    matrices = pose(assembly, resolve_positions(assembly, inp.joint_positions))
+    bodies = [Body(i.id, shapes[i.part_id], matrices[i.id]) for i in assembly.instances]
+    prefix = f"part_{inp.part_id}" if inp.part_id else "assembly"
+    paths = render_views(
+        bodies,
+        inp.views,
+        store.artifact_path("mechanical", "exports", "views", "x").parent,
+        prefix,
+        section_axis=inp.section_axis,
+        section_at=inp.section_at.m_as("mm") if inp.section_at else None,
+    )
+    ctx.check_cancelled()
+    return RenderOut(
+        images=[ImageRef(path=store.relative(p), caption=f"{prefix}, {v} view") for v, p in paths.items()],
+        bodies=[
+            RenderedBody(id=i.id, part_id=i.part_id, report=geometry_report(placed(b.shape, b.matrix)))
+            for i, b in zip(assembly.instances, bodies, strict=True)
+        ],
+    )
+
+
+class ExportIn(Model):
+    part_ids: list[Id] | None = Field(default=None, description="Default: every part of the project")
+    formats: Annotated[list[Literal["step", "stl", "glb"]], Field(min_length=1)] = Field(
+        default_factory=lambda: ["step", "stl"]
+    )
+    assembly_glb: bool = Field(default=False, description="Also write the assembly as one GLB")
+
+
+class ExportOut(Model):
+    files: list[RelPath]
+
+
+@tool(name="cad_export", title="Export CAD files", read_only=True, destructive=False, long_running=True)
+def cad_export(ctx: ToolContext, inp: ExportIn) -> ExportOut:
+    """Write STEP (mm), STL (mm) or GLB (metres, Y-up) files for parts, and optionally one GLB of the whole
+    assembly with part and instance ids. Returns the file paths. It does not change the design."""
+    store = ctx.project
+    ids = inp.part_ids if inp.part_ids is not None else [p.id for p in store.list_parts()]
+    files: list[str] = []
+    for n, part_id in enumerate(ids):
+        ctx.check_cancelled()
+        ctx.progress(n / max(len(ids), 1), f"exporting {part_id}")
+        part, shape = store.load_part(part_id), part_shape(store, part_id)
+        for kind in dict.fromkeys(inp.formats):
+            path = store.artifact_path("mechanical", "exports", f"{part_id}.{kind}")
+            if kind == "step":
+                write_step(shape, path)
+            elif kind == "stl":
+                write_stl(shape, path)
+            setattr(part.exports, kind, store.relative(path))  # the GLB exists since the part was built
+            files.append(store.relative(path))
+        store.save_part(part)
+    if inp.assembly_glb:
+        assembly = store.load_assembly()
+        shapes = {p: part_shape(store, p) for p in {i.part_id for i in assembly.instances}}
+        path = store.artifact_path("mechanical", "exports", "assembly", "assembly.glb")
+        write_assembly_glb(assembly, shapes, path)
+        files.append(store.relative(path))
+    return ExportOut(files=files)
+
+
+# --- Assembly -------------------------------------------------------------------------------------
+
+
+class AssemblyOut(Model):
+    assembly: Assembly
+
+
+class AssemblyInfoOut(Model):
+    assembly: Assembly
+    parts: list[Part]
+    mass: AssemblyMass | None
+
+
+def _check(assembly: Assembly) -> None:
+    """Validate the edited assembly before it is saved."""
+    validate_joints(Assembly.model_validate(assembly.model_dump()))
+
+
+def _saved(ctx: ToolContext) -> AssemblyOut:
+    assembly = ctx.project.load_assembly()
+    ctx.emit("assembly.changed", assembly)
+    return AssemblyOut(assembly=assembly)
+
+
+def _find[T: PartInstance | Joint | Actuator | Load](items: list[T], item_id: str, what: str) -> T:
+    for item in items:
+        if item.id == item_id:
+            return item
+    raise NotFound(f"no {what} {item_id!r}", {"known": [i.id for i in items]})
+
+
+@tool(name="assembly_get", title="Get assembly", read_only=True, destructive=False)
+def assembly_get(ctx: ToolContext, inp: NoArgs) -> AssemblyInfoOut:
+    """Return the assembly (instances, joints, actuators, loads), the parts it uses, and its total mass and
+    centre of mass, with and without payload loads."""
+    assembly = ctx.project.load_assembly()
+    parts = assembly_parts(ctx.project, assembly)
+    mass = assembly_mass(assembly, parts) if assembly.instances else None
+    return AssemblyInfoOut(assembly=assembly, parts=list(parts.values()), mass=mass)
+
+
+@tool(
+    name="assembly_add_part",
+    title="Add part to assembly",
+    read_only=False,
+    destructive=False,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_add_part(ctx: ToolContext, inp: PartInstance) -> AssemblyOut:
+    """Place an instance of a part. The transform is its pose in assembly coordinates (Z up) with every
+    joint at 0. The same part can be placed several times under different instance ids."""
+    ctx.project.load_part(inp.part_id)
+    with ctx.project.edit_assembly() as assembly:
+        assembly.instances.append(inp)
+        _check(assembly)
+    return _saved(ctx)
+
+
+class MovePartIn(Model):
+    instance_id: Id
+    transform: Transform
+
+
+@tool(
+    name="assembly_move_part",
+    title="Move part",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_move_part(ctx: ToolContext, inp: MovePartIn) -> AssemblyOut:
+    """Replace the pose of one instance. Joints keep their own position, and other instances stay."""
+    with ctx.project.edit_assembly() as assembly:
+        _find(assembly.instances, inp.instance_id, "instance").transform = inp.transform
+        _check(assembly)
+    return _saved(ctx)
+
+
+@tool(
+    name="assembly_add_joint",
+    title="Add joint",
+    read_only=False,
+    destructive=False,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_add_joint(ctx: ToolContext, inp: Joint) -> AssemblyOut:
+    """Connect two instances with a fixed, revolute or prismatic joint, or couple two existing joints with a
+    gear, belt or screw. Origin and axis are in assembly coordinates with every joint at 0. The joints must
+    form a tree: an instance can be the child of one joint only."""
+    with ctx.project.edit_assembly() as assembly:
+        assembly.joints.append(inp)
+        _check(assembly)
+    return _saved(ctx)
+
+
+@tool(
+    name="assembly_set_actuator",
+    title="Set actuator",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_set_actuator(ctx: ToolContext, inp: Actuator) -> AssemblyOut:
+    """Add an actuator to a joint, or replace the one with the same id, e.g. with another motor or gear
+    ratio. Torque and speed are at the motor shaft, before gear_ratio."""
+    with ctx.project.edit_assembly() as assembly:
+        assembly.actuators = [a for a in assembly.actuators if a.id != inp.id] + [inp]
+        if [a.joint_id for a in assembly.actuators].count(inp.joint_id) > 1:
+            raise ValidationFailed(f"joint {inp.joint_id!r} already has another actuator")
+        joint = _find(assembly.joints, inp.joint_id, "joint")
+        if joint.kind not in ("revolute", "prismatic"):
+            raise ValidationFailed(f"joint {joint.id!r} is {joint.kind}, so it can't be actuated")
+        _check(assembly)
+    return _saved(ctx)
+
+
+@tool(
+    name="assembly_set_load",
+    title="Set load",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_set_load(ctx: ToolContext, inp: Load) -> AssemblyOut:
+    """Add a payload mass, force or torque to an instance, or replace the load with the same id."""
+    with ctx.project.edit_assembly() as assembly:
+        assembly.loads = [x for x in assembly.loads if x.id != inp.id] + [inp]
+        _check(assembly)
+    return _saved(ctx)
+
+
+class RemoveIn(Model):
+    kind: Literal["instance", "joint", "actuator", "load"]
+    id: Id
+
+
+@tool(
+    name="assembly_remove",
+    title="Remove from assembly",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_remove(ctx: ToolContext, inp: RemoveIn) -> AssemblyOut:
+    """Remove an instance, joint, actuator or load, along with everything that refers to it. The part itself
+    stays in the project."""
+    with ctx.project.edit_assembly() as a:
+        items = {"instance": a.instances, "joint": a.joints, "actuator": a.actuators, "load": a.loads}
+        _find(items[inp.kind], inp.id, inp.kind)
+        if inp.kind == "actuator":
+            a.actuators = [x for x in a.actuators if x.id != inp.id]
+        elif inp.kind == "load":
+            a.loads = [x for x in a.loads if x.id != inp.id]
+        else:
+            gone = {inp.id} if inp.kind == "joint" else set()
+            if inp.kind == "instance":
+                a.instances = [x for x in a.instances if x.id != inp.id]
+                a.loads = [x for x in a.loads if x.instance_id != inp.id]
+                gone |= {j.id for j in a.joints if inp.id in (j.parent, j.child)}
+            gone |= {j.id for j in a.joints if {j.driver_joint_id, j.driven_joint_id} & gone}
+            a.joints = [x for x in a.joints if x.id not in gone]
+            a.actuators = [x for x in a.actuators if x.joint_id not in gone]
+        _check(a)
+    return _saved(ctx)
+
+
+class InterferenceIn(Model):
+    sweep_steps: Annotated[int, Field(ge=1, le=37)] = Field(
+        default=7, description="Poses per limited joint, moved one at a time; 1 checks the home pose only"
+    )
+    ignore_pairs: list[Annotated[list[Id], Field(min_length=2, max_length=2)]] = Field(
+        default_factory=list, description="Instance pairs that overlap on purpose, e.g. a press fit"
+    )
+    min_clearance: Length | None = Field(default=None, description="Also list pairs closer than this")
+
+
+class InterferenceOut(Model):
+    report: InterferenceReport
+    design_hash: str
+
+
+@tool(
+    name="assembly_check_interference",
+    title="Check interference",
+    read_only=True,
+    destructive=False,
+    long_running=True,
+)
+def assembly_check_interference(ctx: ToolContext, inp: InterferenceIn) -> InterferenceOut:
+    """Intersect every pair of instances, at home and through each joint's range. Returns the overlapping
+    pairs with volume, position and pose. Joints move one at a time, so collisions that need two joints
+    away from home are not found. The result is kept as evidence for the final design gate."""
+    store = ctx.project
+    assembly = store.load_assembly()
+    if not assembly.instances:
+        raise ValidationFailed("the assembly is empty")
+    design_hash = mechanical_design_hash(store)
+    shapes = {p: part_shape(store, p) for p in {i.part_id for i in assembly.instances}}
+
+    def on_pose(done: int, total: int) -> None:
+        ctx.check_cancelled()
+        ctx.progress(done / total, f"pose {done} of {total}")
+
+    report = check_interference(
+        assembly,
+        shapes,
+        poses=sweep_positions(assembly, inp.sweep_steps),
+        ignore=[(a, b) for a, b in inp.ignore_pairs],
+        min_clearance=inp.min_clearance,
+        on_pose=on_pose,
+    )
+    out = InterferenceOut(report=report, design_hash=design_hash)
+    write_text_atomic(store.artifact_path(*INTERFERENCE_FILE), out.model_dump_json(indent=2) + "\n")
+    return out
+
+
+def load_interference(store: ProjectStore) -> InterferenceOut | None:
+    """The last interference check, if any."""
+    path = store.resolve(*INTERFERENCE_FILE)
+    return InterferenceOut.model_validate(json.loads(path.read_text())) if path.exists() else None

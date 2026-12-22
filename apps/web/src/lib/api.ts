@@ -1,0 +1,71 @@
+import type { Gate, Project, ToolError, ToolSpec } from '@/types/forge'
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
+    super(message)
+  }
+}
+
+export type Fetcher = (path: string, init?: RequestInit) => Promise<Response>
+
+export interface DecisionBody {
+  decision: 'approve' | 'reject'; proposal_id: string; option_id?: string; feedback?: string
+}
+
+export class Api {
+  constructor(private readonly fetcher: Fetcher = (p, i) => fetch(p, i)) {}
+
+  private async req<T>(path: string, body?: unknown): Promise<T> {
+    let res: Response
+    try {
+      res = await this.fetcher(path, body === undefined ? undefined : {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      })
+    } catch {
+      throw new ApiError(0, 'Unreachable', 'Forge isn’t reachable. Check that `forge serve` is running.')
+    }
+    if (!res.ok) {
+      const raw = (await res.json().catch(() => null)) as (Partial<ToolError> & { detail?: unknown }) | null
+      const nested = typeof raw?.detail === 'object' && raw.detail ? (raw.detail as Partial<ToolError>) : null
+      const e = nested ?? raw
+      const fallback = typeof raw?.detail === 'string' ? raw.detail : `Request failed (${res.status}).`
+      // A proxy answers 502 to 504 when the backend is down.
+      if (res.status >= 502 && res.status <= 504 && !e?.code) {
+        throw new ApiError(res.status, 'Unreachable', 'Forge isn’t reachable. Check that `forge serve` is running.')
+      }
+      throw new ApiError(res.status, e?.code ?? 'Error', e?.message ?? fallback, e?.details)
+    }
+    return (await res.json()) as T
+  }
+
+  projects(): Promise<Project[]> { return this.req('/api/projects') }
+  createProject(name: string, description: string): Promise<Project> {
+    return this.req('/api/projects', { name, description })
+  }
+  project(id: string): Promise<Project> { return this.req(`/api/projects/${encodeURIComponent(id)}`) }
+  tools(): Promise<ToolSpec[]> { return this.req('/api/tools') }
+  callTool(id: string, name: string, args: unknown): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/tools/${name}`, args)
+  }
+  decide(id: string, gate: Gate, body: DecisionBody): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/gates/${gate}/decision`, body)
+  }
+  /** Goes back to before an approved gate. Later work is kept but marked out of date. */
+  reopen(id: string, gate: Gate, feedback?: string): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/gates/${gate}/reopen`, { feedback: feedback || null })
+  }
+  sendMessage(id: string, text: string): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/messages`, { text })
+  }
+  async file(id: string, path: string): Promise<ArrayBuffer> {
+    const res = await this.fetcher(fileUrl(id, path))
+    if (!res.ok) throw new ApiError(res.status, 'NotFound', `Couldn’t load ${path}.`)
+    return res.arrayBuffer()
+  }
+}
+
+export function fileUrl(id: string, path: string): string {
+  return `/api/projects/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`
+}
+
+export const browserApi = new Api()

@@ -248,8 +248,8 @@ B1 VCC GND I=({IRUN}+{LOADF}*({ISTALL}-{IRUN}))*V(VCC,GND)/{VNOM}
 .ends
 
 * ---- Power --------------------------------------------------------------------------------------
-.subckt forge_supply P N VNOM=5 RS=10m
-V1 a N {VNOM}
+.subckt forge_supply P N VNOM=5 RS=10m ACMAG=0
+V1 a N DC {VNOM} AC {ACMAG}
 R1 a P {RS}
 .ends
 .subckt forge_supply_ramp P N VNOM=5 RS=10m TRISE=1m

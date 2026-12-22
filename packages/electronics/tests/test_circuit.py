@@ -1,0 +1,51 @@
+import pytest
+from forge_core.errors import Conflict, NotFound, ValidationFailed
+from forge_core.schemas import Circuit, PinRef
+from forge_core.units import q
+from forge_electronics.circuit import add_component, connect, disconnect, net_of, remove_component
+from forge_electronics.reference import rc
+
+
+def test_refs_are_assigned_by_kind() -> None:
+    c = Circuit()
+    parts = ["resistor-generic", "resistor-generic", "capacitor-ceramic-generic", "1n4007", "irlz44n"]
+    parts += ["esp32-devkitc-32e", "ams1117-3.3", "pololu-1101", "meanwell-gst60a12"]
+    assert [add_component(c, p).ref for p in parts] == ["R1", "R2", "C1", "D1", "Q1", "U1", "U2", "M1", "PS1"]
+
+
+def test_add_rejects_bad_input() -> None:
+    c = rc()
+    with pytest.raises(Conflict):
+        add_component(c, "resistor-generic", "r1")
+    with pytest.raises(NotFound):
+        add_component(c, "no-such-part")
+    with pytest.raises(ValidationFailed):
+        add_component(c, "resistor-generic", value=q("1 V"))
+    with pytest.raises(ValidationFailed):
+        add_component(c, "resistor-generic", value=4700)
+    with pytest.raises(ValidationFailed):
+        add_component(c, "irlz44n", value=q("1 ohm"))
+    with pytest.raises(ValidationFailed):
+        add_component(c, "resistor-generic", "R.9")
+
+
+def test_connect_never_moves_a_pin_silently() -> None:
+    c = rc()
+    with pytest.raises(Conflict):
+        connect(c, "GND", [PinRef(ref="R1", pin="2")])
+    with pytest.raises(NotFound):
+        connect(c, "OUT", [PinRef(ref="R1", pin="9")])
+    with pytest.raises(Conflict):
+        connect(c, "out", [])
+    connect(c, "OUT", [PinRef(ref="R1", pin="2")])
+    assert len(next(n for n in c.nets if n.name == "OUT").pins) == 2
+
+
+def test_disconnect_and_remove_clean_up() -> None:
+    c = rc()
+    disconnect(c, [PinRef(ref="R1", pin="1")])
+    assert net_of(c, "R1", "1") is None
+    remove_component(c, "PS1")
+    assert "IN" not in {n.name for n in c.nets}
+    assert c.rails == []
+    Circuit.model_validate(c.model_dump())
