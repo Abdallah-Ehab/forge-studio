@@ -129,7 +129,12 @@ class Requirement(Model):
     tolerance: Quantity | None = Field(default=None, description="Absolute, or relative when the unit is %")
     priority: Literal["must", "should", "could"] = "must"
     source: Literal["user", "ai"] = "ai"
-    tags: list[str] = Field(default_factory=list, description="`electrical` ones need evidence at G2")
+    tags: list[str] = Field(
+        default_factory=list,
+        description="Which gates check this requirement. `electrical`: G2 needs a passing circuit simulation "
+        "that checks it. `motion`: G4 needs a passing motion run that measures it (speed, range, payload and "
+        "the like). With neither tag, those gates don't check it.",
+    )
 
 
 class ProposalOption(Model):

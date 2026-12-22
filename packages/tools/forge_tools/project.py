@@ -118,7 +118,7 @@ class Requirements(Model):
 )
 def requirements_set(ctx: ToolContext, inp: Requirements) -> Requirements:
     """Replace the project's whole requirements list and return it. Requirements that are not in the new
-    list are removed. Tag a requirement `electrical` if a circuit simulation has to prove it."""
+    list are removed. Each requirement's `tags` decide whether gates G2 and G4 check it."""
     ctx.project.save_requirements(inp.requirements)
     ctx.emit("requirements.changed", {"requirements": [r.model_dump(mode="json") for r in inp.requirements]})
     return inp
