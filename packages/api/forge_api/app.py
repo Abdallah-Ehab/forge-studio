@@ -1,0 +1,183 @@
+"""REST and WebSocket API. Thin by design: every capability is a tool in `forge_tools`."""
+
+import mimetypes
+import threading
+from collections.abc import AsyncIterator, Iterable
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+import anyio
+from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from forge_core.errors import ForgeError, NotFound
+from forge_core.event_types import UserMessage
+from forge_core.schemas import Decision, Event, Gate, Id, Model, Project
+from forge_core.store import Workspace
+from forge_core.workflow import decide, reopen
+from forge_tools.registry import ToolContext, all_tools, call_tool, load_tools
+from starlette.exceptions import HTTPException
+from starlette.websockets import WebSocketState
+
+from forge_api.security import LocalOnlyMiddleware
+
+STATUS = {
+    "ValidationFailed": 422,
+    "SimFailed": 422,
+    "SandboxViolation": 422,
+    "NotFound": 404,
+    "Conflict": 409,
+    "Cancelled": 409,
+    "GateLocked": 423,
+}
+WS_NOT_FOUND = 4404
+
+mimetypes.add_type("model/gltf-binary", ".glb")
+mimetypes.add_type("model/stl", ".stl")
+mimetypes.add_type("model/step", ".step")
+
+
+class ProjectCreateBody(Model):
+    name: str
+    description: str = ""
+
+
+class DecisionBody(Model):
+    decision: Literal["approve", "reject"]
+    proposal_id: Id
+    option_id: Id | None = None
+    feedback: str | None = None
+
+
+class ReopenBody(Model):
+    feedback: str | None = None
+
+
+def _error(status: int, code: str, message: str, details: dict[str, Any]) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message, "details": details}, status_code=status)
+
+
+def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[str] = ()) -> FastAPI:
+    projects = workspace or Workspace()
+    load_tools()  # also registers the evidence validators that gate decisions need
+    running: set[threading.Event] = set()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        yield
+        for cancel in list(running):
+            cancel.set()
+
+    app = FastAPI(title="Forge", lifespan=lifespan)
+    app.add_middleware(LocalOnlyMiddleware, extra_origins=allowed_origins)
+
+    @app.exception_handler(ForgeError)
+    async def forge_error(request: Request, exc: ForgeError) -> JSONResponse:
+        return JSONResponse(exc.to_dict(), status_code=STATUS.get(exc.code, 500))
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in exc.errors()]
+        return _error(422, "ValidationFailed", "invalid request", {"errors": errors})
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+        return _error(
+            exc.status_code, "NotFound" if exc.status_code == 404 else "HttpError", str(exc.detail), {}
+        )
+
+    def run_tool(name: str, args: dict[str, Any], project_id: str | None) -> dict[str, Any]:
+        cancel = threading.Event()
+        running.add(cancel)
+        try:
+            return call_tool(name, args, ToolContext(projects, project_id, actor="user", cancel=cancel))
+        finally:
+            running.discard(cancel)
+
+    # Plain `def` routes run in a worker thread, because tools and file access block.
+
+    @app.get("/api/projects")
+    def list_projects() -> list[Project]:
+        return projects.list()
+
+    @app.post("/api/projects", status_code=201)
+    def create_project(body: ProjectCreateBody) -> Project:
+        return Project.model_validate(run_tool("project_create", body.model_dump(), None)["project"])
+
+    @app.get("/api/projects/{project_id}")
+    def get_project(project_id: str) -> Project:
+        return projects.open(project_id).load_project()
+
+    @app.get("/api/tools")
+    def list_tools() -> list[dict[str, Any]]:
+        return [spec.to_dict() for spec in all_tools()]
+
+    @app.post("/api/projects/{project_id}/tools/{name}")
+    def run_project_tool(
+        project_id: str, name: str, args: Annotated[dict[str, Any] | None, Body()] = None
+    ) -> dict[str, Any]:
+        return run_tool(name, args or {}, project_id)
+
+    @app.post("/api/projects/{project_id}/gates/{gate}/decision")
+    def decide_gate(project_id: str, gate: Gate, body: DecisionBody) -> Decision:
+        """The user's approval or rejection. The only way past a gate."""
+        return decide(projects.open(project_id), gate, **body.model_dump())
+
+    @app.post("/api/projects/{project_id}/gates/{gate}/reopen")
+    def reopen_gate(project_id: str, gate: Gate, body: ReopenBody | None = None) -> Decision:
+        """The user goes back to before an approved gate."""
+        return reopen(projects.open(project_id), gate, body.feedback if body else None)
+
+    @app.post("/api/projects/{project_id}/messages", status_code=201)
+    def send_message(project_id: str, body: UserMessage) -> Event:
+        return projects.open(project_id).events.append("user.message", body, "user")
+
+    @app.get("/api/projects/{project_id}/files/{path:path}")
+    def get_file(project_id: str, path: str) -> FileResponse:
+        store = projects.open(project_id)
+        file = store.resolve(path)
+        if not file.is_file() or any(p.startswith(".") for p in file.relative_to(store.root).parts):
+            raise NotFound("file not found", {"path": path})
+        media_type = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        # Project files are AI-written. Without the sandbox, a script in an HTML or SVG file would run on
+        # this origin and could approve a gate.
+        headers = {
+            "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-cache",
+        }
+        return FileResponse(file, media_type=media_type, headers=headers)
+
+    @app.websocket("/ws/projects/{project_id}")
+    async def stream(socket: WebSocket, project_id: str, since: Annotated[int, Query(ge=0)] = 0) -> None:
+        await socket.accept()
+        try:
+            store = projects.open(project_id)
+        except NotFound as exc:
+            await socket.close(WS_NOT_FOUND, exc.message)
+            return
+
+        async with anyio.create_task_group() as tasks:
+
+            async def cancel_on_disconnect() -> None:
+                with suppress(WebSocketDisconnect):
+                    while True:
+                        await socket.receive()
+                        if socket.client_state is WebSocketState.DISCONNECTED:
+                            break
+                tasks.cancel_scope.cancel()
+
+            tasks.start_soon(cancel_on_disconnect)
+            with suppress(WebSocketDisconnect):
+                async for event in store.events.follow(since):
+                    await socket.send_text(event.model_dump_json())
+            tasks.cancel_scope.cancel()
+
+    return app
+
+
+def mount_web(app: FastAPI, web_dir: Path) -> None:
+    """Serve a built UI at `/`. Call it last: it catches every path that isn't a route yet."""
+    app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")

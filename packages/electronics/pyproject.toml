@@ -6,6 +6,9 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "forge-core",
     "forge-parts",
+    "cffi>=1.17",
+    "numpy>=2",
+    "pydantic>=2.10",
 ]
 
 [build-system]

@@ -659,14 +659,20 @@ name = "forge-electronics"
 version = "0.1.0"
 source = { editable = "packages/electronics" }
 dependencies = [
+    { name = "cffi" },
     { name = "forge-core" },
     { name = "forge-parts" },
+    { name = "numpy" },
+    { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "cffi", specifier = ">=1.17" },
     { name = "forge-core", editable = "packages/core" },
     { name = "forge-parts", editable = "packages/parts" },
+    { name = "numpy", specifier = ">=2" },
+    { name = "pydantic", specifier = ">=2.10" },
 ]
 
 [[package]]
@@ -752,10 +758,16 @@ version = "0.1.0"
 source = { editable = "packages/parts" }
 dependencies = [
     { name = "forge-core" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "forge-core", editable = "packages/core" }]
+requires-dist = [
+    { name = "forge-core", editable = "packages/core" },
+    { name = "pydantic", specifier = ">=2.10" },
+    { name = "pyyaml", specifier = ">=6" },
+]
 
 [[package]]
 name = "forge-physics"
