@@ -27,6 +27,51 @@ test('a circuit simulated by ngspice', async ({ page }) => {
   await expect(page.getByText(/no current data/)).toHaveCount(0) // every wire has its current channels
 })
 
+test('the live circuit reacts to its switch and sliders', async ({ page }) => {
+  await page.goto(`${BASE}/?project=button-light`)
+  await openTab(page, 'Live circuit')
+  const bench = page.getByTestId('bench')
+  const problems = page.getByRole('region', { name: 'Problems' })
+  const button = page.locator('[data-ref=SW1]')
+  await expect(problems).toContainText('No limits exceeded')
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('switch', { name: /^SW1/ })).toHaveText('Pressed')
+  await expect(bench).toHaveAttribute('data-busy', 'false')
+
+  const volts = page.getByRole('slider', { name: /^PS1/ })
+  await volts.fill('12')
+  await expect(problems).toContainText(/D1 current: .* where the limit is/)
+  await expect(page.getByRole('radio', { name: '20 ms' })).toBeChecked()
+
+  await page.reload() // the copy is saved
+  await openTab(page, 'Live circuit')
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Start over' }).click()
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await expect(problems).toContainText('No limits exceeded')
+
+  // The held button is only pressed while it is held.
+  const hold = page.getByRole('button', { name: /^Hold SW1/ })
+  await hold.focus()
+  await page.keyboard.down('Space')
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.up('Space')
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('the live circuit drives a motor from controller pins', async ({ page }) => {
+  await page.goto(`${BASE}/?project=motor-bench`)
+  await openTab(page, 'Live circuit')
+  await page.getByRole('radio', { name: 'PWM' }).or(page.getByRole('button', { name: 'PWM' })).first().click()
+  await expect(page.getByRole('slider', { name: /duty$/ })).toBeVisible()
+  await expect(page.getByTestId('bench')).toHaveAttribute('data-busy', 'false')
+  await expect(page.getByRole('region', { name: 'Problems' })).not.toContainText('wasn’t')
+  await expect(page.getByTestId('scope-A')).toContainText(/M1\s*-?[\d.]+ m?A/) // the clock runs
+  await page.screenshot({ path: 'test-results/bench-motor.png' })
+})
+
 test('files download without any agent', async ({ page }) => {
   await page.goto(`${BASE}/?project=real-output`)
   await page.getByRole('button', { name: 'Download files' }).click()

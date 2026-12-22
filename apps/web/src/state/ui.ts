@@ -6,6 +6,7 @@ export const TABS = [
   { id: 'requirements', label: 'Requirements' },
   { id: 'schematic', label: 'Schematic' },
   { id: 'circuit', label: 'Circuit sim' },
+  { id: 'bench', label: 'Live circuit' },
   { id: 'mechanism', label: 'Mechanism' },
   { id: 'cad', label: '3D model' },
   { id: 'motion', label: 'Motion sim' },

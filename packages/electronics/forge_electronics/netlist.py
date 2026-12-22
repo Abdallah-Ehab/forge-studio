@@ -6,11 +6,12 @@ the stimuli.
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Self
 
 from forge_core.errors import ValidationFailed
-from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Net, PinId, PinRef, Ref
+from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Net, Params, PinId, PinRef, Ref
 from forge_core.units import Duration, Quantity
 from forge_parts import get_part, spice_library_path
 from pydantic import Field, FiniteFloat, model_validator
@@ -125,6 +126,16 @@ class Analysis(Model):
         return 0.0
 
 
+@dataclass(frozen=True)
+class Step:
+    """Settings that change during a transient. The run starts settled with the old ones."""
+
+    at: float
+    """Seconds."""
+    before: Mapping[str, Params]
+    """Old parameter values by ref. The circuit holds the new ones."""
+
+
 @dataclass
 class Netlist:
     text: str
@@ -160,8 +171,9 @@ class _Names:
 
 
 class _Builder:
-    def __init__(self, circuit: Circuit, analysis: Analysis) -> None:
+    def __init__(self, circuit: Circuit, analysis: Analysis, step: Step | None = None) -> None:
         self.circuit = circuit
+        self.step = step
         self.analysis = analysis
         self.names = _Names()
         self.lines: list[str] = []
@@ -355,6 +367,18 @@ class _Builder:
         if self.analysis.is_averaged and self._has_model(spice.path, f"{model}_avg"):
             model = f"{model}_avg"
             values["VLOGIC"] = self.logic_voltage
+        if self.step and instance.ref in self.step.before:
+            old = instance.model_copy(
+                update={"params": {**instance.params, **self.step.before[instance.ref]}}
+            )
+            changed = {
+                f"{key}0": self.number(old, part, str(source).removeprefix("$"))
+                for key, source in spice.params.items()
+                if str(source).removeprefix("$") in self.step.before[instance.ref]
+            }
+            if changed and self._has_model(spice.path, f"{model}_live"):
+                model = f"{model}_live"
+                values |= changed | {"T0": self.step.at}
         settings = "".join(f" {k}={_num(v)}" for k, v in values.items())
         self.lines.append(f"{self.names.take(f'x_{name}_model')} {ordered} {model}{settings}")
 
@@ -603,6 +627,6 @@ def _si(value: Quantity) -> float:
     raise ValidationFailed(f"no SPICE unit for {value}")
 
 
-def build_netlist(circuit: Circuit, analysis: Analysis) -> Netlist:
+def build_netlist(circuit: Circuit, analysis: Analysis, step: Step | None = None) -> Netlist:
     """Generate the netlist. Raises ValidationFailed, naming what is missing, if a part can't be simulated."""
-    return _Builder(circuit, analysis).build()
+    return _Builder(circuit, analysis, step).build()

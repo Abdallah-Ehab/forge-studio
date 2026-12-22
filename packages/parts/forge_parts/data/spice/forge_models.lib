@@ -261,6 +261,10 @@ R1 a P {RS}
 V1 a N PWL(0 0 {TRISE} {VNOM})
 R1 a P {RS}
 .ends
+.subckt forge_supply_live P N VNOM=5 VNOM0=5 RS=10m T0=1m
+V1 a N PWL(0 {VNOM0} {T0} {VNOM0} {T0+10u} {VNOM})
+R1 a P {RS}
+.ends
 .subckt forge_ldo VIN GN OUT VNOM=3.3 VDROP=1.3 ILIM=1 IQ=5m
 * The corner at VIN = VDROP is rounded; a sharp one stopped the solver while supplies ramp up.
 Bt t 0 V=min({VNOM},0.5*(V(VIN,GN)-{VDROP}+sqrt((V(VIN,GN)-{VDROP})*(V(VIN,GN)-{VDROP})+1e-4)))
@@ -303,6 +307,11 @@ D1 S D dm
 R1 A W {max(R*POS,0.1)}
 R2 W B {max(R*(1-POS),0.1)}
 .ends
+* The _live variants change one setting at T0, from KEY0 to KEY.
+.subckt forge_pot_live A W B R=10k POS=0.5 POS0=0.5 T0=1m
+R1 A W R='max({R}*({POS0}+({POS}-{POS0})*min(max((time-{T0})/10u,0),1)),0.1)'
+R2 W B R='max({R}*(1-{POS0}-({POS}-{POS0})*min(max((time-{T0})/10u,0),1)),0.1)'
+.ends
 .subckt forge_open_drain_sensor VCC OUT GN RON=22 IQ=3m ON=0
 Ro OUT GN {ON > 0.5 ? RON : 10meg}
 Xq VCC GN forge_load IQ={IQ}
@@ -313,4 +322,15 @@ R2 COM NC {ON > 0.5 ? 100meg : RC}
 .ends
 .subckt forge_spst A B RC=100m ON=0
 R1 A B {ON > 0.5 ? RC : 100meg}
+.ends
+.subckt forge_spdt_live COM NO NC RC=30m ON=0 ON0=0 T0=1m
+R1 COM NO R='1e8*exp(ln({RC}/1e8)*({ON0 > 0.5 ? 1 : 0}+({ON > 0.5 ? 1 : 0}-{ON0 > 0.5 ? 1 : 0})*min(max((time-{T0})/10u,0),1)))'
+R2 COM NC R='1e8*exp(ln({RC}/1e8)*({ON0 > 0.5 ? 0 : 1}+({ON > 0.5 ? 0 : 1}-{ON0 > 0.5 ? 0 : 1})*min(max((time-{T0})/10u,0),1)))'
+.ends
+.subckt forge_spst_live A B RC=100m ON=0 ON0=0 T0=1m
+R1 A B R='1e8*exp(ln({RC}/1e8)*({ON0 > 0.5 ? 1 : 0}+({ON > 0.5 ? 1 : 0}-{ON0 > 0.5 ? 1 : 0})*min(max((time-{T0})/10u,0),1)))'
+.ends
+.subckt forge_open_drain_sensor_live VCC OUT GN RON=22 IQ=3m ON=0 ON0=0 T0=1m
+Ro OUT GN R='1e8*exp(ln({RON}/1e8)*({ON0 > 0.5 ? 1 : 0}+({ON > 0.5 ? 1 : 0}-{ON0 > 0.5 ? 1 : 0})*min(max((time-{T0})/10u,0),1)))'
+Xq VCC GN forge_load IQ={IQ}
 .ends

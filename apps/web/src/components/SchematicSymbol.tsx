@@ -18,13 +18,13 @@ function Body({ p }: { p: Placed }) {
     )
     case 'motor': return <>{lead(40, 20)}<circle r={20} fill="#0d1c21" /></>
     case 'source': return <>{lead(40, 18)}<circle r={18} fill="#0d1c21" /><path d="M-11 0h5M-8.5-2.5v5M6 0h5" /></>
-    case 'switch': return <>{lead(30, 12)}<path d="M-12 0L11-9" /><circle cx={-12} r={2} /><circle cx={12} r={2} /></>
+    case 'switch': return <>{lead(30, 12)}<path d="M-12 0L11-9" className="origin-[-12px_0px] transition-transform duration-150" style={{ transform: p.c.params.active === true ? 'rotate(21.4deg)' : undefined }} /><circle cx={-12} r={2} /><circle cx={12} r={2} /></>
     case 'chip': return <rect x={-p.w / 2} y={-p.h / 2} width={p.w} height={p.h} rx={2} fill="#132a31" />
   }
 }
 
-export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fresh, checks, onSelect }: {
-  p: Placed; selected: boolean; fresh: boolean; checks: SimCheck[]; onSelect: (ref: string) => void
+export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fresh, checks, operable = false, onSelect }: {
+  p: Placed; selected: boolean; fresh: boolean; checks: SimCheck[]; operable?: boolean; onSelect: (ref: string) => void
 }) {
   const { c, box } = p
   const value = c.value === null ? c.component_id : fmtScalar(c.value)
@@ -32,7 +32,7 @@ export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fres
   const failed = checks.some((k) => !k.passed)
   const side = vertical ? { x: box.x1 + 6, y: p.y - 3, anchor: 'start' as const } : { x: p.x, y: box.y0 - (p.kind === 'led' ? 28 : 20), anchor: 'middle' as const }
   return (
-    <g data-ref={c.ref} role="button" tabIndex={0} aria-label={`${c.ref} ${value}`} className="cursor-pointer outline-offset-4"
+    <g data-ref={c.ref} role="button" tabIndex={0} aria-label={`${c.ref} ${value}`} aria-pressed={operable ? c.params.active === true : undefined} className="cursor-pointer outline-offset-4"
       onClick={(e) => { e.stopPropagation(); onSelect(c.ref) }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.ref) } }}>
       <g className={fresh ? 'part-new' : undefined}>
@@ -41,6 +41,7 @@ export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fres
             className={!selected ? 'halo' : undefined} stroke={selected ? '#edf0ee' : '#f0cf56'} strokeWidth={selected ? 1.5 : 3} strokeDasharray={selected ? '4 3' : undefined} />
         )}
         <rect x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} fill="transparent" />
+        {operable && <rect x={box.x0 - 6} y={box.y0 - 2} width={box.x1 - box.x0 + 12} height={box.y1 - box.y0 + 8} rx={8} fill="#4cc3e6" fillOpacity={0.1} stroke="#4cc3e6" strokeOpacity={0.6} strokeWidth={1.2} />}
         <g transform={`translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${p.mirrored ? -1 : 1} 1)`} fill="none" stroke={LINE} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
           <Body p={p} />
         </g>

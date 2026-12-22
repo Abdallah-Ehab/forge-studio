@@ -22,3 +22,5 @@ test-results/
 .DS_Store
 *.log
 MUJOCO_LOG.TXT
+# Private notes
+plans/

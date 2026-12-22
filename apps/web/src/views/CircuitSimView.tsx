@@ -30,14 +30,14 @@ export function RunPicker({ runs, value, onChange, label }: { runs: RunView[]; v
  * The channel that says most about a part: its pin with the largest current. `I(ref)` alone is the current into the first
  * pin, which for a servo is the signal wire.
  */
-function mainCurrent(ref: string, run: RunFrames): string | undefined {
+export function mainCurrent(ref: string, run: RunFrames): string | undefined {
   const own = run.channels.filter((c) => c === `I(${ref})` || c.startsWith(`I(${ref}.`))
   const peak = (c: string) => run.column(c).reduce((m, v) => Math.max(m, Math.abs(v)), 0)
   // The plain name wins a tie, for example on a part with two pins.
   return own.map((c) => ({ c, peak: peak(c) })).reduce<{ c: string; peak: number } | undefined>((best, x) => (!best || x.peak > best.peak * 1.001 ? x : best), undefined)?.c
 }
 
-function defaults(circuit: Circuit, run: RunFrames): { volts: Trace[]; amps: Trace[] } {
+export function defaults(circuit: Circuit, run: RunFrames): { volts: Trace[]; amps: Trace[] } {
   const has = (c: string) => run.index.has(c)
   const power = circuit.nets.filter((n) => n.kind === 'power').map((n) => `V(${n.name})`).filter(has)
   const volts = (power.length ? power : run.channels.filter((c) => c.startsWith('V('))).slice(0, 2)

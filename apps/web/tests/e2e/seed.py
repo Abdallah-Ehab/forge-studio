@@ -14,11 +14,12 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "examples" / "pan-tilt" / "mechanical"))
 
 import design  # noqa: E402
-from forge_core.schemas import Gate, Proposal, SimCheck, SimRun, Stage  # noqa: E402
+from forge_core.schemas import Circuit, Gate, Proposal, SimCheck, SimRun, Stage  # noqa: E402
 from forge_core.store import ProjectStore, Workspace  # noqa: E402
 from forge_core.units import q  # noqa: E402
+from forge_electronics.circuit import add_component  # noqa: E402
 from forge_electronics.netlist import Analysis, Stimulus  # noqa: E402
-from forge_electronics.reference import dc_motor, pan_tilt  # noqa: E402
+from forge_electronics.reference import dc_motor, pan_tilt, wire  # noqa: E402
 from forge_electronics.simulation import frame_batches, simulate  # noqa: E402
 from forge_tools import ToolContext  # noqa: E402
 from forge_tools.registry import get_tool  # noqa: E402
@@ -29,6 +30,24 @@ def add_circuit(store: ProjectStore, circuit) -> None:
         store.events.append("circuit.component_added", part, "agent")
     for net in circuit.nets:
         store.events.append("circuit.net_connected", net, "agent")
+
+
+def button_led() -> Circuit:
+    circuit = Circuit()
+    add_component(circuit, "generic-dc-source", "PS1")
+    add_component(circuit, "pushbutton-generic", "SW1")
+    add_component(circuit, "resistor-generic", "R1", q("220 ohm"))
+    add_component(circuit, "kingbright-wp7113id", "D1")
+    wire(circuit, {"5V": "PS1.V+ SW1.1", "ON": "SW1.2 R1.1", "LED": "R1.2 D1.A", "GND": "PS1.V- D1.K"})
+    return circuit
+
+
+def add_bench(workspace: Workspace, name: str, circuit: Circuit) -> None:
+    """The live circuit reads the design file, so this project needs more than events."""
+    store = workspace.create(name)
+    with store.edit_circuit() as target:
+        target.components, target.nets, target.rails = circuit.components, circuit.nets, circuit.rails
+    add_circuit(store, circuit)
 
 
 def run_function(workspace: Workspace, store: ProjectStore, name: str, args: dict) -> dict:
@@ -50,6 +69,9 @@ def main() -> None:
 
     big = workspace.create("Large circuit")
     add_circuit(big, pan_tilt())
+
+    add_bench(workspace, "Button light", button_led())
+    add_bench(workspace, "Motor bench", dc_motor())
 
     circuit = dc_motor()
     add_circuit(store, circuit)

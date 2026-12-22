@@ -23,7 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 log = logging.getLogger(__name__)
 
-TOOL_MODULES = ("project", "playbook", "parts", "electronics", "mechanical", "physics", "outputs")
+TOOL_MODULES = ("project", "playbook", "parts", "electronics", "mechanical", "physics", "outputs", "bench")
 MAX_RESULT_EVENT_BYTES = 8 * 1024
 _PROGRESS_EVENT_INTERVAL_S = 0.1
 _NAME = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)+")
@@ -117,6 +117,7 @@ class ToolSpec:
     stage: Stage | None
     long_running: bool
     requires_project: bool
+    recorded: bool
     fn: Callable[[ToolContext, Any], BaseModel]
 
     @functools.cached_property
@@ -156,11 +157,13 @@ def tool[I: BaseModel, O: BaseModel](
     long_running: bool = False,
     requires_project: bool = True,
     any_stage: bool = False,
+    recorded: bool = True,
 ) -> Callable[[Callable[[ToolContext, I], O]], Callable[[ToolContext, I], O]]:
     """Register `fn(ctx: ToolContext, inp: InModel) -> OutModel`. Its docstring is the description.
 
     A write tool on a project needs a `stage`, or it would escape the gates. `any_stage=True` opts out,
-    for tools that do their own workflow checks.
+    for tools that do their own workflow checks. `recorded=False` keeps calls out of the event log, for tools
+    that the user calls many times in a row by clicking and dragging.
     """
 
     def register(fn: Callable[[ToolContext, I], O]) -> Callable[[ToolContext, I], O]:
@@ -195,6 +198,7 @@ def tool[I: BaseModel, O: BaseModel](
             stage=stage,
             long_running=long_running,
             requires_project=requires_project,
+            recorded=recorded,
             fn=fn,
         )
         return fn
@@ -262,6 +266,8 @@ def call_tool(name: str, args: dict[str, Any], ctx: ToolContext) -> dict[str, An
     spec = get_tool(name)
     if spec.requires_project:
         _ = ctx.project
+    if not spec.recorded:
+        return _run(spec, args, ctx)
     call = AgentToolCall(call_id=ctx.call_id, name=name, title=spec.title, args=args)
     announced = ctx.has_project
     if announced:

@@ -59,8 +59,9 @@ const TO_BASE: Record<string, number> = {
   meter: 1, metre: 1, millimeter: 1e-3, centimeter: 1e-2,
   N: 1, mN: 1e-3, kN: 1e3, newton: 1,
   rad: 1, deg: Math.PI / 180, degree: Math.PI / 180, radian: 1,
+  s: 1, ms: 1e-3, us: 1e-6,
 }
-/** Length, force or angle in m, N or rad. Unknown units return NaN rather than a wrong number. */
+/** Length, force, angle or time in m, N, rad or s. Unknown units return NaN rather than a wrong number. */
 export function toBase(q: Quantity | number): number {
   return typeof q === 'number' ? q : q.value * (TO_BASE[q.unit] ?? NaN)
 }

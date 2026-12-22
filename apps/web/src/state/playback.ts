@@ -13,6 +13,8 @@ export class Playback {
   playing = false
   speed = 1
   loop = true
+  /** Where to go back to at the end, instead of repeating everything. At the end itself, time stands still but keeps ticking. */
+  tail: number | null = null
   run: RunFrames | undefined
   private last = 0
   private raf = 0
@@ -81,6 +83,7 @@ export class Playback {
     if (d <= 0) return
     this.t += wall * this.rate
     if (this.t < d) return
+    if (this.tail !== null) { this.t = this.tail < d ? this.tail + ((this.t - d) % (d - this.tail)) : d; return }
     if (this.loop) this.t %= d
     else { this.t = d; this.playing = false; this.notify() }
   }
@@ -96,3 +99,4 @@ export class Playback {
 
 export const spicePlayback = new Playback()
 export const motionPlayback = new Playback()
+export const benchPlayback = new Playback()

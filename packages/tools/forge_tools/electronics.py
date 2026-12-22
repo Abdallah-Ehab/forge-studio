@@ -315,7 +315,7 @@ def requirement_hash(r: Requirement) -> str:
     return content_hash([r.text, r.metric, r.comparator, r.target, r.tolerance, r.priority])
 
 
-def _structural(issues: list[CircuitIssue]) -> list[str]:
+def structural_problems(issues: list[CircuitIssue]) -> list[str]:
     return [i.message for i in issues if i.severity == "error" and i.code in _UNSIMULATABLE]
 
 
@@ -336,7 +336,7 @@ def spice_run(ctx: ToolContext, inp: SpiceRunIn) -> SpiceRunOut:
     heat or electrical noise."""
     store = ctx.project
     circuit = store.load_circuit()
-    if problems := _structural(validate_circuit(circuit).issues):
+    if problems := structural_problems(validate_circuit(circuit).issues):
         raise ValidationFailed("fix the circuit before simulating it", {"problems": problems})
     analysis = inp.analysis
     requirements = store.load_requirements()

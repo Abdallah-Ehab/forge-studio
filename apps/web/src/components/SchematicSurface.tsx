@@ -18,6 +18,8 @@ interface Props {
   onSelect: (s: Selection | null, piece?: { route: Route; index: number }) => void
   fresh?: Record<string, number>
   sim?: SimLayer
+  /** Parts that a click operates, such as switches. */
+  operable?: ReadonlySet<string>
 }
 
 const FRESH_MS = 4000
@@ -39,7 +41,7 @@ function useLayout(circuit: Circuit): Layout {
   return useMemo(() => layoutCircuit(circuit, auto), [circuit, auto])
 }
 
-export function SchematicSurface({ circuit, selection, onSelect, fresh, sim }: Props) {
+export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, operable }: Props) {
   const layout = useLayout(circuit)
   const group = useRef<SVGGElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -149,7 +151,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim }: P
           ))}
           {layout.placed.map((p) => (
             <SchematicSymbol key={p.c.ref} p={p} selected={selection?.kind === 'component' && selection.id === p.c.ref}
-              fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} onSelect={select} />
+              fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} operable={operable?.has(p.c.ref)} onSelect={select} />
           ))}
         </g>
       </svg>

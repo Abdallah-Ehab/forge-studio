@@ -1,0 +1,203 @@
+"""A copy of the circuit to play with. It never changes the design, and its runs prove nothing for a gate."""
+
+import json
+
+import numpy as np
+from forge_core.errors import NotFound, SimFailed, ValidationFailed
+from forge_core.event_types import SimFrameBatch
+from forge_core.files import write_text_atomic
+from forge_core.schemas import Circuit, Model, Params, Ref, SimCheck
+from forge_core.store import ProjectStore
+from forge_core.units import Duration, Quantity
+from forge_electronics.bench import Control, ControlValue, PinSetting, controls, operate, stimuli
+from forge_electronics.checks import check_assumptions, run_checks, unchecked
+from forge_electronics.netlist import Analysis, Step, build_netlist
+from forge_electronics.simulation import Waveforms, frame_batches, simulate
+from forge_electronics.validation import validate_circuit
+from pydantic import Field
+
+from forge_tools.electronics import structural_problems
+from forge_tools.registry import ToolContext, tool
+
+MAX_DURATION_S = 0.5  # longer runs with PWM would need averaged models
+CHANGE_AT = 0.1  # share of the run after which the controls move
+CHECK_FROM = 0.5  # share of the run after which things should have settled
+
+
+class Bench(Model):
+    """The saved state, in `electronics/bench.json`."""
+
+    circuit: Circuit
+    pins: dict[str, PinSetting] = Field(default_factory=dict)
+    duration: Duration = Quantity(value=20, unit="ms")
+    copied_from: str = Field(description="Design hash of the circuit that was copied")
+
+
+class BenchOut(Model):
+    circuit: Circuit
+    controls: list[Control]
+    duration: Duration
+    design_changed: bool = Field(description="The project's circuit has changed since it was copied")
+
+
+class BenchOpenIn(Model):
+    reset: bool = Field(default=False, description="Throw the copy away and copy the circuit again")
+
+
+def _path(store: ProjectStore):
+    return store.artifact_path("electronics", "bench.json")
+
+
+def _load(store: ProjectStore) -> Bench | None:
+    try:
+        return Bench.model_validate(json.loads(_path(store).read_text()))
+    except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        raise ValidationFailed("the bench file is damaged; open the bench with reset") from exc
+
+
+def _save(store: ProjectStore, bench: Bench) -> None:
+    write_text_atomic(_path(store), bench.model_dump_json(indent=2) + "\n")
+
+
+def _state(store: ProjectStore, bench: Bench) -> BenchOut:
+    return BenchOut(
+        circuit=bench.circuit,
+        controls=controls(bench.circuit, bench.pins),
+        duration=bench.duration,
+        design_changed=store.load_circuit().design_hash() != bench.copied_from,
+    )
+
+
+@tool(name="bench_open", title="Open live circuit", read_only=True, destructive=False, recorded=False)
+def bench_open(ctx: ToolContext, inp: BenchOpenIn) -> BenchOut:
+    """Open the user's live circuit: a copy of the project's circuit to try things on, with everything that
+    can be operated, such as switches, knobs, supply voltages, motor loads and controller pins. The copy is
+    made on first use. `reset` starts over from the project's circuit. The design itself never changes."""
+    store = ctx.project
+    with store.lock("bench"):
+        bench = None if inp.reset else _load(store)
+        if bench is None:
+            circuit = store.load_circuit()
+            if not circuit.components:
+                raise ValidationFailed("the project has no circuit yet")
+            bench = Bench(circuit=circuit, copied_from=circuit.design_hash())
+            _save(store, bench)
+    return _state(store, bench)
+
+
+class BenchChange(Model):
+    control: str = Field(description="Id of a control, from bench_open")
+    value: ControlValue = Field(
+        description="true or false for a switch or button, a number in the control's unit for a slider, "
+        "a pin setting for a pin"
+    )
+
+
+class BenchSimulateIn(Model):
+    changes: list[BenchChange] = Field(default_factory=list, description="Controls to operate first")
+    duration: Duration | None = Field(default=None, description="Length of the run, at most 500 ms")
+    frames: bool = Field(default=False, description="Also return the animation, which is large")
+
+
+class Level(Model):
+    channel: str
+    final: Quantity
+    peak: Quantity = Field(description="Largest absolute value")
+
+
+class BenchRunOut(Model):
+    bench: BenchOut
+    error: str | None = Field(description="Why there is no result; the controls have still changed")
+    problems: list[str] = Field(description="Failed checks and design errors, in words")
+    checks: list[SimCheck]
+    levels: list[Level] = Field(description="V(<net>), I(<ref>) and I(<ref>.<pin>)")
+    assumptions: list[str]
+    changed_at: Duration | None = Field(description="When the controls moved during the run")
+    frames: list[SimFrameBatch]
+
+
+def _describe(check: SimCheck) -> str:
+    got = (
+        "couldn't be measured"
+        if check.actual is None
+        else f"{check.actual}, where the limit is {check.expected}"
+    )
+    return f"{check.name}: {got}" + (f" ({check.message})" if check.message else "")
+
+
+def _levels(waves: Waveforms) -> list[Level]:
+    def amount(value: float, unit: str) -> Quantity:
+        return Quantity(value=float(f"{value:.6g}"), unit=unit)
+
+    units = {name: "V" if name.startswith("V") else "A" for name in waves.channels}
+    return [
+        Level(channel=n, final=amount(v[-1], units[n]), peak=amount(np.abs(v).max(), units[n]))
+        for n, v in waves.channels.items()
+    ]
+
+
+@tool(
+    name="bench_simulate",
+    title="Operate live circuit",
+    read_only=True,
+    destructive=False,
+    long_running=True,
+    recorded=False,
+)
+def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
+    """Operate controls of the live circuit and simulate what happens. The run starts settled with the old
+    settings, and the controls move after a tenth of it. Checks look at the second half. The controls keep
+    their new settings for the next call. A circuit that can't be simulated gives an `error` instead of a
+    result. This changes only the copy, is no evidence for a gate, and doesn't simulate heat or damage."""
+    store = ctx.project
+    with store.lock("bench"):
+        bench = _load(store)
+        if bench is None:
+            raise NotFound("the live circuit isn't open; call bench_open first")
+        old_pins, before = dict(bench.pins), dict[Ref, Params]()
+        for change in inp.changes:
+            ref, old = operate(bench.circuit, bench.pins, change.control, change.value)
+            before[ref] = {**old, **before.get(ref, {})}
+        if inp.duration is not None:
+            if not 1e-4 <= inp.duration.m_as("s") <= MAX_DURATION_S:
+                raise ValidationFailed("the run must last between 0.1 ms and 500 ms")
+            bench.duration = inp.duration
+        _save(store, bench)
+
+    circuit, length = bench.circuit, bench.duration.m_as("s")
+    at = Quantity(value=length * CHANGE_AT, unit="s")
+    out = BenchRunOut(
+        bench=_state(store, bench), error=None, problems=[], checks=[], levels=[], assumptions=[],
+        changed_at=at if inp.changes else None, frames=[],
+    )  # fmt: skip
+    report = validate_circuit(circuit).issues
+    if stuck := structural_problems(report):
+        return out.model_copy(update={"error": "The circuit isn't complete.", "problems": stuck})
+    analysis = Analysis(
+        stop_time=bench.duration,
+        settle_time=Quantity(value=length * CHECK_FROM, unit="s"),
+        stimuli=stimuli(circuit, bench.pins, old_pins, at),
+    )
+    try:
+        netlist = build_netlist(circuit, analysis, Step(at.m_as("s"), before) if inp.changes else None)
+        waves = simulate(circuit, analysis, netlist, is_cancelled=lambda: ctx.cancelled)
+    except (SimFailed, ValidationFailed) as exc:
+        return out.model_copy(update={"error": exc.message})
+    checks = run_checks(circuit, waves, analysis, [], [])
+    failed = [_describe(c) for c in checks if not c.passed]
+    errors = [i.message for i in report if i.severity == "error"]
+    return out.model_copy(
+        update={
+            "checks": checks,
+            "problems": list(dict.fromkeys(failed + errors)),
+            "levels": _levels(waves),
+            "assumptions": [
+                *netlist.assumptions,
+                *check_assumptions(analysis),
+                *unchecked(circuit, waves, analysis),
+            ],
+            "frames": list(frame_batches("bench", waves, analysis)) if inp.frames else [],
+        }
+    )

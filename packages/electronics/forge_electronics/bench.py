@@ -1,0 +1,161 @@
+"""What a person can operate in a circuit: switches, knobs, supplies, motor loads and controller pins."""
+
+from collections.abc import Mapping
+from typing import Annotated, Literal
+
+from forge_core.errors import NotFound, ValidationFailed
+from forge_core.schemas import Circuit, Component, ComponentInstance, Id, Model, Params, Ref
+from forge_core.units import Quantity
+from forge_parts import get_part
+from pydantic import Field, FiniteFloat
+
+from forge_electronics.circuit import find_component, net_of, param
+from forge_electronics.netlist import Stimulus
+
+DEFAULT_PWM = Quantity(value=1000, unit="Hz")
+
+
+class PinSetting(Model):
+    """What a controller pin does. `off` leaves it an input."""
+
+    level: Literal["off", "low", "high", "pwm"] = "off"
+    duty: Annotated[FiniteFloat, Field(gt=0, lt=1)] = Field(default=0.5, description="pwm only")
+    frequency: Quantity = Field(default=DEFAULT_PWM, description="pwm only")
+
+
+class Control(Model):
+    """Something to operate. `value` is in `unit`, and is what the circuit has now."""
+
+    id: str
+    ref: Ref
+    label: str
+    kind: Literal["switch", "button", "slider", "pin"]
+    value: bool | FiniteFloat | PinSetting
+    minimum: FiniteFloat | None = None
+    maximum: FiniteFloat | None = None
+    unit: str = ""
+    names: tuple[str, str] | None = Field(default=None, description="Words for off and on")
+
+
+ControlValue = bool | FiniteFloat | PinSetting
+
+
+def _number(instance: ComponentInstance, part: Component, name: str, unit: str) -> float:
+    value = param(instance, part, name)
+    if isinstance(value, Quantity):
+        return value.m_as(unit)
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def _part_control(instance: ComponentInstance, part: Component) -> tuple[str, Control] | None:
+    """The parameter that a person can change, with its control."""
+    ref, own = instance.ref, part.params
+
+    def slider(name: str, label: str, low: float, high: float, unit: str = "") -> tuple[str, Control]:
+        value = _number(instance, part, name, unit)
+        control = Control(
+            id=f"{ref}.{name}", ref=ref, label=label, kind="slider", value=value,
+            minimum=min(low, value), maximum=max(high, value), unit=unit,
+        )  # fmt: skip
+        return name, control
+
+    if isinstance(own.get("active"), bool):
+        button = part.id.startswith("pushbutton")
+        names = ("No magnet", "Magnet near") if part.category == "sensor" else ("Released", "Pressed")
+        control = Control(
+            id=f"{ref}.active", ref=ref, label=part.name, kind="button" if button else "switch",
+            value=bool(param(instance, part, "active")), names=names,
+        )  # fmt: skip
+        return "active", control
+    if part.id.startswith("potentiometer"):
+        return slider("position", "Position", 0, 1)
+    if own.get("supply_kind") == "source":
+        nominal = _number(instance.model_copy(update={"params": {}}), part, "output_voltage", "V")
+        return slider("output_voltage", "Voltage", 0, max(1.5 * nominal, 12), "V")
+    if own.get("motor_type") == "dc_brushed":
+        stall = _number(instance, part, "stall_torque", "mN*m")
+        free = _number(instance.model_copy(update={"params": {}}), part, "friction_torque", "mN*m")
+        return slider("friction_torque", "Load, with its own friction", free, stall, "mN*m")
+    if own.get("motor_type") == "hobby_servo":
+        return slider("load_fraction", "Load, as a share of its strongest", 0, 1)
+    return None
+
+
+def controls(circuit: Circuit, pins: Mapping[str, PinSetting]) -> list[Control]:
+    """Everything a person can operate, in the order of the circuit."""
+    found: list[Control] = []
+    for instance in circuit.components:
+        part = get_part(instance.component_id)
+        if entry := _part_control(instance, part):
+            found.append(entry[1])
+        if part.category != "mcu":
+            continue
+        for pin in instance.pins:
+            net = net_of(circuit, instance.ref, pin.id)
+            if pin.kind == "bidirectional" and net and len(net.pins) > 1:
+                key = f"{instance.ref}.{pin.id}"
+                found.append(
+                    Control(
+                        id=key, ref=instance.ref, label=f"{pin.name or pin.id} ({net.name})", kind="pin",
+                        value=pins.get(key, PinSetting()),
+                    )
+                )  # fmt: skip
+    return found
+
+
+def operate(
+    circuit: Circuit, pins: dict[str, PinSetting], control_id: str, value: ControlValue
+) -> tuple[Ref, Params]:
+    """Set one control, in place. Returns the component and its old parameters, empty for a pin."""
+    control = next((c for c in controls(circuit, pins) if c.id == control_id), None)
+    if control is None:
+        raise NotFound(f"no control {control_id!r}", {"controls": [c.id for c in controls(circuit, pins)]})
+    if control.kind == "pin":
+        if not isinstance(value, PinSetting):
+            raise ValidationFailed(f"{control_id} needs a pin setting, such as {{'level': 'high'}}")
+        pins[control_id] = value
+        return control.ref, {}
+    instance = find_component(circuit, control.ref)
+    name = control_id.removeprefix(f"{control.ref}.")
+    old = param(instance, get_part(instance.component_id), name)
+    assert old is not None
+    if control.kind in ("switch", "button"):
+        if not isinstance(value, bool):
+            raise ValidationFailed(f"{control_id} is a switch, so it needs true or false")
+        new = value
+    else:
+        if isinstance(value, (bool, PinSetting)):
+            raise ValidationFailed(f"{control_id} needs a number")
+        assert control.minimum is not None and control.maximum is not None
+        if not control.minimum <= value <= control.maximum:
+            raise ValidationFailed(
+                f"{control_id} goes from {control.minimum:g} to {control.maximum:g} {control.unit}".rstrip()
+            )
+        new = Quantity(value=value, unit=control.unit) if control.unit else value
+    instance.params = {**instance.params, name: new}
+    return control.ref, {name: old}
+
+
+def stimuli(
+    circuit: Circuit, pins: Mapping[str, PinSetting], before: Mapping[str, PinSetting], at: Quantity
+) -> list[Stimulus]:
+    """What the pins do in a run in which the settings change from `before` to `pins` at time `at`."""
+    out: list[Stimulus] = []
+    for control in controls(circuit, pins):
+        if control.kind != "pin" or not isinstance(control.value, PinSetting):
+            continue
+        new, old = control.value, before.get(control.id, PinSetting())
+        pin: Id = control.id.removeprefix(f"{control.ref}.")
+        start = at if new != old else None
+        ref = control.ref
+        if new.level == "high":
+            out.append(Stimulus(ref=ref, pin=pin, kind="high", start=None if old.level == "high" else start))
+        elif new.level == "pwm":
+            wave = {"duty": new.duty, "frequency": new.frequency}
+            out.append(Stimulus(ref=ref, pin=pin, kind="pwm", start=start, **wave))
+        elif new.level == "low" and old.level == "high":
+            zero = Quantity(value=0, unit="s")
+            out.append(Stimulus(ref=ref, pin=pin, kind="pulse", start=zero, stop=at))
+        elif new.level == "low":
+            out.append(Stimulus(ref=ref, pin=pin, kind="low"))
+    return out

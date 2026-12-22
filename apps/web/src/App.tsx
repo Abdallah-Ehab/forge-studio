@@ -6,6 +6,7 @@ import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
 import { openProject, useStudio } from './state/studio'
 import { TABS, useUi, type Tab } from './state/ui'
+import { BenchView } from './views/BenchView'
 import { CircuitSimView } from './views/CircuitSimView'
 import { MechanismView } from './views/MechanismView'
 import { RequirementsView } from './views/RequirementsView'
@@ -38,7 +39,7 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
 }
 
 const VIEWS: Record<Tab, () => React.ReactNode> = {
-  requirements: () => <RequirementsView />, schematic: () => <SchematicView />, circuit: () => <CircuitSimView />,
+  requirements: () => <RequirementsView />, schematic: () => <SchematicView />, circuit: () => <CircuitSimView />, bench: () => <BenchView />,
   mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />,
 }
 
