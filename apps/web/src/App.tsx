@@ -7,11 +7,9 @@ import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
 import { openProject, useStudio } from './state/studio'
 import { TABS, useUi, type Tab } from './state/ui'
-import { BenchView } from './views/BenchView'
-import { CircuitSimView } from './views/CircuitSimView'
+import { CircuitView } from './views/CircuitView'
 import { MechanismView } from './views/MechanismView'
 import { RequirementsView } from './views/RequirementsView'
-import { SchematicView } from './views/SchematicView'
 
 // three.js is most of the bundle, so it loads only when a 3D view opens.
 const CadView = lazy(() => import('./views/CadView'))
@@ -43,12 +41,15 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
 }
 
 const VIEWS: Record<Tab, () => React.ReactNode> = {
-  requirements: () => <RequirementsView />, schematic: () => <SchematicView />, circuit: () => <CircuitSimView />, bench: () => <BenchView />,
+  requirements: () => <RequirementsView />, circuit: () => <CircuitView />,
   mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />,
 }
 
 function Workspace() {
-  const { tab, setTab, follow, setFollow } = useUi()
+  const tab = useUi((s) => s.tab)
+  const setTab = useUi((s) => s.setTab)
+  const follow = useUi((s) => s.follow)
+  const setFollow = useUi((s) => s.setFollow)
   const conn = useStudio((s) => s.conn)
   return (
     <main className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md">

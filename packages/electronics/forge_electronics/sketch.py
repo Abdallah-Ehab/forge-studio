@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from itertools import chain, count
 
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import Circuit, Net, PinRef, PowerRail
+from forge_core.schemas import Circuit, ComponentInstance, Net, PinRef, PowerRail
 from forge_parts import get_part
 
 from forge_electronics.circuit import connect, disconnect, find_component, find_net, net_of, remove_component
@@ -131,4 +131,61 @@ def runnable(circuit: Circuit) -> tuple[Circuit, list[str]]:
     return out, notes
 
 
-__all__ = ["cut", "ground", "join", "runnable"]
+def _changed_values(old: ComponentInstance, new: ComponentInstance) -> list[str]:
+    part = get_part(new.component_id)
+    out = [f"{new.ref}: value {old.value} → {new.value}"] if old.value != new.value else []
+    for name in dict.fromkeys([*old.params, *new.params]):
+        before, after = (c.params.get(name, part.params.get(name)) for c in (old, new))
+        if before != after:
+            out.append(f"{new.ref}: {name.replace('_', ' ')} {before} → {after}")
+    return out
+
+
+def differences(old: Circuit, new: Circuit) -> list[str]:
+    """What has to change in `old` to get `new`, in words. Empty if they are the same."""
+    was, now = {c.ref: c for c in old.components}, {c.ref: c for c in new.components}
+    out: list[str] = []
+    for c in new.components:
+        before = was.get(c.ref)
+        what = get_part(c.component_id).name + (f", {c.value}" if c.value is not None else "")
+        if before is None:
+            out.append(f"Added {c.ref}: {what}")
+        elif before.component_id != c.component_id:
+            out.append(f"{c.ref} is now a different part: {what}")
+        else:
+            out += _changed_values(before, c)
+    out += [f"Removed {c.ref}: {get_part(c.component_id).name}" for c in old.components if c.ref not in now]
+
+    def pins(net: Net) -> list[str]:
+        return [f"{p.ref}.{p.pin}" for p in net.pins]
+
+    old_nets, names = {n.name: n for n in old.nets}, {n.name for n in new.nets}
+    gone = {n.name: n for n in old.nets if n.name not in names}
+    for net in new.nets:
+        before = old_nets.get(net.name)
+        if before is None:
+            before = next((n for n in gone.values() if set(pins(n)) == set(pins(net))), None)
+            if before is None:
+                out.append(f"New wire {net.name}: {', '.join(pins(net))}")
+                continue
+            del gone[before.name]
+            out.append(f"Wire {before.name} is now {net.name}")
+        joined = [p for p in pins(net) if p not in pins(before)]
+        left = [f"{p.ref}.{p.pin}" for p in before.pins if p not in net.pins and p.ref in now]
+        if joined:
+            out.append(f"Connected to {net.name}: {', '.join(joined)}")
+        if left:
+            out.append(f"Disconnected from {net.name}: {', '.join(left)}")
+        if before.kind != net.kind:
+            out.append(f"Wire {net.name} is now {net.kind}")
+    # A wire that went with its parts has been told already.
+    out += [f"Wire {n.name} is gone" for n in gone.values() if any(p.ref in now for p in n.pins)]
+    moved = [c.ref for c in new.components if c.ref in was and c.position != was[c.ref].position]
+    if moved:
+        out.append(f"Moved on the drawing: {', '.join(moved)}")
+    if not out and old.design_hash() != new.design_hash():
+        out.append("The supply rails are different")
+    return out
+
+
+__all__ = ["cut", "differences", "ground", "join", "runnable"]

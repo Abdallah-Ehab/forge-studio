@@ -4,7 +4,7 @@
 // is running, so it is printed with the renderer's name, not asserted. What is asserted is the page's own CPU time per
 // frame (script, style and layout), which has to fit in the 16.7 ms that 60 fps allows.
 import type { Page } from '@playwright/test'
-import { expect, openTab, test } from './helpers'
+import { expect, openCircuit, openTab, test } from './helpers'
 
 const BUDGET_MS = 1000 / 60
 
@@ -49,7 +49,7 @@ async function report(page: Page, what: string): Promise<void> {
 
 test('300 circuit elements animate within a 60 fps frame', async ({ page }) => {
   await page.goto('/?mock=1&stress=1')
-  await openTab(page, 'Circuit sim')
+  await openCircuit(page, 'Recordings')
   await expect(page.locator('[data-ref]')).toHaveCount(300, { timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible()
   await report(page, '300 circuit elements')

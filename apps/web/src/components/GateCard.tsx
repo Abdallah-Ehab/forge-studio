@@ -57,8 +57,8 @@ function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean
     }
   }
   const view = () => {
-    const tab = p.gate === 'G1' ? 'requirements' : p.gate === 'G2' ? 'schematic' : p.gate === 'G3' ? 'mechanism' : 'cad'
-    useUi.getState().set({ focusProposal: p.id })
+    const tab = p.gate === 'G1' ? 'requirements' : p.gate === 'G2' ? 'circuit' : p.gate === 'G3' ? 'mechanism' : 'cad'
+    useUi.getState().set({ focusProposal: p.id, circuitMode: 'design' })
     useUi.getState().setTab(tab)
   }
   return (

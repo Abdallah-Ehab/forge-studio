@@ -28,7 +28,7 @@ test('requesting changes needs feedback, and brings a revised proposal', async (
 test('evidence links open the run in the right view', async ({ page }) => {
   await page.goto('/?mock=1&until=G2')
   await page.locator(card).getByRole('button', { name: /Motor start, no capacitor/ }).click()
-  await expect(page.getByRole('tab', { name: 'Circuit sim' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Circuit', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByLabel('Run', { exact: true })).toHaveValue('spice-1')
   await expect(page.getByTestId('run-details')).toContainText('The supply dips while both motors draw starting current.')
 

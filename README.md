@@ -121,9 +121,7 @@ and stronger models make better designs.
 | Tab | Shows |
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
-| Schematic | the circuit, as it is drawn |
-| Circuit sim | current moving through the wires, with voltage and current graphs |
-| Live circuit | a circuit to play with: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see what happens at once. It starts as a copy of the design, which never changes, or empty |
+| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays the simulations that the agent ran |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |

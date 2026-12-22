@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { SchematicSurface, type SimLayer } from '@/components/SchematicSurface'
 import { addTrace, type Trace } from '@/components/Scope'
@@ -58,10 +59,18 @@ export function CircuitSimView() {
   const active = list.find((r) => r.run.id === wanted) ?? list.at(-1)
   const version = useSyncExternalStore(frameStore.subscribe, frameStore.getVersion)
   const frames = frameStore.get(active?.run.id)
-  if (!active) return <Empty title="No circuit simulation yet">When the agent simulates the circuit, you’ll see current move along the wires here.</Empty>
+  if (!active) {
+    return (
+      <div className="flex h-full flex-col">
+        <div className="border-b border-edge bg-panel px-3 py-1.5"><CircuitModes /></div>
+        <div className="min-h-0 flex-1"><Empty title="No recordings yet">When the agent simulates the design, you can replay it here.</Empty></div>
+      </div>
+    )
+  }
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-edge bg-panel px-3 py-1.5">
+        <CircuitModes />
         <RunPicker label="Run" runs={list} value={active.run.id} onChange={(id) => useUi.getState().set({ spiceRun: id })} />
         {frames && active.run.kind === 'spice_ac' && <span className="text-sm text-soft">Frequency sweeps aren’t animated.</span>}
         {active.run.status === 'running' && <span className="text-sm text-soft">{active.message} {Math.round(active.progress * 100)}%</span>}

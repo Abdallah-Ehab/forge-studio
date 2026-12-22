@@ -1,10 +1,10 @@
-import { expect, openTab, painted, test } from './helpers'
+import { expect, openCircuit, openTab, painted, test } from './helpers'
 
 const mock = (until: string, extra = '') => `/?mock=1&until=${until}${extra}`
 
 test('schematic: components and wires appear as events arrive', async ({ page }) => {
   await page.goto(mock('G1', '&speed=2'))
-  await openTab(page, 'Schematic')
+  await openCircuit(page)
   await expect(page.getByText('No circuit yet')).toBeVisible()
   await page.getByRole('button', { name: 'Approve concept' }).click()
   const parts = page.locator('[data-ref]')
@@ -25,7 +25,7 @@ test('schematic: components and wires appear as events arrive', async ({ page })
 
 test('circuit sim: playback, slow motion, scope and check badges', async ({ page }) => {
   await page.goto(mock('G2'))
-  await openTab(page, 'Circuit sim')
+  await openCircuit(page, 'Recordings')
   await expect(page.getByTestId('transport')).toHaveAttribute('data-run', 'spice-2')
   const time = page.getByTestId('time')
   const first = await time.textContent()

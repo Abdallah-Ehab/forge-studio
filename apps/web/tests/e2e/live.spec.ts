@@ -9,7 +9,7 @@ import { layoutCircuit, pinTerm } from '../../src/lib/graph'
 import { applyEvents, initialState } from '../../src/state/reducer'
 import type { ForgeEvent } from '../../src/types/forge'
 import { Agent } from './agent'
-import { expect, lastSeq, openTab, test } from './helpers'
+import { expect, lastSeq, openCircuit, test } from './helpers'
 import { BASE, BIN, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
@@ -129,7 +129,7 @@ test('M1: after G1 the reference circuit appears part by part, and its real curr
   await page.getByTestId('gate-card').getByRole('button', { name: 'Approve concept' }).click()
   await expect(page.getByTestId('gate-card')).toBeHidden()
 
-  await openTab(page, 'Schematic')
+  await openCircuit(page)
   const parts = page.locator('[data-ref]')
   const nets = new Set<string>()
   let count = 0
@@ -145,7 +145,7 @@ test('M1: after G1 the reference circuit appears part by part, and its real curr
   await expect(parts).toHaveCount(13) // arranging sends every part again
 
   const { run } = await ok('spice_run', design.run)
-  await openTab(page, 'Circuit sim')
+  await openCircuit(page, 'Recordings')
   await expect(page.getByTestId('transport')).toHaveAttribute('data-run', run.id)
   await expect(page.getByText(/no current data/)).toHaveCount(0)
   await page.getByRole('log').getByRole('button', { name: new RegExp(run.title) }).click()

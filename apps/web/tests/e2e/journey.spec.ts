@@ -1,7 +1,7 @@
 // The whole pan-tilt design, from requirements to the last gate: a real agent process over MCP, a real `forge serve`,
 // and a user who approves every gate in the browser. The agent waits after each call, so the page is checked as it goes.
 import { Agent, type Step } from './agent'
-import { expect, openTab, painted, test } from './helpers'
+import { expect, openCircuit, openTab, painted, test } from './helpers'
 import { BASE, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
@@ -29,7 +29,7 @@ test('a design goes from requirements through G4, live', async ({ page }) => {
   const check: Record<string, (s: Step) => Promise<void>> = {
     requirements_set: async (s) => { await expect(page.locator('main').getByText(s.args.requirements[0].text as string).first()).toBeVisible() },
     circuit_add_component: async () => {
-      if (!seen.parts) await openTab(page, 'Schematic')
+      if (!seen.parts) await openCircuit(page)
       await expect(page.locator('[data-ref]')).toHaveCount(++seen.parts)
     },
     circuit_connect: async (s) => {
@@ -37,7 +37,7 @@ test('a design goes from requirements through G4, live', async ({ page }) => {
       await expect(page.locator(`[data-net="${s.args.net as string}"]`).first()).toBeAttached()
     },
     spice_run: async (s) => {
-      await openTab(page, 'Circuit sim')
+      await openCircuit(page, 'Recordings')
       await expect(page.getByTestId('transport')).toHaveAttribute('data-run', s.data.run.id as string)
     },
     assembly_add_part: async () => {
@@ -114,4 +114,14 @@ test('a design goes from requirements through G4, live', async ({ page }) => {
   expect(project.stage).toBe('OUTPUTS')
   expect(Object.keys(project.approved_gates)).toEqual(['G1', 'G2', 'G3', 'G4'])
   await shot('done')
+
+  // The user changes the approved circuit by hand, which needs a new approval.
+  await openCircuit(page)
+  await expect(page.locator('[data-ref]')).toHaveCount(13)
+  await page.locator('[data-ref]').last().locator('text').first().click()
+  await page.getByRole('button', { name: 'Turn' }).click()
+  await page.getByRole('button', { name: 'Use as the design' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Reopen circuit' }).click()
+  await expect(page.getByText('Your draft is now the design')).toBeVisible()
+  await expect(log.getByText('You reopened Circuit')).toBeVisible()
 })

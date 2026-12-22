@@ -1,12 +1,10 @@
 import { create } from 'zustand'
 import type { Trace } from '@/components/Scope'
-import type { ForgeEvent, SimRun } from '@/types/forge'
+import type { Circuit, ForgeEvent, SimRun } from '@/types/forge'
 
 export const TABS = [
   { id: 'requirements', label: 'Requirements' },
-  { id: 'schematic', label: 'Schematic' },
-  { id: 'circuit', label: 'Circuit sim' },
-  { id: 'bench', label: 'Live circuit' },
+  { id: 'circuit', label: 'Circuit' },
   { id: 'mechanism', label: 'Mechanism' },
   { id: 'cad', label: '3D model' },
   { id: 'motion', label: 'Motion sim' },
@@ -22,6 +20,10 @@ interface UiState {
   /** The workspace switches to whatever the agent is working on, until the user picks a tab. */
   follow: boolean
   selection: Selection | null
+  /** The circuit tab: the user's draft, the design when it differs from the draft, or recorded runs. */
+  circuitMode: 'edit' | 'design' | 'runs'
+  /** What the circuit tab shows for editing, so that the inspector can describe it. */
+  draft: Circuit | null
   spiceRun: string | null
   motionRun: string | null
   compareRun: string | null
@@ -31,13 +33,13 @@ interface UiState {
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
   openRun: (run: SimRun) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, spiceRun: null, motionRun: null, compareRun: null,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spiceRun: null, motionRun: null, compareRun: null,
   focusProposal: null, scope: null,
 }
 
@@ -51,7 +53,7 @@ export const useUi = create<UiState>()((set) => ({
   set: (p) => set(p),
   openRun: (run) => {
     const selection = { kind: 'run' as const, id: run.id }
-    if (isSpice(run)) set({ tab: 'circuit', spiceRun: run.id, selection, follow: false })
+    if (isSpice(run)) set({ tab: 'circuit', circuitMode: 'runs', spiceRun: run.id, selection, follow: false })
     else if (run.kind === 'mujoco' || run.kind === 'cosim') {
       set({ tab: 'motion', motionRun: run.id, compareRun: null, selection, follow: false })
     } else set({ selection, follow: false })
@@ -62,7 +64,7 @@ export const useUi = create<UiState>()((set) => ({
 /** The tab that shows what this event changed, if any. */
 export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type.startsWith('requirements.')) return 'requirements'
-  if (e.type.startsWith('circuit.')) return 'schematic'
+  if (e.type.startsWith('circuit.')) return 'circuit'
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed') return 'cad'
   if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : null
   if (e.type === 'proposal.created') {

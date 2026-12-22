@@ -17,6 +17,11 @@ export { expect }
 
 export const lastSeq = async (page: Page): Promise<number> => Number(await page.getByTestId('connection').getAttribute('data-seq'))
 export const openTab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click()
+/** The circuit itself, or the recorded simulations of it. */
+export const openCircuit = async (page: Page, show: 'Build and try' | 'Recordings' = 'Build and try') => {
+  await openTab(page, 'Circuit')
+  await page.getByRole('radio', { name: show }).click()
+}
 
 /** Fraction of pixels in the element that differ from its top-left pixel, to tell a drawn canvas from an empty one. */
 export async function painted(page: Page, selector: string): Promise<number> {

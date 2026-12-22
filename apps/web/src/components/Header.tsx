@@ -65,7 +65,7 @@ function Phases() {
   )
 }
 
-function Reopen({ gate, onClose }: { gate: Gate; onClose: () => void }) {
+export function Reopen({ gate, onClose, onDone }: { gate: Gate; onClose: () => void; onDone?: () => void }) {
   const projectId = useStudio((s) => s.projectId)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -73,7 +73,7 @@ function Reopen({ gate, onClose }: { gate: Gate; onClose: () => void }) {
   const opened = useRef(false)
   const submit = async () => {
     setBusy(true)
-    try { await api.reopen(projectId!, gate, text.trim()); onClose() }
+    try { await api.reopen(projectId!, gate, text.trim()); onDone?.(); onClose() }
     catch (e) { setError(errorText(e, 'The stage wasn’t reopened.')); setBusy(false) }
   }
   return (

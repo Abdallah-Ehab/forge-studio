@@ -1,14 +1,15 @@
-"""A copy of the circuit to play with. It never changes the design, and its runs prove nothing for a gate."""
+"""The user's draft of the circuit. It can be edited and operated freely, and changes the design only through
+`bench_apply`. Its runs prove nothing for a gate."""
 
 import json
 from dataclasses import replace
 from typing import Annotated, Literal
 
 import numpy as np
-from forge_core.errors import NotFound, SimFailed, ValidationFailed
-from forge_core.event_types import SimFrameBatch
+from forge_core.errors import Conflict, NotFound, SimFailed, ValidationFailed
+from forge_core.event_types import ComponentRemoved, SimFrameBatch
 from forge_core.files import write_text_atomic
-from forge_core.schemas import Circuit, Id, Model, Params, PinRef, Ref, SchematicPosition, SimCheck
+from forge_core.schemas import Circuit, Id, Model, Params, PinRef, Ref, SchematicPosition, SimCheck, Stage
 from forge_core.store import ProjectStore
 from forge_core.units import Duration, Quantity
 from forge_electronics.bench import (
@@ -19,6 +20,7 @@ from forge_electronics.bench import (
     keep_controls,
     operate,
     stimuli,
+    without_trials,
 )
 from forge_electronics.checks import check_assumptions, run_checks, unchecked
 from forge_electronics.circuit import (
@@ -31,7 +33,7 @@ from forge_electronics.circuit import (
 from forge_electronics.layout import arrange
 from forge_electronics.netlist import Analysis, Step, build_netlist
 from forge_electronics.simulation import Waveforms, frame_batches, simulate
-from forge_electronics.sketch import cut, ground, join, runnable
+from forge_electronics.sketch import cut, differences, ground, join, runnable
 from forge_electronics.validation import validate_circuit
 from forge_parts import get_part, search_parts
 from pydantic import Field, FiniteFloat
@@ -54,6 +56,7 @@ class Bench(Model):
     pins: dict[str, PinSetting] = Field(default_factory=dict)
     duration: Duration = Quantity(value=20, unit="ms")
     copied_from: str = Field(description="Design hash of the circuit that was copied")
+    base: Circuit | None = Field(default=None, description="The copied circuit, arranged. Old files lack it")
     undo: list[Circuit] = Field(default_factory=list, description="Earlier versions, newest last")
     redo: list[Circuit] = Field(default_factory=list, description="Undone versions, newest last")
 
@@ -62,6 +65,7 @@ class BenchOut(Model):
     circuit: Circuit
     controls: list[Control]
     duration: Duration
+    changes: list[str] = Field(description="How it differs from the project's circuit, in words")
     design_changed: bool = Field(description="The project's circuit has changed since it was copied")
     can_undo: bool
     can_redo: bool
@@ -88,30 +92,62 @@ def _save(store: ProjectStore, bench: Bench) -> None:
     write_text_atomic(_path(store), bench.model_dump_json(indent=2) + "\n")
 
 
+def _arranged(circuit: Circuit) -> Circuit:
+    out = circuit.model_copy(deep=True)
+    arrange(out)
+    return out
+
+
+def _copy(design: Circuit) -> Bench:
+    base = _arranged(design)
+    return Bench(circuit=base.model_copy(deep=True), base=base, copied_from=design.design_hash())
+
+
+def _changes(bench: Bench, design: Circuit) -> list[str]:
+    return differences(design, without_trials(bench.circuit, design))
+
+
 def _state(store: ProjectStore, bench: Bench) -> BenchOut:
+    design = store.load_circuit()
+    same = design.design_hash() == bench.copied_from
     return BenchOut(
         circuit=bench.circuit,
         controls=controls(bench.circuit, bench.pins),
         duration=bench.duration,
-        design_changed=store.load_circuit().design_hash() != bench.copied_from,
+        changes=_changes(bench, bench.base if same and bench.base else _arranged(design)),
+        design_changed=not same,
         can_undo=bool(bench.undo),
         can_redo=bool(bench.redo),
     )
 
 
-@tool(name="bench_open", title="Open live circuit", read_only=True, destructive=False, recorded=False)
+def _refreshed(bench: Bench, design: Circuit) -> Bench:
+    """Without changes by the user, the copy follows the design. With changes, it stays as it is."""
+    base = _arranged(design)
+    if bench.base is None and design.design_hash() == bench.copied_from:
+        bench.base = base
+    if base == bench.base or (_changes(bench, bench.base) if bench.base else bench.undo):
+        return bench
+    fresh = _copy(design)
+    keep_controls(fresh.circuit, bench.circuit)
+    refs = {c.ref for c in fresh.circuit.components}
+    fresh.pins = {key: s for key, s in bench.pins.items() if key.partition(".")[0] in refs}
+    fresh.duration = bench.duration
+    return fresh
+
+
+@tool(name="bench_open", title="Open circuit draft", read_only=True, destructive=False, recorded=False)
 def bench_open(ctx: ToolContext, inp: BenchOpenIn) -> BenchOut:
-    """Open the user's live circuit: a copy of the project's circuit to try things on, with everything that
-    can be operated, such as switches, knobs, supply voltages, motor loads and controller pins. The copy is
-    made on first use, and is empty if the project has no circuit yet. `reset` starts over from the project's
-    circuit. The design itself never changes."""
+    """Open the user's draft: a copy of the project's circuit to try things on, with everything that can be
+    operated, such as switches, knobs, supply voltages, motor loads and controller pins. `changes` lists how
+    it differs from the design. Without changes it follows the design; it is empty if the project has no
+    circuit yet. `reset` throws the user's changes away. The design itself never changes."""
     store = ctx.project
     with store.lock("bench"):
-        bench = None if inp.reset else _load(store)
-        if bench is None:
-            circuit = store.load_circuit()
-            bench = Bench(circuit=circuit, copied_from=circuit.design_hash())
-        if arrange(bench.circuit) or not _path(store).exists() or inp.reset:
+        old = None if inp.reset else _load(store)
+        design = store.load_circuit()
+        bench = _refreshed(old.model_copy(), design) if old else _copy(design)
+        if arrange(bench.circuit) or bench != old:
             _save(store, bench)
     return _state(store, bench)
 
@@ -221,16 +257,16 @@ def _edit(circuit: Circuit, op: Operation) -> None:
             raise AssertionError("handled by the caller")
 
 
-@tool(name="bench_edit", title="Edit live circuit", read_only=True, destructive=False, recorded=False)
+@tool(name="bench_edit", title="Edit circuit draft", read_only=True, destructive=False, recorded=False)
 def bench_edit(ctx: ToolContext, inp: BenchEditIn) -> BenchOut:
-    """Change the live circuit: add, move, rotate and remove parts, set values, connect two pins with a wire,
-    put a pin on ground, cut a wire, undo and redo. Connecting pins of two nets joins the nets. All operations
-    of a call succeed, or none does. This changes only the user's copy, never the project's circuit."""
+    """Change the user's circuit draft: add, move, rotate and remove parts, set values, connect two pins with
+    a wire, put a pin on ground, cut a wire, undo and redo. Connecting pins of two nets joins the nets. All
+    operations of a call succeed, or none does. The project's circuit stays as it is."""
     store = ctx.project
     with store.lock("bench"):
         bench = _load(store)
         if bench is None:
-            raise NotFound("the live circuit isn't open; call bench_open first")
+            raise NotFound("there is no draft; call bench_open first")
         for op in inp.operations:
             before = bench.circuit.model_copy(deep=True)
             if isinstance(op, History):
@@ -250,6 +286,61 @@ def bench_edit(ctx: ToolContext, inp: BenchEditIn) -> BenchOut:
     return _state(store, bench)
 
 
+class BenchApplyIn(Model):
+    replace_newer: bool = Field(
+        default=False, description="Go ahead although the design has changed since it was copied"
+    )
+
+
+@tool(
+    name="bench_apply",
+    title="Use draft as the design",
+    read_only=False,
+    destructive=True,
+    stage=Stage.ELECTRONICS_DESIGN,
+)
+def bench_apply(ctx: ToolContext, inp: BenchApplyIn) -> BenchOut:
+    """Replace the project's circuit by the user's draft. This is the user's decision, so only call it when
+    they ask for it. Switches, knobs and loads keep the settings of the design, but a changed supply voltage
+    is taken over. Earlier simulations then no longer count as evidence, so simulate again. It is refused if
+    the design has changed since it was copied, unless `replace_newer` is set."""
+    store = ctx.project
+    with store.lock("bench"):
+        bench = _load(store)
+        if bench is None:
+            raise NotFound("there is no draft; call bench_open first")
+        with store.edit_circuit() as target:
+            before = target.model_copy(deep=True)
+            if before.design_hash() != bench.copied_from and not inp.replace_newer:
+                raise Conflict("the design has changed since this draft was started")
+            after = Circuit.model_validate(without_trials(bench.circuit, before).model_dump())
+            for name in Circuit.model_fields:
+                setattr(target, name, getattr(after, name))
+        bench.base, bench.copied_from = after.model_copy(deep=True), after.design_hash()
+        _save(store, bench)
+        # Inside the lock, so that the events of two changes can't mix.
+        _announce(ctx, before, after)
+    return _state(store, bench)
+
+
+def _announce(ctx: ToolContext, before: Circuit, after: Circuit) -> None:
+    """The events that lead from one circuit to the other."""
+    refs, parts = {c.ref for c in after.components}, {c.ref: c for c in before.components}
+    for c in before.components:
+        if c.ref not in refs:
+            ctx.emit("circuit.component_removed", ComponentRemoved(ref=c.ref))
+    for c in after.components:
+        if c != parts.get(c.ref):
+            ctx.emit("circuit.component_added", c)
+    names, nets = {n.name for n in after.nets}, {n.name: n for n in before.nets}
+    for net in before.nets:
+        if net.name not in names:
+            ctx.emit("circuit.net_connected", net.model_copy(update={"pins": [], "route": []}))
+    for net in after.nets:
+        if net != nets.get(net.name):
+            ctx.emit("circuit.net_connected", net)
+
+
 class NoArgs(Model):
     """No arguments."""
 
@@ -260,7 +351,7 @@ class BenchPartsOut(Model):
 
 @tool(name="bench_parts", title="List parts for a circuit", read_only=True, destructive=False, recorded=False)
 def bench_parts(ctx: ToolContext, inp: NoArgs) -> BenchPartsOut:
-    """List every library part that can go in the live circuit, for a person to choose from. To look for a
+    """List every library part that can go in a circuit, for a person to choose from. To look for a
     part with certain properties, use parts_search."""
     parts = [p for p in search_parts() if p.pins]
     return BenchPartsOut(parts=[summarize(p) for p in parts])
@@ -346,22 +437,22 @@ def _levels(waves: Waveforms) -> list[Level]:
 
 @tool(
     name="bench_simulate",
-    title="Operate live circuit",
+    title="Operate circuit draft",
     read_only=True,
     destructive=False,
     long_running=True,
     recorded=False,
 )
 def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
-    """Operate controls of the live circuit and simulate what happens. The run starts settled with the old
-    settings, and the controls move after a tenth of it. Checks look at the second half. The controls keep
+    """Operate controls of the user's circuit draft and simulate what happens. The run starts settled with the
+    old settings, and the controls move after a tenth of it. Checks look at the second half. The controls keep
     their new settings for the next call. A circuit that can't be simulated gives an `error` instead of a
     result. This changes only the copy, is no evidence for a gate, and doesn't simulate heat or damage."""
     store = ctx.project
     with store.lock("bench"):
         bench = _load(store)
         if bench is None:
-            raise NotFound("the live circuit isn't open; call bench_open first")
+            raise NotFound("there is no draft; call bench_open first")
         old_pins, before = dict(bench.pins), dict[Ref, Params]()
         for change in inp.changes:
             ref, old = operate(bench.circuit, bench.pins, change.control, change.value)

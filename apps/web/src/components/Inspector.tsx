@@ -54,10 +54,13 @@ function Selected() {
   const tab = useUi((s) => s.tab)
   const view = useStudio((s) => s.view)
   const spice = useSpiceRun()
-  const frames = tab === 'circuit' ? frameStore.get(spice?.run.id) : undefined
+  const mode = useUi((s) => s.circuitMode)
+  const draft = useUi((s) => s.draft)
+  const recorded = tab === 'circuit' && mode === 'runs'
+  const circuit = recorded && spice ? spice.circuit : (tab === 'circuit' && mode === 'edit' && draft) || view.circuit
+  const frames = recorded ? frameStore.get(spice?.run.id) : undefined
   if (!sel) return <p className="text-sm text-soft">Select a component, wire or part to see its details.</p>
   if (sel.kind === 'component') {
-    const circuit = tab === 'circuit' && spice ? spice.circuit : view.circuit
     const c = circuit.components.find((x) => x.ref === sel.id)
     if (!c) return null
     const has = (ch: string) => !!frames?.index.has(ch)
@@ -91,7 +94,6 @@ function Selected() {
     )
   }
   if (sel.kind === 'net') {
-    const circuit = tab === 'circuit' && spice ? spice.circuit : view.circuit
     const n = circuit.nets.find((x) => x.name === sel.id)
     if (!n) return null
     return (

@@ -1,8 +1,8 @@
 """Fills a temporary project with real backend output, for checking views without going through every gate.
 
 It uses the domain packages directly: a reference circuit simulated by ngspice, the pan-tilt example built by
-the CAD functions, and its MuJoCo runs. No gate is approved or bypassed: the projects stay at INTAKE, and only
-their files and events are filled in.
+the CAD functions, and its MuJoCo runs. No gate is bypassed: the projects stay at INTAKE, and only
+their files and events are filled in. In one, the concept is approved in the normal way.
 """
 
 import os
@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "examples" / "pan-tilt" / "mechanical"))
 
 import design  # noqa: E402
+from forge_core import workflow  # noqa: E402
 from forge_core.schemas import Circuit, Gate, Proposal, SimCheck, SimRun, Stage  # noqa: E402
 from forge_core.store import ProjectStore, Workspace  # noqa: E402
 from forge_core.units import q  # noqa: E402
@@ -42,12 +43,22 @@ def button_led() -> Circuit:
     return circuit
 
 
-def add_bench(workspace: Workspace, name: str, circuit: Circuit) -> None:
-    """The live circuit reads the design file, so this project needs more than events."""
-    store = workspace.create(name)
+def add_design(store: ProjectStore, circuit: Circuit) -> None:
+    """The circuit tab reads the design file, so events alone aren't enough."""
     with store.edit_circuit() as target:
         target.components, target.nets, target.rails = circuit.components, circuit.nets, circuit.rails
     add_circuit(store, circuit)
+
+
+def approve_concept(store: ProjectStore) -> None:
+    """Through the normal gate, so that the circuit may be changed."""
+    proposal = {
+        "id": "prop-concept", "gate": Gate.G1, "stage": Stage.CONCEPT, "title": "Concept",
+        "options": [{"id": "a", "title": "One"}, {"id": "b", "title": "Two"}], "recommended_option_id": "a",
+    }  # fmt: skip
+    workflow.create_proposal(store, Proposal.model_validate(proposal), "agent")
+    workflow.request_approval(store, "prop-concept", "agent")
+    workflow.decide(store, Gate.G1, "approve", "prop-concept")
 
 
 def run_function(workspace: Workspace, store: ProjectStore, name: str, args: dict) -> dict:
@@ -68,14 +79,16 @@ def main() -> None:
     call = lambda name, /, **args: run_function(workspace, store, name, args)  # noqa: E731
 
     big = workspace.create("Large circuit")
-    add_circuit(big, pan_tilt())
+    add_design(big, pan_tilt())
 
-    add_bench(workspace, "Button light", button_led())
-    add_bench(workspace, "Motor bench", dc_motor())
-    add_bench(workspace, "Blank bench", Circuit())
+    add_design(workspace.create("Button light"), button_led())
+    add_design(workspace.create("Motor bench"), dc_motor())
+    add_design(workspace.create("Blank bench"), Circuit())
+    approve_concept(draft := workspace.create("Draft bench"))
+    add_design(draft, button_led())
 
     circuit = dc_motor()
-    add_circuit(store, circuit)
+    add_design(store, circuit)
     analysis = Analysis(kind="tran", stop_time=q("60 ms"), stimuli=STIMULI)
     waves = simulate(circuit, analysis)
     run_id = f"run-{uuid.uuid4().hex[:8]}"

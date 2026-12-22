@@ -161,3 +161,26 @@ def keep_controls(circuit: Circuit, current: Circuit) -> None:
         value = param(other, part, entry[0])
         if value is not None and value != param(instance, part, entry[0]):
             instance.params = {**instance.params, entry[0]: value}
+
+
+def without_trials(circuit: Circuit, design: Circuit) -> Circuit:
+    """A copy of `circuit` as a design: switches, knobs and loads stand as in `design`, because operating a
+    circuit doesn't redesign it. The voltage of a supply is a design choice, so that one stays."""
+    out = circuit.model_copy(deep=True)
+    originals = {c.ref: c for c in design.components}
+    for instance in out.components:
+        part = get_part(instance.component_id)
+        entry = _part_control(instance, part)
+        if entry is None:
+            continue
+        name = entry[0]
+        original = originals.get(instance.ref)
+        if original is None or original.component_id != instance.component_id:
+            original = instance.model_copy(update={"params": {}})
+        if name == "output_voltage" and param(instance, part, name) != param(original, part, name):
+            continue
+        params = {k: v for k, v in instance.params.items() if k != name}
+        if name in original.params:
+            params[name] = original.params[name]
+        instance.params = params
+    return out

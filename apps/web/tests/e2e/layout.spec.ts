@@ -1,11 +1,11 @@
 // Panes that can be resized, and graphs that can be zoomed and given other signals.
-import { expect, openTab, test } from './helpers'
+import { expect, openCircuit, test } from './helpers'
 
 const mock = (until: string, extra = '') => `/?mock=1&until=${until}${extra}`
 
 test('panes are resized by dragging and by keyboard, and keep their size', async ({ page }) => {
   await page.goto(mock('G2'))
-  await openTab(page, 'Circuit sim')
+  await openCircuit(page, 'Recordings')
   const width = (label: string) => page.getByRole('complementary', { name: label }).evaluate((el) => Math.round(el.getBoundingClientRect().width))
   const handle = page.getByRole('separator', { name: 'Width of the agent panel' })
   const before = await width('Agent')
@@ -46,7 +46,7 @@ test('panes are resized by dragging and by keyboard, and keep their size', async
 
 test('graphs: choose signals, set the scale and zoom', async ({ page }) => {
   await page.goto(mock('G2'))
-  await openTab(page, 'Circuit sim')
+  await openCircuit(page, 'Recordings')
   await page.getByRole('button', { name: 'Pause' }).click()
   const volts = page.getByTestId('scope-V')
   const shown = volts.getByRole('button', { name: 'Remove V(PAN_A)' })

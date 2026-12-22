@@ -7,8 +7,9 @@ from typing import Any
 
 import numpy as np
 import pytest
-from forge_core.errors import ForgeError, NotFound, ValidationFailed
-from forge_core.schemas import Circuit
+from forge_core import workflow
+from forge_core.errors import Conflict, ForgeError, GateLocked, NotFound, ValidationFailed
+from forge_core.schemas import Circuit, Gate, Proposal, ProposalOption, Stage
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
 from forge_electronics.circuit import add_component
@@ -190,14 +191,13 @@ def test_reset_stale_and_unfinished(store: ProjectStore) -> None:
     assert call(store, "bench_open")["circuit"]["components"] == []  # an empty bench to build on
     assert call(store, "bench_simulate")["unfinished"] == ["Nothing is connected yet."]
     fill(store, button_led())
-    assert call(store, "bench_open")["design_changed"]
-    call(store, "bench_open", reset=True)
+    assert len(call(store, "bench_open")["circuit"]["components"]) == 4  # nothing of the user's to keep
     call(store, "bench_simulate", changes=[change("SW1.active", True)], duration={"value": 5, "unit": "ms"})
     with pytest.raises(ValidationFailed):
         call(store, "bench_simulate", duration={"value": 2, "unit": "s"})
     with store.edit_circuit() as circuit:
         circuit.nets = [n for n in circuit.nets if n.name != "GND"]
-    assert call(store, "bench_open")["design_changed"]
+    edit(store, {"op": "rotate", "ref": "D1"})
     fresh = call(store, "bench_open", reset=True)
     assert not fresh["design_changed"] and fresh["controls"][1]["value"] is False
     out = call(store, "bench_simulate")
@@ -412,3 +412,98 @@ def test_random_edits_never_break_the_bench(store: ProjectStore, seed: int) -> N
         result = call(store, "bench_simulate", duration={"value": 5, "unit": "ms"}, frames=True)
         print(op, result["error"])
         assert result["levels"] or result["error"] or result["unfinished"]
+
+
+def approve_concept(store: ProjectStore) -> None:
+    options = [ProposalOption(id=i, title=i) for i in "ab"]
+    title = {"id": "p1", "title": "Concept", "gate": Gate.G1, "stage": Stage.CONCEPT}
+    p = Proposal(**title, options=options, recommended_option_id="a")  # type: ignore[arg-type]
+    workflow.create_proposal(store, p, "agent")
+    workflow.request_approval(store, p.id, "agent")
+    workflow.decide(store, Gate.G1, "approve", p.id)
+
+
+def replayed(store: ProjectStore, start: Circuit) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The circuit as the browser knows it: `start`, and then only the events."""
+    old = start.model_dump(mode="json")
+    parts = {c["ref"]: c for c in old["components"]}
+    wires = {n["name"]: n for n in old["nets"]}
+    for e in store.events.read():
+        data = e.data if isinstance(e.data, dict) else e.data.model_dump(mode="json")
+        if e.type == "circuit.component_added":
+            parts[data["ref"]] = data
+        elif e.type == "circuit.component_removed":
+            del parts[data["ref"]]
+        elif e.type == "circuit.net_connected":
+            wires[data["name"]] = data
+    return parts, {name: n for name, n in wires.items() if n["pins"]}
+
+
+def test_the_draft_becomes_the_design(store: ProjectStore) -> None:
+    fill(store, button_led())
+    call(store, "bench_open")
+    call(store, "bench_simulate", changes=[change("SW1.active", True)])
+    assert call(store, "bench_open")["changes"] == []  # pressing a button is no redesign
+    out = edit(
+        store,
+        {"op": "remove", "ref": "R1"},
+        {"op": "add", "part_id": "resistor-generic", "x": 0, "y": -20, "value": {"value": 1, "unit": "kohm"}},
+        {"op": "add", "part_id": "capacitor-ceramic-generic", "x": 9, "y": -20},
+        {"op": "connect", "a": "R1.1", "b": "SW1.2"},
+        {"op": "connect", "a": "R1.2", "b": "D1.A"},
+    )
+    changes = out["changes"]
+    assert any(c.startswith("R1: value 220") for c in changes) and any("Added C1" in c for c in changes)
+    out = call(store, "bench_simulate", changes=[change("PS1.output_voltage", 9)])["bench"]
+    assert any(c.startswith("PS1: output voltage") for c in out["changes"])
+
+    design = store.load_circuit()
+    with pytest.raises(GateLocked):
+        call(store, "bench_apply")
+    assert store.load_circuit() == design
+    approve_concept(store)
+    applied = call(store, "bench_apply")
+    assert applied["changes"] == [] and not applied["design_changed"]
+    now = store.load_circuit()
+    params = {c.ref: c.params for c in now.components}
+    assert params["PS1"]["output_voltage"] == q("9 V") and "active" not in params["SW1"]
+    assert {c["id"]: c["value"] for c in applied["controls"]}["SW1.active"] is True  # still pressed here
+    parts, wires = replayed(store, design)
+    seen = now.model_dump(mode="json")
+    assert parts == {c["ref"]: c for c in seen["components"]}
+    assert wires == {n["name"]: n for n in seen["nets"]}
+    assert store.load_project().stage is Stage.ELECTRONICS_DESIGN
+    assert "Removed C1" in " ".join(edit(store, {"op": "remove", "ref": "C1"})["changes"])
+
+
+def test_the_copy_follows_the_design_until_it_is_edited(store: ProjectStore) -> None:
+    assert call(store, "bench_open")["circuit"]["components"] == []
+    fill(store, button_led())
+    out = call(store, "bench_open")
+    assert len(out["circuit"]["components"]) == 4 and out["changes"] == [] and not out["design_changed"]
+    call(store, "bench_simulate", changes=[change("SW1.active", True)])
+    with store.edit_circuit() as c:
+        add_component(c, "resistor-generic", "R2")
+    out = call(store, "bench_open")
+    assert len(out["circuit"]["components"]) == 5 and out["changes"] == []
+    assert {c["id"]: c["value"] for c in out["controls"]}["SW1.active"] is True
+
+    edit(store, {"op": "remove", "ref": "D1"})
+    with store.edit_circuit() as c:
+        add_component(c, "resistor-generic", "R3")
+    out = call(store, "bench_open")
+    assert out["design_changed"] and any("Removed R3" in c for c in out["changes"])
+    approve_concept(store)
+    with pytest.raises(Conflict):
+        call(store, "bench_apply")
+    assert call(store, "bench_apply", replace_newer=True)["changes"] == []
+    assert {c.ref for c in store.load_circuit().components} == {"PS1", "SW1", "R1", "R2"}
+
+
+def test_a_moved_part_is_a_change(store: ProjectStore) -> None:
+    fill(store, button_led())
+    call(store, "bench_open")
+    assert edit(store, {"op": "move", "ref": "D1", "x": 40, "y": 3})["changes"] == [
+        "Moved on the drawing: D1"
+    ]
+    assert edit(store, {"op": "undo"})["changes"] == []

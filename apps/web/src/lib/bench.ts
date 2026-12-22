@@ -7,7 +7,7 @@ export interface Control {
   id: string; ref: string; label: string; kind: 'switch' | 'button' | 'slider' | 'pin'; value: ControlValue
   minimum: number | null; maximum: number | null; unit: string; names: [string, string] | null
 }
-export interface Bench { circuit: Circuit; controls: Control[]; duration: Quantity; design_changed: boolean; can_undo: boolean; can_redo: boolean }
+export interface Bench { circuit: Circuit; controls: Control[]; duration: Quantity; changes: string[]; design_changed: boolean; can_undo: boolean; can_redo: boolean }
 export interface BenchRun {
   bench: Bench; error: string | null; problems: string[]; unfinished: string[]; checks: SimCheck[]
   levels: { channel: string; final: Quantity; peak: Quantity }[]

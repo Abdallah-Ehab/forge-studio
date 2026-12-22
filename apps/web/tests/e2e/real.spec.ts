@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { expect, openTab, painted, test } from './helpers'
+import { expect, openCircuit, openTab, painted, test } from './helpers'
 import { BASE, BIN, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
@@ -17,10 +17,10 @@ test.afterAll(async () => { await server?.remove() })
 
 test('a circuit simulated by ngspice', async ({ page }) => {
   await page.goto(`${BASE}/?project=real-output`)
-  await openTab(page, 'Schematic')
+  await openCircuit(page)
   await expect(page.locator('[data-ref]')).toHaveCount(5)
   await expect(page.locator('[data-ref=U1]')).toContainText('esp32-devkitc-32e')
-  await openTab(page, 'Circuit sim')
+  await openCircuit(page, 'Recordings')
   await expect(page.getByTestId('time')).toContainText('of 60.0 ms')
   await expect(page.getByTestId('scope-A')).toContainText('M1')
   await expect(page.getByTestId('badge-M1')).toBeVisible()
@@ -29,7 +29,7 @@ test('a circuit simulated by ngspice', async ({ page }) => {
 
 test('the live circuit reacts to its switch and sliders', async ({ page }) => {
   await page.goto(`${BASE}/?project=button-light`)
-  await openTab(page, 'Live circuit')
+  await openCircuit(page)
   const bench = page.getByTestId('bench')
   const problems = page.getByRole('region', { name: 'Problems' })
   const button = page.locator('[data-ref=SW1]')
@@ -56,9 +56,11 @@ test('the live circuit reacts to its switch and sliders', async ({ page }) => {
   await expect(page.getByRole('radio', { name: '20 ms' })).toBeChecked()
 
   await page.reload() // the copy is saved
-  await openTab(page, 'Live circuit')
+  await openCircuit(page)
   await expect(button).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Start over' }).click()
+  await expect(page.getByRole('region', { name: 'Draft' })).toContainText('1 difference') // the voltage, not the button
+  await page.getByRole('button', { name: 'Throw away' }).click()
+  await page.getByRole('button', { name: 'Throw away my changes?' }).click()
   await expect(button).toHaveAttribute('aria-pressed', 'false')
   await expect(problems).toContainText('No limits exceeded')
 
@@ -74,7 +76,7 @@ test('the live circuit reacts to its switch and sliders', async ({ page }) => {
 
 test('the live circuit drives a motor from controller pins', async ({ page }) => {
   await page.goto(`${BASE}/?project=motor-bench`)
-  await openTab(page, 'Live circuit')
+  await openCircuit(page)
   await page.getByRole('radio', { name: 'PWM' }).or(page.getByRole('button', { name: 'PWM' })).first().click()
   await expect(page.getByRole('slider', { name: /duty$/ })).toBeVisible()
   await expect(page.getByTestId('bench')).toHaveAttribute('data-busy', 'false')
@@ -91,9 +93,46 @@ test('the live circuit drives a motor from controller pins', async ({ page }) =>
   await page.screenshot({ path: 'test-results/bench-motor.png' })
 })
 
+test('a draft becomes the design', async ({ page }) => {
+  await page.goto(`${BASE}/?project=draft-bench`)
+  await openCircuit(page)
+  const draft = page.getByRole('region', { name: 'Draft' })
+  await expect(page.locator('[data-ref]')).toHaveCount(4)
+  await expect(draft).toHaveCount(0)
+  await page.locator('[data-ref=R1]').click()
+  await page.getByRole('button', { name: 'Delete' }).click()
+  await expect(draft).toContainText('aren’t in the design yet')
+  await draft.getByText(/^\d+ differences?$/).click()
+  await expect(draft).toContainText('Removed R1')
+  await page.screenshot({ path: 'test-results/draft.png' })
+  await draft.getByRole('button', { name: 'Show the design' }).click()
+  await expect(page.locator('[data-ref]')).toHaveCount(4)
+  await draft.getByRole('button', { name: 'Back to my draft' }).click()
+  await expect(page.locator('[data-ref]')).toHaveCount(3)
+  await draft.getByRole('button', { name: 'Use as the design' }).click()
+  await expect(page.getByText('Your draft is now the design')).toBeVisible()
+  await expect(draft).toHaveCount(0)
+  await page.reload()
+  await openCircuit(page)
+  await expect(page.locator('[data-ref]')).toHaveCount(3)
+  await expect(draft).toHaveCount(0)
+})
+
+test('a draft waits until the concept is approved', async ({ page }) => {
+  await page.goto(`${BASE}/?project=motor-bench`)
+  await openCircuit(page)
+  await page.locator('[data-ref=M1]').click()
+  await page.getByRole('button', { name: 'Turn' }).click()
+  const draft = page.getByRole('region', { name: 'Draft' })
+  await expect(draft).toContainText('once the concept is approved')
+  await expect(draft.getByRole('button', { name: 'Use as the design' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(draft).toHaveCount(0)
+})
+
 test('a circuit is built, cut and mended with the mouse', async ({ page }) => {
   await page.goto(`${BASE}/?project=blank-bench`)
-  await openTab(page, 'Live circuit')
+  await openCircuit(page)
   const bench = page.getByTestId('bench')
   const problems = page.getByRole('region', { name: 'Problems' })
   const settled = () => expect(bench).toHaveAttribute('data-busy', 'false')
@@ -169,7 +208,7 @@ test('a circuit is built, cut and mended with the mouse', async ({ page }) => {
   await expect(problems).not.toContainText('Not finished')
   await page.getByRole('button', { name: 'Delete' }).click()
   await expect(page.locator('[data-ref=R1]')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Start over' }).click()
+  await page.getByRole('button', { name: 'Throw away' }).click()
   await page.getByRole('button', { name: 'Throw away my changes?' }).click()
   await expect(page.locator('[data-ref]')).toHaveCount(0)
 })
@@ -200,7 +239,7 @@ test('CAD parts, and an overlap that only happens when a joint moves', async ({ 
 
 test('a large circuit without position hints is laid out', async ({ page }) => {
   await page.goto(`${BASE}/?project=large-circuit`)
-  await openTab(page, 'Schematic')
+  await openCircuit(page)
   await expect(page.locator('[data-ref=U2]')).toBeVisible()
   await expect(page.locator('[data-net="12V"] path').first()).toBeAttached()
 })

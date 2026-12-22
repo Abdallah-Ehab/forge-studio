@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { BenchPart, BenchParts, GROUND, usePartList } from '@/components/BenchParts'
 import { SchematicSurface, type Editing, type SimLayer } from '@/components/SchematicSurface'
+import { Reopen } from '@/components/Header'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { addTrace, type Trace } from '@/components/Scope'
-import { Empty, Icon, Segmented } from '@/components/ui'
-import { errorText } from '@/lib/api'
+import { Icon, Segmented } from '@/components/ui'
+import { ApiError, errorText } from '@/lib/api'
 import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
 import { FlowModel } from '@/lib/flow'
 import { RunFrames } from '@/lib/frames'
@@ -13,8 +15,9 @@ import { layoutCircuit, type Route } from '@/lib/graph'
 import { prettyUnit, sig, toBase } from '@/lib/units'
 import { benchPlayback } from '@/state/playback'
 import { api, useStudio } from '@/state/studio'
-import type { Selection } from '@/state/ui'
+import { useUi, type Selection } from '@/state/ui'
 import { defaults, mainCurrent } from './CircuitSimView'
+import { SchematicView } from './SchematicView'
 
 interface Shown { result: BenchRun; frames: RunFrames | null; scales: Scales | null }
 const LENGTHS = [5, 20, 100, 500]
@@ -36,6 +39,7 @@ function useBench(projectId: string) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<Pending>(new Map())
   const [busy, setBusy] = useState(false)
+  const [damaged, setDamaged] = useState(false)
   // The drawing has changed since the last run, so that run's currents no longer belong to it.
   const [stale, setStale] = useState(false)
   const queue = useRef<{ operations: Operation[]; changes: Pending; duration: number | null; wanted: boolean }>({ operations: [], changes: new Map(), duration: null, wanted: false })
@@ -98,6 +102,7 @@ function useBench(projectId: string) {
     void pump()
   }, [pump])
   const edit = useCallback((...operations: Operation[]) => {
+    useUi.getState().setFollow(false) // or the agent's next step would take the drawing away
     queue.current.operations.push(...operations)
     void pump()
   }, [pump])
@@ -112,12 +117,27 @@ function useBench(projectId: string) {
       if (!alive.current) return
       setBench(next)
       setError(null)
+      setDamaged(false)
       if (reset) { setShown(null); setPending(new Map()) }
       queue.current.wanted = true
       void pump()
-    } catch (e) { if (alive.current) setError(errorText(e, 'The live circuit wasn’t opened.')) }
+    } catch (e) {
+      if (!alive.current) return
+      setError(errorText(e, 'Your draft wasn’t opened.'))
+      setDamaged(e instanceof ApiError && e.code === 'ValidationFailed')
+    }
   }, [projectId, pump])
-  return { bench: bench && withPending(bench, pending), shown, stale, error, busy, operate, edit, setDuration, open }
+  /** Resolves to what went wrong, or null. */
+  const apply = useCallback(async (replace: boolean): Promise<string | null> => {
+    try {
+      const next = (await api.callTool(projectId, 'bench_apply', { replace_newer: replace })) as Bench
+      if (alive.current) setBench(next)
+      return null
+    } catch (e) { return errorText(e, 'The design wasn’t changed.') }
+  }, [projectId])
+  // Kept between renders, because effects depend on the circuit.
+  const current = useMemo(() => bench && withPending(bench, pending), [bench, pending])
+  return { apply, damaged, bench: current, shown, stale, error, busy, operate, edit, setDuration, open }
 }
 
 export function BenchView() {
@@ -127,20 +147,25 @@ export function BenchView() {
 }
 
 function LiveBench({ projectId }: { projectId: string }) {
-  const { bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
+  const { apply, damaged, bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
   const width = usePaneSize('controls')
   const design = useStudio((s) => s.live.circuit)
   const parts = usePartList(projectId)
-  const [selection, setSelection] = useState<Selection | null>(null)
+  const fresh = useStudio((s) => s.live.fresh)
+  const selection = useUi((s) => s.selection)
+  const setSelection = useUi((s) => s.select)
+  const mode = useUi((s) => s.circuitMode)
   const [piece, setPiece] = useState<{ route: Route; index: number } | null>(null)
   const [tab, setTab] = useState<'controls' | 'parts'>('controls')
-  const [sure, setSure] = useState(false)
   const [placing, setPlacing] = useState(false) // ground waits for a click on a pin
   const [traces, setTraces] = useState<{ volts: Trace[]; amps: Trace[] } | null>(null)
   useEffect(() => { void open(false) }, [open, design])
 
   const frames = shown?.frames ?? null
   const circuit = bench?.circuit
+  const looking = mode === 'design' && !!bench?.changes.length // at the design instead of the draft
+  useEffect(() => { useUi.getState().set({ draft: circuit ?? null }) }, [circuit])
+  useEffect(() => () => useUi.getState().set({ draft: null }), [])
   const pwm = !!bench?.controls.some((c) => c.kind === 'pin' && (c.value as PinSetting).level === 'pwm')
   useEffect(() => {
     if (!frames) return
@@ -176,7 +201,7 @@ function LiveBench({ projectId }: { projectId: string }) {
     const main = s.kind === 'component' ? mainCurrent(s.id, frames) : undefined
     if (s.kind === 'net' && frames.index.has(volt)) setTraces({ ...scope, volts: addTrace(scope.volts, volt) })
     else if (main) setTraces({ ...scope, amps: addTrace(scope.amps, main) })
-  }, [switches, operate, frames, scope])
+  }, [switches, operate, frames, scope, setSelection])
 
   const surface = useRef<{ centre: () => { x: number; y: number }; layout: ReturnType<typeof layoutCircuit> } | null>(null)
   const editing = useMemo((): Editing => ({
@@ -203,7 +228,7 @@ function LiveBench({ projectId }: { projectId: string }) {
   const cut = () => { if (wire) { edit(wire); setPiece(null); setSelection(null) } }
   const remove = () => { if (part) { edit({ op: 'remove', ref: part.ref }); setSelection(null) } }
   const onKey = (e: KeyboardEvent) => {
-    if ((e.target as HTMLElement).closest('input, select, textarea')) return
+    if (looking || (e.target as HTMLElement).closest('input, select, textarea, dialog')) return
     const key = e.key.toLowerCase()
     const command = e.ctrlKey || e.metaKey
     if (key === 'delete' || key === 'backspace') { if (wire) cut(); else remove() }
@@ -215,30 +240,43 @@ function LiveBench({ projectId }: { projectId: string }) {
     e.preventDefault()
   }
 
-  if (!bench || !circuit) return error ? <Empty title="The live circuit isn’t available">{error}</Empty> : <p className="p-8 text-soft">Copying the circuit…</p>
+  if (!bench || !circuit) {
+    if (!error) return <p className="p-8 text-soft">Opening the circuit…</p>
+    return (
+      <div className="flex h-full flex-col">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
+          <CircuitModes /><span>The circuit can’t be changed here. {error}</span>
+          {damaged && <button className="btn" onClick={() => void open(true)}>Start again from the design</button>}
+        </div>
+        <div className="min-h-0 flex-1"><SchematicView /></div>
+      </div>
+    )
+  }
+  const discard = () => { setSelection(null); setPiece(null); setPlacing(false); void open(true) }
   const trouble = error ?? shown?.result.error ?? null
   const problems = error ? [] : (shown?.result.problems ?? [])
   return (
     <div className="flex h-full outline-none" tabIndex={-1} onKeyDown={onKey} data-testid="bench" data-busy={busy}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
-          <span className="flex gap-1.5">
+          <CircuitModes />
+          {!looking && <span className="flex gap-1.5">
             <button className="btn" disabled={!bench.can_undo} onClick={() => edit({ op: 'undo' })} aria-label="Undo" title="Undo (Ctrl+Z)"><Icon name="undo" /></button>
             <button className="btn" disabled={!bench.can_redo} onClick={() => edit({ op: 'redo' })} aria-label="Redo" title="Redo (Ctrl+Y)"><Icon name="redo" /></button>
             <button className="btn" disabled={!part} onClick={() => part && edit({ op: 'rotate', ref: part.ref })} title="Turn the selected part (R)"><Icon name="turn" />Turn</button>
             <button className="btn" disabled={!part} onClick={remove} title="Delete the selected part (Delete)"><Icon name="bin" />Delete</button>
             <button className="btn" disabled={!wire} onClick={cut} title="Cut the selected piece of wire (Delete)"><Icon name="cut" />Cut wire</button>
-          </span>
-          <span>A copy to play with. The design doesn’t change.</span>
-          {bench.design_changed && <span className="text-warn">The design has changed since.</span>}
-          <button className="btn ml-auto" onBlur={() => setSure(false)} onClick={() => { if (bench.can_undo && !sure) { setSure(true); return } setSure(false); setSelection(null); setPiece(null); void open(true) }}><Icon name="history" />{sure ? 'Throw away my changes?' : 'Start over'}</button>
+          </span>}
         </div>
-        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} /></div>
+        <DraftBar bench={bench} busy={busy} looking={looking} apply={apply} discard={discard} />
+        {looking ? <div className="min-h-0 flex-1"><SchematicView /></div> : <>
+        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} fresh={bench.changes.length ? undefined : fresh} /></div>
         {frames && scope && (
           <CircuitGraphs id="graphs" run={frames} version={0} scope={scope} onScope={setTraces} playback={benchPlayback} />
         )}
+        </>}
       </div>
-      <Divider id="controls" label="Width of the controls" axis="x" sizes="after" min={200} rest={260} />
+      {!looking && <><Divider id="controls" label="Width of the controls" axis="x" sizes="after" min={200} rest={260} />
       <aside aria-label="Controls" style={{ width }} className="flex min-h-0 w-[260px] max-w-[70%] shrink-0 flex-col overflow-y-auto border-l border-edge bg-panel">
         <section aria-label="Problems" className="border-b border-edge p-3 text-sm" aria-live="polite">
           {trouble || problems.length ? (
@@ -271,8 +309,57 @@ function LiveBench({ projectId }: { projectId: string }) {
             </details>
           )}
         </section>
-      </aside>
+      </aside></>}
     </div>
+  )
+}
+
+const EARLY = ['INTAKE', 'REQUIREMENTS', 'CONCEPT']
+
+/** Says that the draft differs from the design, and how to keep or drop the difference. */
+function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy: boolean; looking: boolean; apply: (replace: boolean) => Promise<string | null>; discard: () => void }) {
+  const project = useStudio((s) => s.live.project)
+  const pending = useStudio((s) => s.live.pending)
+  const [asking, setAsking] = useState<'discard' | 'replace' | null>(null)
+  const [reopening, setReopening] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const count = bench.changes.length
+  useEffect(() => { if (count) setSaved(false); else setError(null) }, [count])
+  const send = async () => {
+    setAsking(null)
+    setSending(true)
+    const problem = await apply(bench.design_changed)
+    setSending(false)
+    setError(problem)
+    setSaved(!problem)
+  }
+  if (!count) return saved ? <p role="status" className="flex items-center gap-1.5 border-b border-edge bg-panel px-3 py-1.5 text-sm text-good"><Icon name="check" />Your draft is now the design. Earlier simulations no longer count for it.</p> : null
+  const wait = pending ? 'Answer the approval that is waiting first.' : project && EARLY.includes(project.stage) ? 'You can use it as the design once the concept is approved.' : null
+  const use = () => {
+    if (bench.design_changed && asking !== 'replace') { setAsking('replace'); return }
+    if (project?.approved_gates.G2) { setAsking(null); setReopening(true); return }
+    void send()
+  }
+  return (
+    <section aria-label="Draft" className="border-b border-warn/60 bg-raised px-3 py-1.5 text-sm">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <p className="font-semibold">{looking ? 'This is the design, without your changes.' : 'You have changes that aren’t in the design yet.'}</p>
+        <button className="underline underline-offset-3" onClick={() => useUi.getState().set({ circuitMode: looking ? 'edit' : 'design' })}>{looking ? 'Back to my draft' : 'Show the design'}</button>
+        <span className="ml-auto flex flex-wrap gap-1.5" onBlur={() => setAsking(null)}>
+          <button className="btn" disabled={sending} onClick={() => { if (asking === 'discard') { setAsking(null); discard() } else setAsking('discard') }}>{asking === 'discard' ? 'Throw away my changes?' : 'Throw away'}</button>
+          <button className="btn btn-main" disabled={busy || sending || !!wait} onClick={use}>{asking === 'replace' ? 'Replace the newer design?' : 'Use as the design'}</button>
+        </span>
+      </div>
+      {bench.design_changed && <p className="mt-1 text-warn">The design has changed since you started this draft. Using your draft undoes those newer changes.</p>}
+      {wait && <p className="mt-1 text-soft">{wait}</p>}
+      {error && <p role="alert" className="mt-1 text-bad">{error}</p>}
+      <details className="mt-1 text-soft"><summary>{count === 1 ? '1 difference' : `${count} differences`}</summary>
+        <ul className="mt-1 grid max-h-40 gap-0.5 overflow-y-auto">{bench.changes.map((c) => <li key={c}>{c}</li>)}</ul>
+      </details>
+      {reopening && <Reopen gate="G2" onClose={() => setReopening(false)} onDone={() => void send()} />}
+    </section>
   )
 }
 
