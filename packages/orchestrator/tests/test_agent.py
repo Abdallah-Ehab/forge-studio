@@ -10,13 +10,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastmcp import Client
 from forge_core import workflow
 from forge_core.schemas import Gate
 from forge_core.store import ProjectStore, Workspace
-from forge_orchestrator import AgentSession, Limits, serve
+from forge_mcp import build_server
+from forge_orchestrator import AgentSession, Limits, serve, service
+from forge_orchestrator.config import config_path
 from forge_orchestrator.fake import ScriptedProvider, Step, say
 from forge_orchestrator.llm import LLMProvider, ProviderError
-from forge_tools import all_tools
+from forge_tools import ToolContext, all_tools, call_tool
 
 FAST = Limits(retry_delay_s=0)
 PROPOSAL = {
@@ -77,6 +80,14 @@ async def chat(store: ProjectStore, text: str) -> None:
     await until(lambda: states(store).count("idle") > before)
 
 
+def propose(workspace: Workspace, store: ProjectStore) -> str:
+    """What an agent of the user's own does: submit a proposal."""
+    made = call_tool("proposal_create", PROPOSAL, ToolContext(workspace, store.id))
+    asked = {"proposal_id": made["proposal"]["id"]}
+    call_tool("workflow_request_approval", asked, ToolContext(workspace, store.id))
+    return asked["proposal_id"]
+
+
 def request_approval(messages: Any) -> Any:
     proposal = json.loads(messages[-1].tool_results[0].text)["proposal"]
     return say("Please review.", ("workflow_request_approval", {"proposal_id": proposal["id"]}))
@@ -93,7 +104,7 @@ async def test_emits_agent_events_and_hides_project_id(workspace: Workspace, sto
     assert {e.actor for e in store.events.read() if e.type.startswith("agent.")} == {"agent"}
 
     names = {tool.name for tool in model.tools}
-    assert "requirements_set" in names and "project_create" not in names
+    assert "requirements_set" in names and not names & {"project_create", "decision_wait"}
     assert not [t.name for t in model.tools if "project_id" in t.input_schema["properties"]]
     assert "Forge process" in model.system
     assert "Where are we?" in model.seen[0][-1].text and "<playbook page='concept'>" in model.seen[0][-1].text
@@ -148,14 +159,10 @@ async def test_calls_after_an_approval_request_do_not_run(workspace: Workspace, 
 
 
 async def test_leaves_projects_of_external_agents_alone(workspace: Workspace, store: ProjectStore) -> None:
-    from forge_tools import ToolContext, call_tool
-
     model = ScriptedProvider([])
     async with running(workspace, model):
         await until(lambda: states(store))
-        made = call_tool("proposal_create", PROPOSAL, ToolContext(workspace, store.id))
-        proposal_id = made["proposal"]["id"]
-        call_tool("workflow_request_approval", {"proposal_id": proposal_id}, ToolContext(workspace, store.id))
+        proposal_id = await asyncio.to_thread(propose, workspace, store)
         await asyncio.to_thread(workflow.decide, store, Gate.G1, "approve", proposal_id)
         await asyncio.sleep(0.5)
     assert model.seen == [] and "running" not in states(store)
@@ -249,13 +256,81 @@ async def test_message_during_a_run_is_seen_at_the_next_step(
     assert "Actually, 12 V." in model.seen[1][-1].text
 
 
-async def test_no_model_configured(workspace: Workspace, store: ProjectStore) -> None:
-    async with running(workspace, ProviderError("config", "No model is configured.")):
+async def test_stays_out_of_the_way_without_a_model(workspace: Workspace, monkeypatch: Any) -> None:
+    """The user's own agent designs over MCP. The New project form sends the description as a message."""
+    model = ScriptedProvider([say("Hello.")])
+
+    def provider(config: Any) -> LLMProvider:
+        return model
+
+    monkeypatch.setattr(service, "create_provider", provider)
+    path = config_path()
+    assert not path.exists()
+
+    task = asyncio.create_task(serve(workspace, limits=FAST))
+    try:
+        store = await asyncio.to_thread(workspace.create, "Slider")
+        store.events.append("user.message", {"text": "A camera slider"}, "user")
+        async with Client(build_server(workspace)) as agent:
+            own = {"project_id": store.id}
+            made = await agent.call_tool("proposal_create", own | PROPOSAL)
+            proposal_id = (made.structured_content or {})["proposal"]["id"]
+            await agent.call_tool("workflow_request_approval", own | {"proposal_id": proposal_id})
+            waiting = asyncio.create_task(agent.call_tool("decision_wait", own))
+            await asyncio.sleep(0.3)
+            assert not waiting.done()
+            await asyncio.to_thread(workflow.decide, store, Gate.G1, "approve", proposal_id, "a")
+            answer = (await waiting).structured_content or {}
+            assert not answer["waiting"] and answer["decision"]["option_id"] == "a"
+            part = {"ref": "R1", "part_id": "resistor-generic", "value": {"value": 1, "unit": "kohm"}}
+            await agent.call_tool("circuit_add_component", own | part)  # the next stage is open
+        await asyncio.sleep(1.2)  # longer than it takes to discover a project and follow its events
+        assert [e.type for e in store.events.read() if e.type in ("agent.status", "error")] == []
+
+        # A model added later works from the next message on, without a restart.
+        path.parent.mkdir(parents=True)
+        path.write_text("default: x\nmodels: {x: {provider: openai_compatible, model: m}}")
+        store.events.append("user.message", {"text": "hi"}, "user")
+        await until(lambda: states(store)[-1:] == ["idle"])
+        assert [m["text"] for m in events(store, "agent.message")] == ["Hello."]
+        assert "camera slider" not in model.seen[0][-1].text
+
+        path.unlink()
+        store.events.append("user.message", {"text": "still there?"}, "user")
+        await until(lambda: states(store)[-1] == "stopped")
+        assert events(store, "error") == []
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_broken_model_setup_shows_its_error(workspace: Workspace, store: ProjectStore) -> None:
+    path = config_path()
+    path.parent.mkdir(parents=True)
+    path.write_text("default: missing\nmodels: {}")
+    task = asyncio.create_task(serve(workspace, limits=FAST))
+    try:
         await asyncio.sleep(0.3)
-        assert states(store) == [], "no status means no built-in agent"
         store.events.append("user.message", {"text": "hi"}, "user")
         await until(lambda: events(store, "error"))
-    assert events(store, "error")[0]["message"] == "No model is configured."
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert "no model named 'missing'" in events(store, "error")[0]["message"]
+
+
+async def test_leaves_an_external_agents_project_alone_after_a_restart(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    """A message that no built-in agent answered doesn't make the project its own."""
+    store.events.append("user.message", {"text": "A camera slider"}, "user")
+    model = ScriptedProvider([])
+    async with running(workspace, model):
+        await until(lambda: states(store))
+        proposal = await asyncio.to_thread(propose, workspace, store)
+        await asyncio.to_thread(workflow.decide, store, Gate.G1, "approve", proposal, "a")
+        await asyncio.sleep(0.5)
+    assert model.seen == [] and "running" not in states(store)
 
 
 async def test_restart_corrects_a_stale_status_and_ignores_old_messages(

@@ -134,6 +134,13 @@ class ProviderError(Exception):
         return self.kind in ("rate_limit", "server", "connection")
 
 
+class NoModelConfigured(ProviderError):
+    """The user hasn't set up a model. That's a choice, not a fault: they may use an agent of their own."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__("config", message)
+
+
 def same_model(configured: str, answered: str) -> bool:
     """Whether both names mean one model. Providers add a date or tag: `gpt-x` is also `gpt-x-2026-01-31`."""
     configured, answered = (name.lower().removeprefix("models/") for name in (configured, answered))

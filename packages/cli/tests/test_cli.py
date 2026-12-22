@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import socket
@@ -6,6 +7,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -162,3 +164,34 @@ async def test_mcp_over_http(server: str) -> None:
     assert "via-http" in [p["id"] for p in httpx.get(f"http://{server}/api/projects").json()]
     attack = httpx.post(f"http://{server}/mcp", json={}, headers={"origin": "https://evil.example"})
     assert attack.status_code == 403
+
+
+async def test_waiting_agent_sees_the_decision_made_in_the_browser(server: str) -> None:
+    """The user approves over REST while an MCP agent waits; other calls go on meanwhile."""
+    options = [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}]
+    here = {"project_id": "gated"}
+    waiting = asyncio.Event()
+
+    async def on_progress(progress: float, total: float | None, message: str | None) -> None:
+        waiting.set()
+
+    async def call(name: str, /, **args: Any) -> dict[str, Any]:
+        result = await agent.call_tool(name, args, progress_handler=on_progress)
+        assert result.structured_content is not None
+        return result.structured_content
+
+    async with Client(f"http://{server}/mcp") as agent, httpx.AsyncClient() as browser:
+        await call("project_create", name="Gated")
+        made = await call("proposal_create", **here, title="t", options=options, recommended_option_id="a")
+        proposal_id = made["proposal"]["id"]
+        await call("workflow_request_approval", **here, proposal_id=proposal_id)
+        wait = asyncio.create_task(call("decision_wait", **here))
+        await asyncio.wait_for(waiting.wait(), 20)
+        status = await call("project_get_status", **here)
+        assert status["project"]["pending_gate"] == "G1" and not wait.done()
+        body = {"decision": "approve", "proposal_id": proposal_id, "option_id": "b"}
+        url = f"http://{server}/api/projects/gated/gates/G1/decision"
+        assert (await browser.post(url, json=body)).status_code == 200
+        result = await asyncio.wait_for(wait, 20)
+        assert result["waiting"] is False and result["proposal"]["id"] == proposal_id
+        assert (result["decision"]["decision"], result["decision"]["option_id"]) == ("approve", "b")

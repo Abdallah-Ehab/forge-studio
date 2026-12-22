@@ -18,7 +18,8 @@ from forge_mcp.tool_adapter import RegistryTool
 _INTRO = (
     "Forge designs hardware projects in stages: requirements, concept, electronics, actuation, mechanics and "
     "outputs. Each stage ends at a gate that only a person can approve, in the Forge UI. "
-    "Before working on a stage, read its playbook page: it says what the gate asks for."
+    "Before working on a stage, read its playbook page: it says what the gate asks for. After requesting "
+    "approval, wait with decision_wait and continue by yourself once the user has decided."
 )
 
 

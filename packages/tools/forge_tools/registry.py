@@ -72,11 +72,16 @@ class ToolContext:
     def emit(self, type: str, data: BaseModel | dict[str, Any]) -> None:
         self.project.events.append(type, data, self.actor)
 
-    def progress(self, fraction: float, message: str) -> None:
-        """Report progress. Call it as often as you like: events are rate-limited."""
+    def progress(self, fraction: float, message: str, *, record: bool = True) -> None:
+        """Report progress. Call it as often as you like: events are rate-limited.
+
+        With `record=False` only the caller hears of it, and nothing goes into the project's event log.
+        """
         fraction = min(1.0, max(0.0, fraction))
         if self._on_progress:
             self._on_progress(fraction, message)
+        if not record:
+            return
         now = time.monotonic()
         if self._store and (fraction == 1.0 or now - self._last_progress >= _PROGRESS_EVENT_INTERVAL_S):
             self._last_progress = now
@@ -90,6 +95,11 @@ class ToolContext:
         """Raise Cancelled if the caller asked to stop."""
         if self.cancelled:
             raise Cancelled("the call was cancelled")
+
+    def sleep(self, seconds: float) -> None:
+        """Pause, but raise Cancelled at once if the caller asks to stop."""
+        self._cancel.wait(seconds)
+        self.check_cancelled()
 
     def artifact_path(self, *parts: str) -> Path:
         return self.project.artifact_path(*parts)

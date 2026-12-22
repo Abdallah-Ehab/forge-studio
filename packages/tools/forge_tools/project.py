@@ -1,5 +1,6 @@
 """Project and workflow tools. There is deliberately no tool that approves a gate."""
 
+import time
 import uuid
 from typing import Annotated
 
@@ -15,17 +16,26 @@ from forge_core.schemas import (
     Requirement,
     Stage,
 )
+from forge_core.store import ProjectStore
+from forge_core.units import Duration
 from forge_core.workflow import (
     SEGMENTS,
     check_not_awaiting,
     create_proposal,
     current_gate,
+    finish_gate_change,
     request_approval,
     segment_index,
 )
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, field_validator
 
 from forge_tools.registry import ToolContext, tool
+
+# Under the 60 s after which some MCP clients give up on a call.
+DECISION_WAIT_S = 50.0
+MAX_DECISION_WAIT_S = 300.0
+_DECISION_POLL_S = 0.5
+_DECISION_PROGRESS_S = 5.0
 
 
 class Empty(Model):
@@ -193,9 +203,61 @@ class LatestDecisionOut(Model):
 def decision_get_latest(ctx: ToolContext, inp: Empty) -> LatestDecisionOut:
     """Return the user's latest approval, rejection or reopening of a gate, with their feedback, the chosen
     option id and the proposal concerned. Both fields are null if nothing has been decided yet."""
-    decisions = ctx.project.list_decisions()
+    return _latest_decision(ctx.project)
+
+
+def _latest_decision(store: ProjectStore) -> LatestDecisionOut:
+    decisions = store.list_decisions()
     if not decisions:
         return LatestDecisionOut(decision=None, proposal=None)
     latest = decisions[-1]
-    proposal = ctx.project.load_proposal(latest.proposal_id) if latest.proposal_id else None
+    proposal = store.load_proposal(latest.proposal_id) if latest.proposal_id else None
     return LatestDecisionOut(decision=latest, proposal=proposal)
+
+
+class DecisionWaitIn(Model):
+    timeout: Duration | None = Field(
+        default=None, description="How long this call may wait, at most 5 min. Default: 50 s"
+    )
+
+    @field_validator("timeout")
+    @classmethod
+    def _range(cls, value: Duration | None) -> Duration | None:
+        if value is not None and not 0 <= value.m_as("s") <= MAX_DECISION_WAIT_S:
+            raise ValueError("timeout must be between 0 and 5 min")
+        return value
+
+
+class DecisionWaitOut(Model):
+    waiting: bool = Field(description="True if the time ran out and the user still has to decide")
+    decision: Decision | None = Field(description="The latest decision; null while waiting")
+    proposal: Proposal | None = Field(description="The proposal that was decided on; null while waiting")
+
+
+@tool(
+    name="decision_wait",
+    title="Wait for decision",
+    read_only=True,
+    destructive=False,
+    long_running=True,
+)
+def decision_wait(ctx: ToolContext, inp: DecisionWaitIn) -> DecisionWaitOut:
+    """Wait until the user decides on the pending gate, then return the same as decision_get_latest. Returns
+    at once if no gate is pending. If the user hasn't decided when the timeout ends, returns with `waiting`
+    true, and can be called again. It can't make or change a decision."""
+    store = ctx.project
+    limit = DECISION_WAIT_S if inp.timeout is None else inp.timeout.m_as("s")
+    start = time.monotonic()
+    pending = store.load_project().pending_proposal_id
+    next_report = 0.0
+    while pending and store.load_project().pending_proposal_id == pending:
+        elapsed = time.monotonic() - start
+        if elapsed >= limit:
+            return DecisionWaitOut(waiting=True, decision=None, proposal=None)
+        if elapsed >= next_report:
+            ctx.progress(elapsed / limit, "waiting for the user's decision", record=False)
+            next_report = elapsed + _DECISION_PROGRESS_S
+        ctx.sleep(min(_DECISION_POLL_S, limit - elapsed))
+    finish_gate_change(store)  # so that the agent's next call doesn't collide with it
+    latest = _latest_decision(store)
+    return DecisionWaitOut(waiting=False, decision=latest.decision, proposal=latest.proposal)

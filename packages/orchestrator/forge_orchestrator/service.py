@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from forge_orchestrator.agent import AgentSession, Limits, ProviderFactory, describe_decision
 from forge_orchestrator.config import create_provider, load_config
-from forge_orchestrator.llm import LLMProvider, ProviderError
+from forge_orchestrator.llm import LLMProvider, NoModelConfigured, ProviderError
 
 log = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ class _Worker:
         self.session = AgentSession(store, server, providers, limits)
         self.wake = asyncio.Event()
         self.status: str | None = None
-        self.in_use = False  # the user has talked to the built-in agent in this project
+        self.in_use = False  # the built-in agent has worked on this project
         self.since = 0
 
     async def set_status(self, state: Any) -> None:
@@ -53,13 +53,23 @@ class _Worker:
             self.since = event.seq
             if event.type == "agent.status":
                 self.status = event.data["state"]
-            self.in_use |= event.type == "user.message"
+                self.in_use |= self.status == "running"
 
     def _available(self) -> bool:
         try:
             self.providers("design", None)
         except ProviderError:
             return False
+        return True
+
+    def _configured(self) -> bool:
+        """Whether the user has set up a model at all. A broken setup counts, so that its error is shown."""
+        try:
+            self.providers("design", None)
+        except NoModelConfigured:
+            return False
+        except ProviderError:
+            pass
         return True
 
     async def run(self, is_new: bool) -> None:
@@ -80,17 +90,25 @@ class _Worker:
 
     async def _follow(self) -> None:
         async for event in self.store.events.follow(self.since):
-            self._handle(event)
+            await self._handle(event)
 
-    def _handle(self, event: Event) -> None:
+    async def _handle(self, event: Event) -> None:
         if event.type == "user.message":
-            self.in_use = True
-            self.session.post(event.data["text"])
-            self.wake.set()
+            text = event.data["text"]
         elif event.type == "gate.decided" and self.in_use:
             # Without in_use, an external agent is driving the project and this one stays out of its way.
-            self.session.post(describe_decision(Decision.model_validate(event.data)))
-            self.wake.set()
+            text = describe_decision(Decision.model_validate(event.data))
+        else:
+            return
+        # Checked each time, so that a model can be added while Forge runs. Without one, say nothing: the UI
+        # tells the user that no built-in agent is running.
+        if not await asyncio.to_thread(self._configured):
+            if self.status is not None:
+                await self.set_status("stopped")
+            return
+        self.in_use = True
+        self.session.post(text)
+        self.wake.set()
 
     async def _work(self) -> None:
         while True:

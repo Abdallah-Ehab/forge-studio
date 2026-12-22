@@ -35,10 +35,15 @@ from forge_orchestrator.llm import (
 log = logging.getLogger(__name__)
 
 ProviderFactory = Callable[[str, str | None], LLMProvider]
-"""(role, the project's own choice of model) -> provider. Raises ProviderError when none is configured."""
+"""(role, the project's own choice of model) -> provider. Raises NoModelConfigured when the user has set up
+none, and another ProviderError when their setup is broken."""
 
 APPROVAL_TOOL = "workflow_request_approval"
-HIDDEN_TOOLS = {"project_create", "project_list"}  # this agent works on one existing project
+HIDDEN_TOOLS = {
+    "project_create",  # this agent works on one existing project
+    "project_list",
+    "decision_wait",  # the service wakes it after a decision
+}
 MAX_RESULT_CHARS = 60_000
 CHUNK_INTERVAL_S = 0.15
 MAX_RETRY_AFTER_S = 60.0
@@ -62,8 +67,8 @@ BUILT_IN_NOTES = """
 You are the built-in agent of the Forge app, working on one project. Tools already know the project, so they
 take no project_id. The user sees your messages, every tool call and the live design next to this chat.
 Write to them briefly and in plain language. To ask a question, ask it and end your turn; the answer arrives
-as the next message. Your turn ends by itself once an approval request succeeds, and you continue after the
-decision.
+as the next message. Your turn ends by itself once an approval request succeeds, and the decision
+arrives as the next message. So skip the steps for waiting above: you have no decision_wait tool.
 """
 
 

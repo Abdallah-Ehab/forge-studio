@@ -194,6 +194,12 @@ def _exclusive(store: ProjectStore) -> Iterator[None]:
         raise Conflict("a design tool is still running; try again when it has finished") from None
 
 
+def finish_gate_change(store: ProjectStore) -> None:
+    """Return once a gate change that is being written, such as a decision, is complete."""
+    with file_lock(store.root / ".forge" / "workflow.lock", shared=True):
+        pass
+
+
 def create_proposal(store: ProjectStore, proposal: Proposal, actor: Actor) -> None:
     """Save a draft for the current gate, replacing earlier drafts for it."""
     with _exclusive(store):

@@ -21,7 +21,7 @@ import keyring.errors
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from forge_orchestrator.llm import LLMProvider, ProviderError
+from forge_orchestrator.llm import LLMProvider, NoModelConfigured, ProviderError
 
 KEYRING_SERVICE = "forge"
 KEY_ENV = {
@@ -96,7 +96,7 @@ def load_config(path: Path | None = None) -> ModelsConfig:
         data: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
         return ModelsConfig.model_validate(data)
     except FileNotFoundError as exc:
-        raise ProviderError("config", f"No model is configured. Create {path}") from exc
+        raise NoModelConfigured(f"No model is configured. Create {path}") from exc
     except yaml.YAMLError as exc:
         raise ProviderError("config", f"{path} isn't valid YAML") from exc
     except ValidationError as exc:

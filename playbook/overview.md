@@ -18,7 +18,18 @@ Forge takes a hardware idea to a build pack in stages. This page is the map; eac
 - **Give every physical value a unit.**
 - **Use library parts.** If a part isn't in the library, say that it's unverified. Don't invent datasheet values.
 - **State assumptions** next to the result that depends on them.
-- **Only a person approves a gate**, in the Forge UI. After requesting approval, tell the user what is waiting
-  for them and stop. Don't approve on their behalf by any other route, such as calling the REST API.
+- **Only a person approves a gate**, in the Forge UI. Don't approve on their behalf by any other route, such as
+  calling the REST API.
 - **A rejection comes with feedback.** Address it, then submit a new proposal that says what changed.
 - **Report failures plainly.** Say what failed, by how much, and what you'll change.
+
+## After requesting approval
+
+1. Tell the user what is waiting for them in the Forge UI, and that you'll go on by yourself once they decide.
+2. Call `decision_wait`. It returns when the user decides, or after 50 seconds with `waiting` true. While it's true,
+   call it again, without writing a message each time. If you know that your client allows longer tool calls, pass a
+   `timeout` of up to 5 minutes, so that you need fewer of them.
+3. When the decision arrives, carry on without being asked: start the next stage after an approval, or revise after a
+   rejection.
+4. If there is no decision after about 30 minutes in total, or you can't keep waiting, stop. Tell the user to decide
+   in the Forge UI and then say "continue" here. When they do, read the decision with `decision_get_latest`.

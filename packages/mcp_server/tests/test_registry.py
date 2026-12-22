@@ -107,7 +107,10 @@ def test_only_the_protocol_reaches_stdout(workspace: Workspace) -> None:
         assert source in errors
 
 
-async def test_no_tool_can_get_past_a_pending_gate(workspace: Workspace) -> None:
+async def test_no_tool_can_get_past_a_pending_gate(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("forge_tools.project.DECISION_WAIT_S", 0.01)
     async with Client(build_server(workspace)) as client:
         created = await client.call_tool("project_create", {"name": "gate"})
         project_id = created.structured_content["project"]["id"]

@@ -53,5 +53,5 @@ Versions of one idea with different sizes aren't separate concepts.
 Needs at least 2 options and a recommended one. Create it with `proposal_create`, including your assumptions and
 the ids of the calculation runs, then submit it with `workflow_request_approval`.
 
-If it's rejected, read the feedback with `decision_get_latest`. If the feedback changes a requirement, update the
+If it's rejected, the decision carries the user's feedback. If the feedback changes a requirement, update the
 requirements first.

@@ -9,6 +9,7 @@ from forge_core.store import Workspace
 from forge_core.units import Quantity
 from forge_core.workflow import decide
 from forge_tools import (
+    Cancelled,
     ForgeError,
     GateLocked,
     NotFound,
@@ -18,12 +19,13 @@ from forge_tools import (
     call_tool,
     registry,
 )
+from forge_tools import project as project_tools
 from forge_tools.registry import InternalError, load_tools, tool
 
 OPTIONS = [{"id": i, "title": i} for i in "ab"]
 EXPECTED = {
     "project_create", "project_list", "project_get_status", "requirements_set", "proposal_create",
-    "workflow_request_approval", "decision_get_latest", "playbook_read",
+    "workflow_request_approval", "decision_get_latest", "playbook_read", "decision_wait",
 }  # fmt: skip
 
 
@@ -223,7 +225,41 @@ def _guess(schema: dict[str, Any], proposal_id: str) -> dict[str, Any]:
     return {k: known.get(k, simple.get(props[k].get("type"), "x")) for k in schema.get("required", [])}
 
 
-def test_no_tool_passes_a_gate(workspace: Workspace, pid: str) -> None:
+def test_wait_returns_at_once_when_nothing_is_pending(workspace: Workspace, pid: str) -> None:
+    assert _call(workspace, pid, "decision_wait") == {"waiting": False, "decision": None, "proposal": None}
+    proposal_id = _submit(workspace, pid)
+    decide(workspace.open(pid), Gate.G1, "reject", proposal_id, feedback="smaller")
+    latest = _call(workspace, pid, "decision_get_latest")
+    assert latest["decision"]["feedback"] == "smaller"
+    assert _call(workspace, pid, "decision_wait") == {"waiting": False, **latest}
+
+
+def test_wait_gives_up_and_never_shows_an_older_decision(workspace: Workspace, pid: str) -> None:
+    decide(workspace.open(pid), Gate.G1, "reject", _submit(workspace, pid), feedback="smaller")
+    _submit(workspace, pid)
+    seen: list[float] = []
+    context = ToolContext(workspace, pid, on_progress=lambda f, m: seen.append(f))
+    result = call_tool("decision_wait", {"timeout": {"value": 50, "unit": "ms"}}, context)
+    assert result == {"waiting": True, "decision": None, "proposal": None}
+    assert seen and "sim.progress" not in {e.type for e in workspace.open(pid).events.read()}
+
+
+@pytest.mark.parametrize("timeout", [{"value": 6, "unit": "min"}, {"value": -1, "unit": "s"}, 5])
+def test_wait_refuses_bad_timeouts(workspace: Workspace, pid: str, timeout: Any) -> None:
+    with pytest.raises(ValidationFailed):
+        _call(workspace, pid, "decision_wait", timeout=timeout)
+
+
+def test_wait_stops_when_cancelled(workspace: Workspace, pid: str) -> None:
+    _submit(workspace, pid)
+    cancel = threading.Event()
+    context = ToolContext(workspace, pid, cancel=cancel, on_progress=lambda f, m: cancel.set())
+    with pytest.raises(Cancelled):
+        call_tool("decision_wait", {}, context)
+
+
+def test_no_tool_passes_a_gate(workspace: Workspace, pid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(project_tools, "DECISION_WAIT_S", 0.01)
     proposal_id = _submit(workspace, pid)
     store = workspace.open(pid)
     before = store.load_project()
