@@ -1,0 +1,55 @@
+[project]
+name = "forge-workspace"
+version = "0.1.0"
+description = "Forge: AI-driven hardware design studio (workspace root)"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "httpx>=0.27",
+    "pyright>=1.1.390",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.9",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+forge-core = { workspace = true }
+forge-parts = { workspace = true }
+forge-electronics = { workspace = true }
+forge-mechanical = { workspace = true }
+forge-physics = { workspace = true }
+forge-tools = { workspace = true }
+forge-mcp = { workspace = true }
+forge-orchestrator = { workspace = true }
+forge-api = { workspace = true }
+forge-cli = { workspace = true }
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["apps", "node_modules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "W"]
+
+[tool.pyright]
+include = ["packages"]
+exclude = ["**/node_modules", "**/__pycache__", "**/.venv"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["packages", "tests"]

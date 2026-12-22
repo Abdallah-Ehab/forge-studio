@@ -1,0 +1,16 @@
+[project]
+name = "forge-mechanical"
+version = "0.1.0"
+description = "Forge mechanical: build123d parts, assembly, exports and sandbox"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "forge-core",
+    "forge-parts",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["forge_mechanical"]

@@ -1,0 +1,16 @@
+[project]
+name = "forge-electronics"
+version = "0.1.0"
+description = "Forge electronics: circuits, netlists, ngspice, KiCad and layout"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "forge-core",
+    "forge-parts",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["forge_electronics"]
