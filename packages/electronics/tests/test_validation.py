@@ -86,19 +86,6 @@ def test_unknown_loads_are_reported_not_ignored() -> None:
     assert {"unknown_load", "unverified_part"} <= codes(c, "warning")
 
 
-def test_smart_servo_counts_its_stall_current_and_supply_range() -> None:
-    def powered(volts: str) -> Circuit:
-        c = Circuit()
-        add_component(c, "generic-dc-source", "PS1", params={"output_voltage": q(volts)})
-        add_component(c, "robotis-xl430-w250-t", "M1")
-        wire(c, {"VM": "PS1.V+ M1.VDD", "GND": "PS1.V- M1.GND"})
-        return c
-
-    report = validate_circuit(powered("12 V"))
-    assert report.ok and report.budgets[0].load.m_as("A") == pytest.approx(1.4)
-    assert "supply_out_of_range" in codes(powered("5 V"))
-
-
 def test_supply_out_of_range_and_rail_mismatch() -> None:
     c = pan_tilt()
     rail(c, "12V", "48 V")

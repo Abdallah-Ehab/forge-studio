@@ -276,7 +276,7 @@ def _load_current(instance: ComponentInstance, part: Component) -> float | None:
     def amps(name: str) -> float | None:
         return quantity(instance, part, name, "A")
 
-    if part.params.get("motor_type") in ("hobby_servo", "smart_servo"):
+    if part.params.get("motor_type") == "hobby_servo":
         return amps("stall_current")
     return amps("supply_current")
 

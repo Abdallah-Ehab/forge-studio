@@ -27,8 +27,6 @@ def test_add_rejects_bad_input() -> None:
         add_component(c, "irlz44n", value=q("1 ohm"))
     with pytest.raises(ValidationFailed):
         add_component(c, "resistor-generic", "R.9")
-    with pytest.raises(ValidationFailed, match="no electrical pins"):
-        add_component(c, "skf-608")
 
 
 def test_connect_never_moves_a_pin_silently() -> None:

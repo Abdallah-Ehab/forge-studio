@@ -29,6 +29,7 @@ _PREFIX = {
     ComponentCategory.SEMICONDUCTOR: "Q",
     ComponentCategory.SWITCH: "SW",
     ComponentCategory.CONNECTOR: "J",
+    ComponentCategory.MECHANICAL: "MP",
     ComponentCategory.PASSIVE: "R",
 }
 _GROUND_NAME = re.compile(r"(?:[ADP]?GND|VSS|0)", re.IGNORECASE)
@@ -111,8 +112,6 @@ def add_component(
 ) -> ComponentInstance:
     """Place a library part. The ref is assigned if it isn't given."""
     part = get_part(part_id)
-    if not part.pins:
-        raise ValidationFailed(f"{part.id} has no electrical pins, so it can't go in a circuit")
     ref = ref or next_ref(circuit, ref_prefix(part))
     if any(c.ref.lower() == ref.lower() for c in circuit.components):
         raise Conflict(f"ref {ref!r} is already in use")
