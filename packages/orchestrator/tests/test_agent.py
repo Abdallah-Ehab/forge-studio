@@ -1,0 +1,287 @@
+"""The agent loop, driven by event-log messages and decisions, with a scripted model."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from forge_core import workflow
+from forge_core.schemas import Gate
+from forge_core.store import ProjectStore, Workspace
+from forge_orchestrator import Limits, serve
+from forge_orchestrator.fake import ScriptedProvider, Step, say
+from forge_orchestrator.llm import LLMProvider, ProviderError
+
+FAST = Limits(retry_delay_s=0)
+PROPOSAL = {
+    "title": "Concepts",
+    "options": [{"id": "a", "title": "Servo"}, {"id": "b", "title": "Stepper"}],
+    "recommended_option_id": "a",
+}
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Workspace:
+    return Workspace(tmp_path / "projects")
+
+
+@pytest.fixture
+def store(workspace: Workspace) -> ProjectStore:
+    return workspace.create("Pan tilt")
+
+
+@asynccontextmanager
+async def running(
+    workspace: Workspace, provider: LLMProvider | ProviderError, limits: Limits = FAST
+) -> AsyncIterator[None]:
+    def factory(role: str, choice: str | None) -> LLMProvider:
+        if isinstance(provider, ProviderError):
+            raise provider
+        return provider
+
+    task = asyncio.create_task(serve(workspace, providers=factory, limits=limits))
+    try:
+        yield
+        assert not task.done()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def events(store: ProjectStore, *types: str) -> list[dict[str, Any]]:
+    return [e.data for e in store.events.read() if e.type in types]
+
+
+def states(store: ProjectStore) -> list[str]:
+    return [data["state"] for data in events(store, "agent.status")]
+
+
+async def until(condition: Callable[[], Any]) -> None:
+    async with asyncio.timeout(10):
+        while not condition():
+            await asyncio.sleep(0.02)
+
+
+async def chat(store: ProjectStore, text: str) -> None:
+    """Send a message and wait for the agent to finish with it."""
+    await until(lambda: states(store))
+    before = states(store).count("idle")
+    store.events.append("user.message", {"text": text}, "user")
+    await until(lambda: states(store).count("idle") > before)
+
+
+def request_approval(messages: Any) -> Any:
+    proposal = json.loads(messages[-1].tool_results[0].text)["proposal"]
+    return say("Please review.", ("workflow_request_approval", {"proposal_id": proposal["id"]}))
+
+
+async def test_emits_agent_events_and_hides_project_id(workspace: Workspace, store: ProjectStore) -> None:
+    model = ScriptedProvider([say("Looking.", ("project_get_status", {})), say("You have no requirements.")])
+    async with running(workspace, model):
+        await chat(store, "Where are we?")
+    assert states(store) == ["idle", "running", "idle", "stopped"]
+    assert [m["text"] for m in events(store, "agent.message")] == ["Looking.", "You have no requirements."]
+    call, result = events(store, "agent.tool_call", "agent.tool_result")
+    assert call["name"] == "project_get_status" and result["ok"]
+    assert {e.actor for e in store.events.read() if e.type.startswith("agent.")} == {"agent"}
+
+    names = {tool.name for tool in model.tools}
+    assert "requirements_set" in names and "project_create" not in names
+    assert not [t.name for t in model.tools if "project_id" in t.input_schema["properties"]]
+    assert "Forge process" in model.system
+    assert "Where are we?" in model.seen[0][-1].text and "<playbook page='concept'>" in model.seen[0][-1].text
+
+
+async def test_pauses_at_gate_then_resumes_on_reject_and_approve(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    steps: list[Step] = [
+        say("", ("proposal_create", PROPOSAL)),
+        request_approval,
+        say("I'll add a cheaper one.", ("proposal_create", PROPOSAL)),
+        request_approval,
+        say("On to the electronics."),
+    ]
+    model = ScriptedProvider(steps)
+
+    async def decide(decision: Any, feedback: str | None = None) -> None:
+        proposal = store.load_project().pending_proposal_id
+        assert proposal
+        before = states(store).count("idle")
+        await asyncio.to_thread(workflow.decide, store, Gate.G1, decision, proposal, feedback=feedback)
+        await until(lambda: states(store).count("idle") > before)
+
+    async with running(workspace, model):
+        await chat(store, "Design a pan-tilt mount")
+        assert store.load_project().pending_gate == Gate.G1
+        await asyncio.sleep(0.3)
+        assert len(model.seen) == 2, "the model must not be called while the gate is pending"
+
+        await decide("reject", "Too expensive")
+        assert "Too expensive" in model.seen[2][-1].text
+        assert model.seen[2][-1].tool_results[0].name == "workflow_request_approval"
+        assert store.load_project().pending_gate == Gate.G1
+
+        await decide("approve")
+    assert store.load_project().approved_gates.keys() == {Gate.G1}
+    last = model.seen[4][-1].text
+    assert "approve" in last and "Chosen option: a" in last
+    assert "<playbook page='electronics'>" in last and "<playbook page='debugging'>" in last
+
+
+async def test_calls_after_an_approval_request_do_not_run(workspace: Workspace, store: ProjectStore) -> None:
+    def both(messages: Any) -> Any:
+        request = request_approval(messages).message.tool_calls[0]
+        return say("", (request.name, request.arguments), ("project_get_status", {}))
+
+    async with running(workspace, ScriptedProvider([say("", ("proposal_create", PROPOSAL)), both])):
+        await chat(store, "go")
+    names = [c["name"] for c in events(store, "agent.tool_call")]
+    assert names == ["proposal_create", "workflow_request_approval"]
+
+
+async def test_leaves_projects_of_external_agents_alone(workspace: Workspace, store: ProjectStore) -> None:
+    from forge_tools import ToolContext, call_tool
+
+    model = ScriptedProvider([])
+    async with running(workspace, model):
+        await until(lambda: states(store))
+        made = call_tool("proposal_create", PROPOSAL, ToolContext(workspace, store.id))
+        proposal_id = made["proposal"]["id"]
+        call_tool("workflow_request_approval", {"proposal_id": proposal_id}, ToolContext(workspace, store.id))
+        await asyncio.to_thread(workflow.decide, store, Gate.G1, "approve", proposal_id)
+        await asyncio.sleep(0.5)
+    assert model.seen == [] and "running" not in states(store)
+
+
+async def test_retries_then_reports_provider_errors(workspace: Workspace, store: ProjectStore) -> None:
+    busy = ProviderError("server", "overloaded")
+    denied = ProviderError("auth", "bad key")
+    async with running(workspace, ScriptedProvider([busy, busy, say("Hi."), denied, say("Back.")])):
+        await chat(store, "hello")
+        assert not events(store, "error")
+        await chat(store, "again")
+        assert events(store, "error") == [
+            {"code": "Provider.auth", "message": "bad key", "details": {}, "call_id": None}
+        ]
+        await chat(store, "and now?")
+    assert events(store, "agent.message")[-1]["text"] == "Back."
+
+
+async def test_cut_off_calls_and_bad_calls_are_answered_not_run(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    model = ScriptedProvider(
+        [
+            say("", ("requirements_set", {"requirements": []}), stop="max_tokens"),
+            say("", ("made_up_tool", {}), ("requirements_set", {"requirements": 3})),
+            say("Sorry."),
+        ]
+    )
+    async with running(workspace, model):
+        await chat(store, "go")
+    assert "cut off" in model.seen[1][-1].tool_results[0].text
+    unknown, invalid = model.seen[2][-1].tool_results
+    assert unknown.is_error and "made_up_tool" in unknown.text
+    assert invalid.is_error and "ValidationFailed" in invalid.text
+    assert len(events(store, "agent.tool_call")) == 1
+
+
+async def test_context_overflow_starts_a_fresh_conversation(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    overflow = ProviderError("context_overflow", "too long")
+    model = ScriptedProvider([say("One."), overflow, say("Two.")])
+    async with running(workspace, model):
+        await chat(store, "first")
+        await chat(store, "second")
+    assert len(model.seen[1]) == 3 and len(model.seen[2]) == 1
+    assert "has been dropped" in model.seen[2][0].text and "second" in model.seen[2][0].text
+    assert "<playbook" in model.seen[2][0].text
+
+
+async def test_step_limit_and_refusal(workspace: Workspace, store: ProjectStore) -> None:
+    status = ("project_get_status", {})
+    model = ScriptedProvider([say("", status), say("", status), say("No.", stop="refusal"), say("Fine.")])
+    async with running(workspace, model, Limits(max_steps=2)):
+        await chat(store, "loop")
+        await chat(store, "refuse")
+        await chat(store, "ok?")
+    assert [e["code"] for e in events(store, "error")] == ["StepLimit", "Provider.refusal"]
+    assert not any(m.text == "No." for m in model.seen[-1])
+    for earlier, later in zip(model.seen, model.seen[1:], strict=False):
+        assert later[: len(earlier)] == earlier, "history must only grow"
+
+
+async def test_message_during_a_run_is_seen_at_the_next_step(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    def interrupt(messages: Any) -> Any:
+        store.events.append("user.message", {"text": "Actually, 12 V."}, "user")
+        return say("Working.")
+
+    # The first answer ends the turn, but the new message arrives before or just after it does.
+    model = ScriptedProvider([interrupt, say("12 V it is.")])
+    async with running(workspace, model):
+        await until(lambda: states(store))
+        store.events.append("user.message", {"text": "go"}, "user")
+        await until(lambda: len(model.seen) == 2)
+        await until(lambda: states(store)[-1] == "idle")
+    assert "Actually, 12 V." in model.seen[1][-1].text
+
+
+async def test_no_model_configured(workspace: Workspace, store: ProjectStore) -> None:
+    async with running(workspace, ProviderError("config", "No model is configured.")):
+        await asyncio.sleep(0.3)
+        assert states(store) == [], "no status means no built-in agent"
+        store.events.append("user.message", {"text": "hi"}, "user")
+        await until(lambda: events(store, "error"))
+    assert events(store, "error")[0]["message"] == "No model is configured."
+
+
+async def test_restart_corrects_a_stale_status_and_ignores_old_messages(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    store.events.append("user.message", {"text": "old"}, "user")
+    store.events.append("agent.status", {"state": "running"}, "agent")
+    model = ScriptedProvider([])
+    async with running(workspace, model):
+        await until(lambda: states(store)[-1] == "idle")
+        await asyncio.sleep(0.2)
+    assert model.seen == []
+    assert states(store) == ["running", "idle", "stopped"]
+
+
+async def test_new_project_is_picked_up_while_running(workspace: Workspace) -> None:
+    async with running(workspace, ScriptedProvider([say("Hello.")])):
+        await asyncio.sleep(0.1)
+        store = await asyncio.to_thread(workspace.create, "Later")
+        store.events.append("user.message", {"text": "hi"}, "user")
+        await until(lambda: events(store, "agent.message"))
+
+
+async def test_shutdown_cancels_a_running_tool(
+    workspace: Workspace, store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from forge_mcp import RegistryBackend
+
+    started, stopped = threading.Event(), threading.Event()
+
+    def slow(self: Any, name: str, args: Any, *, cancel: threading.Event, **_: Any) -> dict[str, Any]:
+        started.set()
+        if cancel.wait(5):
+            stopped.set()
+        return {}
+
+    monkeypatch.setattr(RegistryBackend, "call_tool", slow)
+    async with running(workspace, ScriptedProvider([say("", ("project_get_status", {}))])):
+        await until(lambda: states(store))
+        store.events.append("user.message", {"text": "hi"}, "user")
+        await until(started.is_set)
+    assert await asyncio.to_thread(stopped.wait, 2)
+    assert states(store)[-1] == "stopped"
