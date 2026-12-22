@@ -1,6 +1,8 @@
 * Behavioural models for the Forge parts library. SI units throughout.
 * Subcircuits named *_avg replace PWM inputs by their average level (drive a PWM input with a DC voltage of
 * duty x VLOGIC). They are for runs too long to simulate every PWM edge.
+* Ground pins are called GN: ngspice silently turns "gnd" into the global ground, which hides the
+* pin's current. Limits are smooth (tanh, sqrt) where possible, because corners stall the solver.
 
 .model forge_dbody D(IS=1e-12 N=1 RS=0.02)
 
@@ -19,35 +21,35 @@ B1 P N I={IQ}*tanh(2*V(P,N))
 .ends
 
 * Half bridge with body diodes. HG and LG are gate levels, 0 to 1.
-.subckt forge_leg VM GND OUT HG LG RH=0.3 RL=0.3 DIODES=1
+.subckt forge_leg VM GN OUT HG LG RH=0.3 RL=0.3 DIODES=1
 SH VM OUT HG 0 swh
-SL OUT GND LG 0 swl
+SL OUT GN LG 0 swl
 DH OUTD VM forge_dbody
-DL GND OUTD forge_dbody
+DL GN OUTD forge_dbody
 RD OUT OUTD {DIODES > 0.5 ? 1m : 1g}
 .model swh SW(VT=0.6 VH=0.1 RON={RH} ROFF=10meg)
 .model swl SW(VT=0.6 VH=0.1 RON={RL} ROFF=10meg)
 .ends
 
 * H-bridge, inputs as on the DRV88xx: 00 coast, 10 forward, 01 reverse, 11 brake.
-.subckt forge_hbridge VM GND O1 O2 A B EN RH=0.3 RL=0.3
+.subckt forge_hbridge VM GN O1 O2 A B EN RH=0.3 RL=0.3
 Bh1 h1 0 V=V(EN)*V(A)*(1-V(B))
 Bl1 l1 0 V=V(EN)*V(B)
 Bh2 h2 0 V=V(EN)*V(B)*(1-V(A))
 Bl2 l2 0 V=V(EN)*V(A)
-X1 VM GND O1 h1 l1 forge_leg RH={RH} RL={RL}
-X2 VM GND O2 h2 l2 forge_leg RH={RH} RL={RL}
+X1 VM GN O1 h1 l1 forge_leg RH={RH} RL={RL}
+X2 VM GN O2 h2 l2 forge_leg RH={RH} RL={RL}
 .ends
 
-* Averaged H-bridge: DA and DB are duties, 0 to 1. Assumes continuous motor current.
-.subckt forge_hbridge_avg VM GND O1 O2 DA DB EN RH=0.3 RL=0.3
-B1 i1 GND V=V(VM,GND)*V(EN)*V(DA)
-B2 i2 GND V=V(VM,GND)*V(EN)*V(DB)
+* Averaged H-bridge: DA and DB are duties, 0 to 1. Right for slow decay only (one input held high).
+.subckt forge_hbridge_avg VM GN O1 O2 DA DB EN RH=0.3 RL=0.3
+B1 i1 GN V=V(VM,GN)*V(EN)*V(DA)
+B2 i2 GN V=V(VM,GN)*V(EN)*V(DB)
 V1 i1 j1 0
 V2 i2 j2 0
 R1 j1 O1 {(RH+RL)/2}
 R2 j2 O2 {(RH+RL)/2}
-Bs VM GND I=V(EN)*(V(DA)*I(V1)+V(DB)*I(V2))
+Bs VM GN I=V(EN)*(V(DA)*I(V1)+V(DB)*I(V2))
 .ends
 .subckt forge_duty I G L VLOGIC=3.3
 Ri I G 1meg
@@ -55,48 +57,48 @@ Bd L 0 V=min(1,max(0,V(I,G)/{VLOGIC}))
 .ends
 
 * ---- DC motor drivers ---------------------------------------------------------------------------
-.subckt forge_drv8833 VIN GND AO1 AO2 BO1 BO2 AI1 AI2 BI1 BI2 SLP RH=0.3 RL=0.3 IQ=1.7m
-Vpu pu GND 3.3
+.subckt forge_drv8833 VIN GN AO1 AO2 BO1 BO2 AI1 AI2 BI1 BI2 SLP RH=0.3 RL=0.3 IQ=1.7m
+Vpu pu GN 3.3
 Rpu pu SLP 10k
-Xs SLP GND en forge_logic VTH=1.5
-Xa AI1 GND a1 forge_logic VTH=1.35
-Xb AI2 GND a2 forge_logic VTH=1.35
-Xc BI1 GND b1 forge_logic VTH=1.35
-Xd BI2 GND b2 forge_logic VTH=1.35
-Xha VIN GND AO1 AO2 a1 a2 en forge_hbridge RH={RH} RL={RL}
-Xhb VIN GND BO1 BO2 b1 b2 en forge_hbridge RH={RH} RL={RL}
-Xq VIN GND forge_load IQ={IQ}
+Xs SLP GN en forge_logic VTH=1.5
+Xa AI1 GN a1 forge_logic VTH=1.35
+Xb AI2 GN a2 forge_logic VTH=1.35
+Xc BI1 GN b1 forge_logic VTH=1.35
+Xd BI2 GN b2 forge_logic VTH=1.35
+Xha VIN GN AO1 AO2 a1 a2 en forge_hbridge RH={RH} RL={RL}
+Xhb VIN GN BO1 BO2 b1 b2 en forge_hbridge RH={RH} RL={RL}
+Xq VIN GN forge_load IQ={IQ}
 .ends
-.subckt forge_drv8833_avg VIN GND AO1 AO2 BO1 BO2 AI1 AI2 BI1 BI2 SLP RH=0.3 RL=0.3 IQ=1.7m VLOGIC=3.3
-Vpu pu GND 3.3
+.subckt forge_drv8833_avg VIN GN AO1 AO2 BO1 BO2 AI1 AI2 BI1 BI2 SLP RH=0.3 RL=0.3 IQ=1.7m VLOGIC=3.3
+Vpu pu GN 3.3
 Rpu pu SLP 10k
-Xs SLP GND en forge_logic VTH=1.5
-Xa AI1 GND a1 forge_duty VLOGIC={VLOGIC}
-Xb AI2 GND a2 forge_duty VLOGIC={VLOGIC}
-Xc BI1 GND b1 forge_duty VLOGIC={VLOGIC}
-Xd BI2 GND b2 forge_duty VLOGIC={VLOGIC}
-Xha VIN GND AO1 AO2 a1 a2 en forge_hbridge_avg RH={RH} RL={RL}
-Xhb VIN GND BO1 BO2 b1 b2 en forge_hbridge_avg RH={RH} RL={RL}
-Xq VIN GND forge_load IQ={IQ}
+Xs SLP GN en forge_logic VTH=1.5
+Xa AI1 GN a1 forge_duty VLOGIC={VLOGIC}
+Xb AI2 GN a2 forge_duty VLOGIC={VLOGIC}
+Xc BI1 GN b1 forge_duty VLOGIC={VLOGIC}
+Xd BI2 GN b2 forge_duty VLOGIC={VLOGIC}
+Xha VIN GN AO1 AO2 a1 a2 en forge_hbridge_avg RH={RH} RL={RL}
+Xhb VIN GN BO1 BO2 b1 b2 en forge_hbridge_avg RH={RH} RL={RL}
+Xq VIN GN forge_load IQ={IQ}
 .ends
 
-.subckt forge_drv8871 GND IN2 IN1 ILIM VM OUT1 PGND OUT2 RH=0.36 RL=0.32 IQ=3m
-Rg GND PGND 1m
-Rlim ILIM GND 1meg
+.subckt forge_drv8871 GN IN2 IN1 ILIM VM OUT1 PGND OUT2 RH=0.36 RL=0.32 IQ=3m
+Rg GN PGND 1m
+Rlim ILIM GN 1meg
 Ven en 0 1
-Xa IN1 GND a forge_logic VTH=1.0
-Xb IN2 GND b forge_logic VTH=1.0
+Xa IN1 GN a forge_logic VTH=1.0
+Xb IN2 GN b forge_logic VTH=1.0
 Xh VM PGND OUT1 OUT2 a b en forge_hbridge RH={RH} RL={RL}
-Xq VM GND forge_load IQ={IQ}
+Xq VM GN forge_load IQ={IQ}
 .ends
-.subckt forge_drv8871_avg GND IN2 IN1 ILIM VM OUT1 PGND OUT2 RH=0.36 RL=0.32 IQ=3m VLOGIC=3.3
-Rg GND PGND 1m
-Rlim ILIM GND 1meg
+.subckt forge_drv8871_avg GN IN2 IN1 ILIM VM OUT1 PGND OUT2 RH=0.36 RL=0.32 IQ=3m VLOGIC=3.3
+Rg GN PGND 1m
+Rlim ILIM GN 1meg
 Ven en 0 1
-Xa IN1 GND a forge_duty VLOGIC={VLOGIC}
-Xb IN2 GND b forge_duty VLOGIC={VLOGIC}
+Xa IN1 GN a forge_duty VLOGIC={VLOGIC}
+Xb IN2 GN b forge_duty VLOGIC={VLOGIC}
 Xh VM PGND OUT1 OUT2 a b en forge_hbridge_avg RH={RH} RL={RL}
-Xq VM GND forge_load IQ={IQ}
+Xq VM GN forge_load IQ={IQ}
 .ends
 
 * L298: each output follows its input while enabled; both off when disabled. No internal diodes.
@@ -105,19 +107,19 @@ Bh h 0 V=V(EN)*V(IN)
 Bl l 0 V=V(EN)*(1-V(IN))
 X1 VS SENSE O h l forge_leg RH={RH} RL={RL} DIODES=0
 .ends
-.subckt forge_l298 SA O1 O2 VS I1 EA I2 GND VSS I3 EB I4 O3 O4 SB RH=1.35 RL=1.2 IQ=50m
-X1 I1 GND i1 forge_logic VTH=1.9
-X2 I2 GND i2 forge_logic VTH=1.9
-X3 I3 GND i3 forge_logic VTH=1.9
-X4 I4 GND i4 forge_logic VTH=1.9
-Xa EA GND ena forge_logic VTH=1.9
-Xb EB GND enb forge_logic VTH=1.9
-Xy1 VS SA O1 i1 ena forge_l298_leg RH={RH} RL={RL}
-Xy2 VS SA O2 i2 ena forge_l298_leg RH={RH} RL={RL}
-Xy3 VS SB O3 i3 enb forge_l298_leg RH={RH} RL={RL}
-Xy4 VS SB O4 i4 enb forge_l298_leg RH={RH} RL={RL}
-Xq VS GND forge_load IQ={IQ}
-Xr VSS GND forge_load IQ=12m
+.subckt forge_l298 SA O1 O2 VS I1 EA I2 GN VSS I3 EB I4 O3 O4 SB RH=1.35 RL=1.2 IQ=50m
+X1 I1 GN i1_on forge_logic VTH=1.9
+X2 I2 GN i2_on forge_logic VTH=1.9
+X3 I3 GN i3_on forge_logic VTH=1.9
+X4 I4 GN i4_on forge_logic VTH=1.9
+Xa EA GN ena forge_logic VTH=1.9
+Xb EB GN enb forge_logic VTH=1.9
+Xy1 VS SA O1 i1_on ena forge_l298_leg RH={RH} RL={RL}
+Xy2 VS SA O2 i2_on ena forge_l298_leg RH={RH} RL={RL}
+Xy3 VS SB O3 i3_on enb forge_l298_leg RH={RH} RL={RL}
+Xy4 VS SB O4 i4_on enb forge_l298_leg RH={RH} RL={RL}
+Xq VS GN forge_load IQ={IQ}
+Xr VSS GN forge_load IQ=12m
 .ends
 
 .subckt forge_uln2003_ch B C E COM RON=5
@@ -140,29 +142,32 @@ X7 B7 C7 E COM forge_uln2003_ch RON={RON}
 .ends
 
 * ---- Stepper drivers ----------------------------------------------------------------------------
-* Averaged current-regulated bridges. Rising STEP edges are counted as charge on Cth, whose voltage is the
-* position in full steps. ST, DIR and EN are 0..1; MSN is the number of microsteps per full step.
-.subckt forge_stepper_core VM GND A1 A2 B1 B2 ST DIR EN MSN RON=0.4 ILIM=1 IQ=5m
-Es s 0 ST 0 1
-Vs s sx 0
-Cs sx 0 1u
-Bq 0 th I=max(I(Vs),0)*1e6*(2*V(DIR)-1)/max(V(MSN),1)*V(EN)
-Cth th 0 1
+* Averaged current-regulated bridges. V(th) is the position in full steps, kept within one electrical cycle.
+* While STEP is low, "next" follows th plus one microstep; while it is high, th follows "next". That can't
+* drift, unlike integrating the edges. ST, DIR and EN are 0..1; MSN is the number of microsteps per full step.
+.subckt forge_stepper_core VM GN A1 A2 B1 B2 ST DIR EN MSN RON=0.4 ILIM=1 IQ=5m
+Binc inc 0 V=V(th)+V(EN)*(2*V(DIR)-1)/max(V(MSN),1)
+Bnx 0 next I=0.5*(1+tanh(40*(0.2-V(ST))))*(V(inc)-4*(V(inc) > 3.999 ? 1 : 0)+4*(V(inc) < -3.999 ? 1 : 0)-V(next))
+Cnx next 0 100n
+Rnx next 0 1e12
+Bth 0 th I=0.5*(1+tanh(40*(V(ST)-0.8)))*(V(next)-V(th))
+Cth th 0 100n
 Rth th 0 1e12
-Bda da 0 V=min(V(VM,GND),max(-V(VM,GND),200*(V(EN)*{ILIM}*cos(1.5707963*(V(th)+0.5))-I(Va))))
-Bdb db 0 V=min(V(VM,GND),max(-V(VM,GND),200*(V(EN)*{ILIM}*sin(1.5707963*(V(th)+0.5))-I(Vb))))
-Ba1 a1i GND V=0.5*(V(VM,GND)+V(da))
-Ba2 a2i GND V=0.5*(V(VM,GND)-V(da))
-Bb1 b1i GND V=0.5*(V(VM,GND)+V(db))
-Bb2 b2i GND V=0.5*(V(VM,GND)-V(db))
+Bvmp vmp 0 V=0.5*(V(VM,GN)+sqrt(V(VM,GN)*V(VM,GN)+1e-4))
+Bda da 0 V=V(vmp)*tanh(200*(V(EN)*{ILIM}*cos(1.5707963*(V(th)+0.5))-I(Va))/(V(vmp)+1))
+Bdb db 0 V=V(vmp)*tanh(200*(V(EN)*{ILIM}*sin(1.5707963*(V(th)+0.5))-I(Vb))/(V(vmp)+1))
+Ba1 a1i GN V=0.5*(V(VM,GN)+V(da))
+Ba2 a2i GN V=0.5*(V(VM,GN)-V(da))
+Bb1 b1i GN V=0.5*(V(VM,GN)+V(db))
+Bb2 b2i GN V=0.5*(V(VM,GN)-V(db))
 Ra1 a1i a1s {RON}
 Va a1s A1 0
 Ra2 a2i A2 {RON}
 Rb1 b1i b1s {RON}
 Vb b1s B1 0
 Rb2 b2i B2 {RON}
-Bs VM GND I=(V(da)*I(Va)+V(db)*I(Vb))/max(V(VM,GND),1)
-Xq VM GND forge_load IQ={IQ}
+Bs VM GN I=(V(da)*I(Va)+V(db)*I(Vb))/(V(vmp)+0.1)
+Xq VM GN forge_load IQ={IQ}
 .ends
 
 * Thresholds are ratios of VDD on the A4988, fixed voltages on the DRV8825.
@@ -172,48 +177,48 @@ Bl x 0 V=0.5+0.5*tanh(20*(V(I,G)-0.5*max(V(VDD,G),1)))
 Rl x L 1k
 Cl L 0 100p
 .ends
-.subckt forge_a4988 VM GND B2 B1 A1 A2 VDD ENB MS1 MS2 MS3 RST SLP STEP DIR RON=0.4 ILIM=1 IQ=4m
+.subckt forge_a4988 VM GN B2 B1 A1 A2 VDD ENB MS1 MS2 MS3 RST SLP STEP DIR RON=0.4 ILIM=1 IQ=4m
 Rslp SLP VDD 100k
 Rrst RST rstf 1
-Rf rstf GND 100meg
-R1 MS1 GND 100k
-R2 MS2 GND 50k
-R3 MS3 GND 100k
-Renb ENB GND 100k
-X1 MS1 GND VDD m1 forge_ratio_logic
-X2 MS2 GND VDD m2 forge_ratio_logic
-X3 MS3 GND VDD m3 forge_ratio_logic
-X4 ENB GND VDD nen forge_ratio_logic
-X5 RST GND VDD rst forge_ratio_logic
-X6 SLP GND VDD slp forge_ratio_logic
-X7 STEP GND VDD st forge_ratio_logic
-X8 DIR GND VDD dr forge_ratio_logic
+Rf rstf GN 100meg
+R1 MS1 GN 100k
+R2 MS2 GN 50k
+R3 MS3 GN 100k
+Renb ENB GN 100k
+X1 MS1 GN VDD m1 forge_ratio_logic
+X2 MS2 GN VDD m2 forge_ratio_logic
+X3 MS3 GN VDD m3 forge_ratio_logic
+X4 ENB GN VDD nen forge_ratio_logic
+X5 RST GN VDD rst_on forge_ratio_logic
+X6 SLP GN VDD slp_on forge_ratio_logic
+X7 STEP GN VDD st forge_ratio_logic
+X8 DIR GN VDD dr forge_ratio_logic
 Bms msn 0 V=1+V(m1)*(1-V(m2))+3*(1-V(m1))*V(m2)+7*V(m1)*V(m2)*(1-V(m3))+15*V(m1)*V(m2)*V(m3)
-Ben en 0 V=(1-V(nen))*V(rst)*V(slp)
-Xc VM GND A1 A2 B1 B2 st dr en msn forge_stepper_core RON={RON} ILIM={ILIM} IQ={IQ}
-Xq VDD GND forge_load IQ=8m
+Ben en 0 V=(1-V(nen))*V(rst_on)*V(slp_on)
+Xc VM GN A1 A2 B1 B2 st dr en msn forge_stepper_core RON={RON} ILIM={ILIM} IQ={IQ}
+Xq VDD GN forge_load IQ=8m
 .ends
-.subckt forge_drv8825 VM GND B2 B1 A1 A2 FLT ENB M0 M1 M2 RST SLP STEP DIR RON=0.32 ILIM=1.5 IQ=5m
-Rslp SLP GND 1meg
-Rrst RST GND 100k
-Renb ENB GND 100k
-R0 M0 GND 100k
-R1 M1 GND 100k
-R2 M2 GND 100k
+.subckt forge_drv8825 VM GN B2 B1 A1 A2 FLT ENB M0 M1 M2 RST SLP STEP DIR RON=0.32 ILIM=1.5 IQ=5m
+Rslp SLP GN 1meg
+Rrst RST GN 100k
+Renb ENB GN 100k
+R0 M0 GN 100k
+R1 M1 GN 100k
+R2 M2 GN 100k
 Rflt FLT SLP 10k
-X0 M0 GND q0 forge_logic VTH=1.45
-X1 M1 GND q1 forge_logic VTH=1.45
-X2 M2 GND q2 forge_logic VTH=1.45
-X4 ENB GND nen forge_logic VTH=1.45
-X5 RST GND rst forge_logic VTH=1.45
-X6 SLP GND slp forge_logic VTH=1.45
-X7 STEP GND st forge_logic VTH=1.45
-X8 DIR GND dr forge_logic VTH=1.45
+X0 M0 GN q0 forge_logic VTH=1.45
+X1 M1 GN q1 forge_logic VTH=1.45
+X2 M2 GN q2 forge_logic VTH=1.45
+X4 ENB GN nen forge_logic VTH=1.45
+X5 RST GN rst_on forge_logic VTH=1.45
+X6 SLP GN slp_on forge_logic VTH=1.45
+X7 STEP GN st forge_logic VTH=1.45
+X8 DIR GN dr forge_logic VTH=1.45
 Blow lo 0 V=1+V(q0)*(1-V(q1))+3*(1-V(q0))*V(q1)+7*V(q0)*V(q1)
 Bhigh hi 0 V=16+16*(V(q0)+V(q1)-V(q0)*V(q1))
 Bms msn 0 V=(1-V(q2))*V(lo)+V(q2)*V(hi)
-Ben en 0 V=(1-V(nen))*V(rst)*V(slp)
-Xc VM GND A1 A2 B1 B2 st dr en msn forge_stepper_core RON={RON} ILIM={ILIM} IQ={IQ}
+Ben en 0 V=(1-V(nen))*V(rst_on)*V(slp_on)
+Xc VM GN A1 A2 B1 B2 st dr en msn forge_stepper_core RON={RON} ILIM={ILIM} IQ={IQ}
 .ends
 
 * ---- Motors -------------------------------------------------------------------------------------
@@ -242,9 +247,9 @@ Lc c1 C {LW}
 Rd COM d1 {RW}
 Ld d1 D {LW}
 .ends
-.subckt forge_servo SIG VCC GND IRUN=0.1 ISTALL=1 VNOM=5 LOADF=1
-Rs SIG GND 100k
-B1 VCC GND I=({IRUN}+{LOADF}*({ISTALL}-{IRUN}))*V(VCC,GND)/{VNOM}
+.subckt forge_servo SIG VCC GN IRUN=0.1 ISTALL=1 VNOM=5 LOADF=1
+Rs SIG GN 100k
+B1 VCC GN I=({IRUN}+{LOADF}*({ISTALL}-{IRUN}))*V(VCC,GN)/{VNOM}
 .ends
 
 * ---- Power --------------------------------------------------------------------------------------
@@ -256,31 +261,29 @@ R1 a P {RS}
 V1 a N PWL(0 0 {TRISE} {VNOM})
 R1 a P {RS}
 .ends
-.subckt forge_ldo VIN GND OUT VNOM=3.3 VDROP=1.3 ILIM=1 IQ=5m
-Bt t 0 V=max(0,min({VNOM},V(VIN,GND)-{VDROP}))
+.subckt forge_ldo VIN GN OUT VNOM=3.3 VDROP=1.3 ILIM=1 IQ=5m
+Bt t 0 V=max(0,min({VNOM},V(VIN,GN)-{VDROP}))
 Rt t t2 1k
 Ct t2 0 1n
-Bo x 0 V=(V(t2)-V(OUT,GND))/(0.02*{ILIM})
-Bp VIN o I={ILIM}*tanh(V(x))*(V(x) > 0 ? 1 : 1m)
+Bo x 0 V=(V(t2)-V(OUT,GN))/(0.02*{ILIM})
+Bp VIN o I={ILIM}*tanh(0.5*(V(x)+sqrt(V(x)*V(x)+1e-4)))
+Ro OUT GN 100k
 Vo o OUT 0
-Xq VIN GND forge_load IQ={IQ}
+Xq VIN GN forge_load IQ={IQ}
 .ends
 * Averaged current-mode buck. OUT is the switch pin: connect the inductor there and feed FB back.
-.subckt forge_buck VIN GND OUT FB OFF VREF=5 ILIM=4.5 VDROP=1.2 EFF=0.8 IQ=5m
-Roff OFF GND 100k
-Rfb FB GND 1meg
-Xoff OFF GND off forge_logic VTH=1.3
-Be e 0 V=({VREF}-V(FB,GND))/{VREF}
-Bir ir 0 V=30*V(e)+V(ci)
-Bil il 0 V=(1-V(off))*max(0,min({ILIM},V(ir)))
-Bci 0 ci I=3000*(30*V(e)+V(il)-V(ir))
-Cci ci 0 1
-Rci ci 0 1meg
-Bsw x GND V=max(0,min(V(VIN,GND)-{VDROP},20*(V(il)-I(Vs))))
+* The gain is finite, so that the operating point has one easy solution: the output droops about 1 % at 3 A.
+.subckt forge_buck VIN GN OUT FB OFF VREF=5 ILIM=4.5 VDROP=1.2 EFF=0.8 IQ=5m
+Roff OFF GN 100k
+Rfb FB GN 1meg
+Xoff OFF GN off_on forge_logic VTH=1.3
+Bhi hi 0 V=0.5*(V(VIN,GN)-{VDROP}+sqrt((V(VIN,GN)-{VDROP})*(V(VIN,GN)-{VDROP})+1e-4))
+Bil il 0 V=(1-V(off_on))*{ILIM/2}*(1+tanh({600/ILIM}*({VREF}-V(FB,GN))/{VREF}-1))
+Bsw x GN V=0.5*V(hi)*(1+tanh(100*(V(il)-I(Vs))/(V(hi)+1)-1))
 Vs x y 0
 Ry y OUT 10m
-Bin VIN GND I=I(Vs)*V(x,GND)/({EFF}*max(V(VIN,GND),1))
-Xq VIN GND forge_load IQ={IQ}
+Bin VIN GN I=I(Vs)*V(x,GN)/({EFF}*(V(hi)+{VDROP}))
+Xq VIN GN forge_load IQ={IQ}
 .ends
 
 * ---- Discretes, switches, sensors ---------------------------------------------------------------
@@ -299,9 +302,9 @@ D1 S D dm
 R1 A W {max(R*POS,0.1)}
 R2 W B {max(R*(1-POS),0.1)}
 .ends
-.subckt forge_open_drain_sensor VCC OUT GND RON=22 IQ=3m ON=0
-Ro OUT GND {ON > 0.5 ? RON : 10meg}
-Xq VCC GND forge_load IQ={IQ}
+.subckt forge_open_drain_sensor VCC OUT GN RON=22 IQ=3m ON=0
+Ro OUT GN {ON > 0.5 ? RON : 10meg}
+Xq VCC GN forge_load IQ={IQ}
 .ends
 .subckt forge_spdt COM NO NC RC=30m ON=0
 R1 COM NO {ON > 0.5 ? RC : 100meg}

@@ -1,6 +1,7 @@
 """Runs netlists in an isolated ngspice worker process, with progress and cancellation."""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -48,7 +49,7 @@ def run_ngspice(
     Raises SimFailed unless the log is clean and, for a transient, the results reach `stop_time`.
     """
     with tempfile.TemporaryDirectory(prefix="forge-spice-") as folder:
-        source, output = Path(folder, "in.cir"), Path(folder, "out.npz")
+        source, output = Path(folder, "in.cir"), Path(folder, "out.bin")
         source.write_text(netlist)
         process = subprocess.Popen(
             [sys.executable, "-I", str(_WORKER), str(source), str(output)],
@@ -57,6 +58,8 @@ def run_ngspice(
             stderr=subprocess.PIPE,
             text=True,
             cwd=folder,
+            # Results must not depend on the user's own .spiceinit. (ngSpice_nospiceinit crashes ngspice 47.)
+            env={**os.environ, "HOME": folder},
         )
         messages: list[dict[str, Any]] = []
         errors: list[str] = []
@@ -89,8 +92,15 @@ def run_ngspice(
             detail = {"exit_code": process.returncode, "stderr": "".join(errors)[-2000:]}
             raise SimFailed("ngspice crashed", detail)
         problems = failure_lines(final["log"])
-        with np.load(output, allow_pickle=False) as data:
-            vectors = {name: data[name] for name in data.files}
+        vectors: dict[str, Array] = {}
+        with open(output, "rb") as data:
+            for name, length, is_complex in final["vectors"]:
+                vectors[name] = np.fromfile(data, np.complex128 if is_complex else np.float64, length)
+        if any("transient op started" in line.lower() for line in final["log"]):
+            # ngspice's last resort: a short transient, whose end needn't be a steady state.
+            raise SimFailed(
+                "ngspice found no operating point; for a transient, set supply_rise_time to start from 0 V"
+            )
         if problems:
             raise SimFailed(f"ngspice reported: {problems[0]}", {"log": problems[:20]})
         if not vectors:

@@ -75,8 +75,8 @@ def dc_motor() -> Circuit:
     return c
 
 
-def pan_tilt(tilt_driver: bool = True) -> Circuit:
-    """Reference circuit: ESP32, two stepper drivers, 5 V buck, decoupling, 12 V input."""
+def pan_tilt() -> Circuit:
+    """Reference circuit: ESP32, stepper and driver for pan, servo for tilt, 5 V buck."""
     c = Circuit(name="pan-tilt")
     add_component(c, "meanwell-gst60a12", "PS1")
     add_component(c, "lm2596s-5.0", "U1")
@@ -86,28 +86,29 @@ def pan_tilt(tilt_driver: bool = True) -> Circuit:
     add_component(c, "capacitor-electrolytic-generic", "C2", q("220 uF"))
     add_component(c, "esp32-devkitc-32e", "U2")
     add_component(c, "capacitor-ceramic-generic", "C3", q("100 nF"))
-    nets = {
-        "12V": "PS1.V+ U1.VIN C1.+",
-        "SW": "U1.OUT D1.K L1.1",
-        "5V": "L1.2 U1.FB C2.+ U2.5V",
-        "3V3": "U2.3V3 C3.1",
-        "GND": "PS1.V- U1.GND U1.ON_OFF D1.A C1.- C2.- C3.2 U2.GND",
-    }
-    axes = [("PAN", "U3", "M1", "C4", "IO25", "IO26")]
-    if tilt_driver:
-        axes.append(("TILT", "U4", "M2", "C5", "IO32", "IO33"))
-    for axis, driver, motor, cap, step, direction in axes:
-        add_component(c, "pololu-a4988-carrier", driver, params={"current_limit": q("1 A")})
-        add_component(c, "pololu-1200", motor)
-        add_component(c, "capacitor-electrolytic-generic", cap, q("100 uF"))
-        nets["12V"] += f" {driver}.VMOT {cap}.+"
-        nets["3V3"] += f" {driver}.VDD {driver}.MS1 {driver}.MS2 {driver}.MS3 {driver}.RESET {driver}.SLEEP"
-        nets["GND"] += f" {driver}.GND {driver}.ENABLE {cap}.-"
-        nets[f"{axis}_STEP"] = f"U2.{step} {driver}.STEP"
-        nets[f"{axis}_DIR"] = f"U2.{direction} {driver}.DIR"
-        for out, pin in (("1A", "A+"), ("1B", "A-"), ("2A", "B+"), ("2B", "B-")):
-            nets[f"{axis}_{out}"] = f"{driver}.{out} {motor}.{pin}"
-    wire(c, nets)
+    add_component(c, "pololu-drv8825-carrier", "U3", params={"current_limit": q("1 A")})
+    add_component(c, "capacitor-electrolytic-generic", "C4", q("100 uF"))
+    add_component(c, "pololu-1200", "M1")
+    add_component(c, "towerpro-mg996r", "M2")
+    add_component(c, "capacitor-electrolytic-generic", "C5", q("470 uF"))
+    wire(
+        c,
+        {
+            "12V": "PS1.V+ U1.VIN C1.+ U3.VMOT C4.+",
+            "SW": "U1.OUT D1.K L1.1",
+            "5V": "L1.2 U1.FB C2.+ U2.5V M2.VCC C5.+",
+            "3V3": "U2.3V3 C3.1 U3.MODE0 U3.MODE1 U3.RESET U3.SLEEP",
+            "GND": "PS1.V- U1.GND U1.ON_OFF D1.A C1.- C2.- C3.2 U2.GND"
+            " U3.GND U3.ENBL U3.MODE2 C4.- M2.GND C5.-",
+            "PAN_STEP": "U2.IO25 U3.STEP",
+            "PAN_DIR": "U2.IO26 U3.DIR",
+            "PAN_A1": "U3.A1 M1.A+",
+            "PAN_A2": "U3.A2 M1.A-",
+            "PAN_B1": "U3.B1 M1.B+",
+            "PAN_B2": "U3.B2 M1.B-",
+            "TILT_SIG": "U2.IO27 M2.SIG",
+        },
+    )
     for net, volts in (("12V", "12 V"), ("5V", "5 V"), ("3V3", "3.3 V")):
         rail(c, net, volts)
     return c

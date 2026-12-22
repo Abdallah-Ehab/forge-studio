@@ -1,0 +1,175 @@
+* Forge netlist
+* PS1 meanwell-gst60a12
+vs_ps1_vp n_12v x_ps1_vp 0
+x_ps1_model x_ps1_vp 0 forge_supply VNOM=12
+* U1 lm2596s-5.0
+vs_u1_vin n_12v x_u1_vin 0
+vs_u1_out n_sw x_u1_out 0
+vs_u1_gnd 0 x_u1_gnd 0
+vs_u1_fb n_5v x_u1_fb 0
+vs_u1_on_off 0 x_u1_on_off 0
+x_u1_model x_u1_vin x_u1_gnd x_u1_out x_u1_fb x_u1_on_off forge_buck VREF=5 ILIM=4.5 VDROP=1.16 EFF=0.8 IQ=0.005
+* D1 1n5819
+vs_d1_a 0 x_d1_a 0
+d_d1 x_d1_a n_sw FORGE_1N5819
+* L1 inductor-generic
+vs_l1_1 n_sw x_l1_1 0
+l_l1 x_l1_1 x_l1_esr 3.3e-05
+r_l1_esr x_l1_esr n_5v 0.05
+* C1 capacitor-electrolytic-generic
+vs_c1_p n_12v x_c1_p 0
+c_c1 x_c1_p x_c1_esr 0.00047
+r_c1_esr x_c1_esr 0 0.1
+* C2 capacitor-electrolytic-generic
+vs_c2_p n_5v x_c2_p 0
+c_c2 x_c2_p x_c2_esr 0.00022
+r_c2_esr x_c2_esr 0 0.1
+* U2 esp32-devkitc-32e
+vs_u2_3v3 n_3v3 x_u2_3v3 0
+vs_u2_io25 n_pan_step x_u2_io25 0
+vs_u2_io26 n_pan_dir x_u2_io26 0
+vs_u2_io27 n_tilt_sig x_u2_io27 0
+vs_u2_gnd 0 x_u2_gnd 0
+vs_u2_5v n_5v x_u2_5v 0
+x_u2_reg x_u2_5v x_u2_gnd x_u2_3v3 forge_ldo VNOM=3.3 VDROP=1.3 ILIM=0.8 IQ=0.005
+x_u2_load x_u2_3v3 x_u2_gnd forge_load IQ=0.379
+r_u2_io25_in x_u2_io25 x_u2_gnd 10meg
+r_u2_io26_in x_u2_io26 x_u2_gnd 10meg
+r_u2_io27_in x_u2_io27 x_u2_gnd 10meg
+* C3 capacitor-ceramic-generic
+vs_c3_1 n_3v3 x_c3_1 0
+c_c3 x_c3_1 x_c3_esr 1e-07
+r_c3_esr x_c3_esr 0 0.01
+* U3 pololu-drv8825-carrier
+vs_u3_vmot n_12v x_u3_vmot 0
+vs_u3_gnd 0 x_u3_gnd 0
+vs_u3_b2 n_pan_b2 x_u3_b2 0
+vs_u3_b1 n_pan_b1 x_u3_b1 0
+vs_u3_a1 n_pan_a1 x_u3_a1 0
+vs_u3_a2 n_pan_a2 x_u3_a2 0
+rnc_u3_fault x_u3_fault 0 1g
+vs_u3_enbl 0 x_u3_enbl 0
+vs_u3_mode0 n_3v3 x_u3_mode0 0
+vs_u3_mode1 n_3v3 x_u3_mode1 0
+vs_u3_mode2 0 x_u3_mode2 0
+vs_u3_reset n_3v3 x_u3_reset 0
+vs_u3_sleep n_3v3 x_u3_sleep 0
+vs_u3_step n_pan_step x_u3_step 0
+vs_u3_dir n_pan_dir x_u3_dir 0
+x_u3_model x_u3_vmot x_u3_gnd x_u3_b2 x_u3_b1 x_u3_a1 x_u3_a2 x_u3_fault x_u3_enbl x_u3_mode0 x_u3_mode1 x_u3_mode2 x_u3_reset x_u3_sleep x_u3_step x_u3_dir forge_drv8825 RON=0.32 ILIM=1 IQ=0.005
+* C4 capacitor-electrolytic-generic
+vs_c4_p n_12v x_c4_p 0
+c_c4 x_c4_p x_c4_esr 0.0001
+r_c4_esr x_c4_esr 0 0.1
+* M1 pololu-1200
+vs_m1_ap n_pan_a1 x_m1_ap 0
+vs_m1_an n_pan_a2 x_m1_an 0
+vs_m1_bp n_pan_b1 x_m1_bp 0
+vs_m1_bn n_pan_b2 x_m1_bn 0
+x_m1_model x_m1_ap x_m1_an x_m1_bp x_m1_bn forge_stepper RW=3.3 LW=0.0028
+* M2 towerpro-mg996r
+vs_m2_sig n_tilt_sig x_m2_sig 0
+vs_m2_vcc n_5v x_m2_vcc 0
+vs_m2_gnd 0 x_m2_gnd 0
+x_m2_model x_m2_sig x_m2_vcc x_m2_gnd forge_servo IRUN=0.9 ISTALL=2.5 VNOM=6 LOADF=1
+* C5 capacitor-electrolytic-generic
+vs_c5_p n_5v x_c5_p 0
+c_c5 x_c5_p x_c5_esr 0.00047
+r_c5_esr x_c5_esr 0 0.1
+.model FORGE_1N5819 D(IS=8.6e-4 N=2.675 RS=0.112 BV=40)
+* --- spice/forge_models.lib
+.model forge_dbody D(IS=1e-12 N=1 RS=0.02)
+.subckt forge_logic I G L VTH=1.65
+Ri I G 1meg
+Bl x 0 V=0.5+0.5*tanh(20*(V(I,G)-{VTH}))
+Rl x L 1k
+Cl L 0 100p
+.ends
+.subckt forge_load P N IQ=1m
+B1 P N I={IQ}*tanh(2*V(P,N))
+.ends
+.subckt forge_stepper_core VM GN A1 A2 B1 B2 ST DIR EN MSN RON=0.4 ILIM=1 IQ=5m
+Binc inc 0 V=V(th)+V(EN)*(2*V(DIR)-1)/max(V(MSN),1)
+Bnx 0 next I=0.5*(1+tanh(40*(0.2-V(ST))))*(V(inc)-4*(V(inc) > 3.999 ? 1 : 0)+4*(V(inc) < -3.999 ? 1 : 0)-V(next))
+Cnx next 0 100n
+Rnx next 0 1e12
+Bth 0 th I=0.5*(1+tanh(40*(V(ST)-0.8)))*(V(next)-V(th))
+Cth th 0 100n
+Rth th 0 1e12
+Bvmp vmp 0 V=0.5*(V(VM,GN)+sqrt(V(VM,GN)*V(VM,GN)+1e-4))
+Bda da 0 V=V(vmp)*tanh(200*(V(EN)*{ILIM}*cos(1.5707963*(V(th)+0.5))-I(Va))/(V(vmp)+1))
+Bdb db 0 V=V(vmp)*tanh(200*(V(EN)*{ILIM}*sin(1.5707963*(V(th)+0.5))-I(Vb))/(V(vmp)+1))
+Ba1 a1i GN V=0.5*(V(VM,GN)+V(da))
+Ba2 a2i GN V=0.5*(V(VM,GN)-V(da))
+Bb1 b1i GN V=0.5*(V(VM,GN)+V(db))
+Bb2 b2i GN V=0.5*(V(VM,GN)-V(db))
+Ra1 a1i a1s {RON}
+Va a1s A1 0
+Ra2 a2i A2 {RON}
+Rb1 b1i b1s {RON}
+Vb b1s B1 0
+Rb2 b2i B2 {RON}
+Bs VM GN I=(V(da)*I(Va)+V(db)*I(Vb))/(V(vmp)+0.1)
+Xq VM GN forge_load IQ={IQ}
+.ends
+.subckt forge_drv8825 VM GN B2 B1 A1 A2 FLT ENB M0 M1 M2 RST SLP STEP DIR RON=0.32 ILIM=1.5 IQ=5m
+Rslp SLP GN 1meg
+Rrst RST GN 100k
+Renb ENB GN 100k
+R0 M0 GN 100k
+R1 M1 GN 100k
+R2 M2 GN 100k
+Rflt FLT SLP 10k
+X0 M0 GN q0 forge_logic VTH=1.45
+X1 M1 GN q1 forge_logic VTH=1.45
+X2 M2 GN q2 forge_logic VTH=1.45
+X4 ENB GN nen forge_logic VTH=1.45
+X5 RST GN rst_on forge_logic VTH=1.45
+X6 SLP GN slp_on forge_logic VTH=1.45
+X7 STEP GN st forge_logic VTH=1.45
+X8 DIR GN dr forge_logic VTH=1.45
+Blow lo 0 V=1+V(q0)*(1-V(q1))+3*(1-V(q0))*V(q1)+7*V(q0)*V(q1)
+Bhigh hi 0 V=16+16*(V(q0)+V(q1)-V(q0)*V(q1))
+Bms msn 0 V=(1-V(q2))*V(lo)+V(q2)*V(hi)
+Ben en 0 V=(1-V(nen))*V(rst_on)*V(slp_on)
+Xc VM GN A1 A2 B1 B2 st dr en msn forge_stepper_core RON={RON} ILIM={ILIM} IQ={IQ}
+.ends
+.subckt forge_stepper AP AN BP BN RW=1 LW=1m
+Ra AP a {RW}
+La a AN {LW}
+Rb BP b {RW}
+Lb b BN {LW}
+.ends
+.subckt forge_servo SIG VCC GN IRUN=0.1 ISTALL=1 VNOM=5 LOADF=1
+Rs SIG GN 100k
+B1 VCC GN I=({IRUN}+{LOADF}*({ISTALL}-{IRUN}))*V(VCC,GN)/{VNOM}
+.ends
+.subckt forge_supply P N VNOM=5 RS=10m ACMAG=0
+V1 a N DC {VNOM} AC {ACMAG}
+R1 a P {RS}
+.ends
+.subckt forge_ldo VIN GN OUT VNOM=3.3 VDROP=1.3 ILIM=1 IQ=5m
+Bt t 0 V=max(0,min({VNOM},V(VIN,GN)-{VDROP}))
+Rt t t2 1k
+Ct t2 0 1n
+Bo x 0 V=(V(t2)-V(OUT,GN))/(0.02*{ILIM})
+Bp VIN o I={ILIM}*tanh(0.5*(V(x)+sqrt(V(x)*V(x)+1e-4)))
+Ro OUT GN 100k
+Vo o OUT 0
+Xq VIN GN forge_load IQ={IQ}
+.ends
+.subckt forge_buck VIN GN OUT FB OFF VREF=5 ILIM=4.5 VDROP=1.2 EFF=0.8 IQ=5m
+Roff OFF GN 100k
+Rfb FB GN 1meg
+Xoff OFF GN off_on forge_logic VTH=1.3
+Bhi hi 0 V=0.5*(V(VIN,GN)-{VDROP}+sqrt((V(VIN,GN)-{VDROP})*(V(VIN,GN)-{VDROP})+1e-4))
+Bil il 0 V=(1-V(off_on))*{ILIM/2}*(1+tanh({600/ILIM}*({VREF}-V(FB,GN))/{VREF}-1))
+Bsw x GN V=0.5*V(hi)*(1+tanh(100*(V(il)-I(Vs))/(V(hi)+1)-1))
+Vs x y 0
+Ry y OUT 10m
+Bin VIN GN I=I(Vs)*V(x,GN)/({EFF}*(V(hi)+{VDROP}))
+Xq VIN GN forge_load IQ={IQ}
+.ends
+.options method=gear reltol=1e-3 abstol=1e-9 vntol=1e-6
+.op
+.end

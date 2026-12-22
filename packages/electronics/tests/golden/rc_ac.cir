@@ -1,0 +1,20 @@
+* Forge netlist
+* PS1 generic-dc-source
+vs_ps1_vp n_in x_ps1_vp 0
+x_ps1_model x_ps1_vp 0 forge_supply VNOM=5 ACMAG=1
+* R1 resistor-generic
+vs_r1_1 n_in x_r1_1 0
+r_r1 x_r1_1 n_out 1000
+* C1 capacitor-ceramic-generic
+vs_c1_1 n_out x_c1_1 0
+c_c1 x_c1_1 x_c1_esr 1e-06
+r_c1_esr x_c1_esr 0 0.01
+* --- spice/forge_models.lib
+.model forge_dbody D(IS=1e-12 N=1 RS=0.02)
+.subckt forge_supply P N VNOM=5 RS=10m ACMAG=0
+V1 a N DC {VNOM} AC {ACMAG}
+R1 a P {RS}
+.ends
+.options method=gear reltol=1e-3 abstol=1e-9 vntol=1e-6
+.ac dec 20 1 1000000
+.end

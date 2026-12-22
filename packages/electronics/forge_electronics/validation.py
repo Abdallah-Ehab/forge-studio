@@ -233,7 +233,7 @@ def _check_voltages(d: _Design) -> None:
             if d.is_supply(instance.ref) or part.params.get("regulator_type") == "linear":
                 levels.setdefault(net.name, volts)
     for instance, part in d.items():
-        for prefix, pin_id in _supply_pins(instance, part):
+        for prefix, pin_id in supply_pins(instance, part):
             net = d.nets.get((instance.ref, pin_id))
             volts = levels.get(net.name) if net else None
             if net is None or volts is None:
@@ -251,7 +251,7 @@ def _check_voltages(d: _Design) -> None:
                 )
 
 
-def _supply_pins(instance: ComponentInstance, part: Component) -> list[tuple[str, str]]:
+def supply_pins(instance: ComponentInstance, part: Component) -> list[tuple[str, str]]:
     """(parameter prefix, pin id) for every supply input with known limits."""
     pins = []
     motor, logic = part.params.get("motor_supply_pin"), part.params.get("logic_supply_pin")
@@ -455,8 +455,17 @@ def _check_logic(d: _Design) -> None:
 
 def logic_high_threshold(circuit: Circuit, instance: ComponentInstance, part: Component) -> float | None:
     """Lowest voltage the part reads as high. Ratio-based parts need a declared rail on their logic supply."""
-    fixed = quantity(instance, part, "logic_high_min_in", "V")
-    ratio = param(instance, part, "logic_high_min_ratio")
+    return _threshold(circuit, instance, part, "logic_high_min")
+
+
+def logic_low_threshold(circuit: Circuit, instance: ComponentInstance, part: Component) -> float | None:
+    """Highest voltage the part reads as low."""
+    return _threshold(circuit, instance, part, "logic_low_max")
+
+
+def _threshold(circuit: Circuit, instance: ComponentInstance, part: Component, name: str) -> float | None:
+    fixed = quantity(instance, part, f"{name}_in", "V")
+    ratio = param(instance, part, f"{name}_ratio")
     if fixed is not None or not isinstance(ratio, float):
         return fixed
     net = net_of(circuit, instance.ref, str(part.params.get("logic_supply_pin")))

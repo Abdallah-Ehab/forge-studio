@@ -1,7 +1,7 @@
 import pytest
 from forge_core.schemas import Circuit, PinRef
 from forge_core.units import q
-from forge_electronics.circuit import add_component, connect, disconnect
+from forge_electronics.circuit import add_component, disconnect
 from forge_electronics.reference import dc_motor, led_mosfet, pan_tilt, rail, rc, wire
 from forge_electronics.validation import validate_circuit
 
@@ -68,14 +68,14 @@ def test_power_over_budget_through_the_buck() -> None:
     c = pan_tilt()
     ok = {b.source: b for b in validate_circuit(c).power_budget}
     assert ok["U1"].net == "5V"
-    assert ok["U1"].load.m_as("A") == pytest.approx(0.379)
-    # Two drivers at sqrt(2) x 1 A plus 4 mA, and the buck's share referred to 12 V.
-    buck_input = 0.379 * 5 / (12 * 0.8) + 0.005
-    assert ok["PS1"].load.m_as("A") == pytest.approx(2 * (2**0.5 + 0.004) + buck_input, rel=1e-3)
-    for driver in ("U3", "U4"):
-        next(x for x in c.components if x.ref == driver).params["current_limit"] = q("2 A")
+    stalled = 0.379 + 2.5  # ESP32 plus the servo at stall
+    assert ok["U1"].load.m_as("A") == pytest.approx(stalled)
+    # The stepper driver at sqrt(2) x 1 A plus 5 mA, and the buck's share referred to 12 V.
+    buck_input = stalled * 5 / (12 * 0.8) + 0.005
+    assert ok["PS1"].load.m_as("A") == pytest.approx(2**0.5 + 0.005 + buck_input, rel=1e-3)
+    next(x for x in c.components if x.ref == "M2").params["stall_current"] = q("3 A")
     issue = next(i for i in validate_circuit(c).issues if i.code == "power_over_budget")
-    assert issue.refs == ["PS1"]
+    assert issue.refs == ["U1"]
 
 
 def test_unknown_loads_are_reported_not_ignored() -> None:
@@ -88,17 +88,16 @@ def test_unknown_loads_are_reported_not_ignored() -> None:
 
 def test_supply_out_of_range_and_rail_mismatch() -> None:
     c = pan_tilt()
-    rail(c, "12V", "40 V")
+    rail(c, "12V", "48 V")
     assert {"supply_out_of_range", "rail_mismatch"} <= codes(c)
 
 
 def test_logic_level_too_low() -> None:
     c = pan_tilt()
-    add_component(c, "ams1117-5.0", "U9")
-    disconnect(c, [PinRef(ref="U3", pin="VDD")])
-    connect(c, "5V", [PinRef(ref="U3", pin="VDD")])
+    add_component(c, "pololu-a4988-carrier", "U9")
+    wire(c, {"12V": "U9.VMOT", "5V": "U9.VDD", "GND": "U9.GND", "PAN_STEP": "U9.STEP"})
     issue = next(i for i in validate_circuit(c).issues if i.code == "logic_level")
-    assert "U3.STEP" in issue.message or "U3.DIR" in issue.message
+    assert "U9.STEP" in issue.message
 
 
 def test_split_ground_and_output_conflict() -> None:

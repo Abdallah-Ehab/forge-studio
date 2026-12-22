@@ -1,7 +1,8 @@
 """Circuit to SPICE netlist.
 
-Every component pin that matters is fed through a 0 V source, so ngspice reports the current into it. Behavioural
-models live in the parts library; microcontrollers are built here, because their pins depend on the stimuli.
+Every component pin that matters is fed through a 0 V source, so ngspice reports the current into it.
+Behavioural models live in the parts library; microcontrollers are built here, because their pins depend on
+the stimuli.
 """
 
 import re
@@ -67,6 +68,10 @@ class Analysis(Model):
     start_frequency: Quantity | None = Field(default=None, description="ac")
     stop_frequency: Quantity | None = Field(default=None, description="ac")
     points_per_decade: Annotated[int, Field(ge=1, le=1000)] = 20
+    settle_time: Duration | None = Field(
+        default=None,
+        description="tran: checks ignore everything before this. Default 0; half the run if supplies ramp",
+    )
     ac_source: Ref | None = Field(default=None, description="ac: the supply that carries the 1 V test signal")
     stimuli: list[Stimulus] = Field(default_factory=list)
     supply_rise_time: Duration | None = Field(
@@ -91,6 +96,10 @@ class Analysis(Model):
                 raise ValueError("ac needs start_frequency, stop_frequency and ac_source")
             if not 0 < self.start_frequency.m_as("Hz") < self.stop_frequency.m_as("Hz"):
                 raise ValueError("ac needs 0 < start_frequency < stop_frequency")
+        if self.settle_time is not None and (
+            self.stop_time is None or not 0 <= self.settle_time.m_as("s") < self.stop_time.m_as("s")
+        ):
+            raise ValueError("settle_time must be at least 0 and before stop_time")
         if self.supply_rise_time is not None and self.supply_rise_time.m_as("s") <= 0:
             raise ValueError("supply_rise_time must be positive")
         pins = [(s.ref, s.pin) for s in self.stimuli]
@@ -102,7 +111,18 @@ class Analysis(Model):
     def is_averaged(self) -> bool:
         if self.averaged is not None:
             return self.averaged
+        if self.kind != "tran":  # no time axis, so a PWM pin can only be its average
+            return any(s.kind == "pwm" for s in self.stimuli)
         return self.stop_time is not None and self.stop_time.m_as("s") >= AVERAGED_FROM_S
+
+    @property
+    def settled_from(self) -> float:
+        """Start of the time window that checks look at, in seconds."""
+        if self.settle_time is not None:
+            return self.settle_time.m_as("s")
+        if self.kind == "tran" and self.supply_rise_time is not None and self.stop_time is not None:
+            return self.stop_time.m_as("s") / 2
+        return 0.0
 
 
 @dataclass
@@ -152,6 +172,8 @@ class _Builder:
         self.warnings: list[str] = []
         self.pin_channels: dict[tuple[str, str], tuple[str, float]] = {}
         self.currents: dict[str, str | None] = {}
+        words = _Names()
+        self.words = {c.ref: words.take(_word(c.ref)) for c in circuit.components}
         self.parts = {c.ref: get_part(c.component_id) for c in circuit.components}
         self.nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins}
         grounds = [n for n in circuit.nets if n.kind == "ground"]
@@ -181,7 +203,7 @@ class _Builder:
     def sense(self, instance: ComponentInstance, pin: str) -> str:
         """The node inside the 0 V source of a pin. Unconnected pins get a node of their own."""
         net = self.nets.get((instance.ref, pin))
-        base = f"{_word(instance.ref)}_{_word(pin)}"
+        base = f"{self.words[instance.ref]}_{_word(pin)}"
         inner = self.names.take(f"x_{base}")
         if net is None:
             self.lines.append(f"r{self.names.take(f'nc_{base}')} {inner} 0 1g")
@@ -220,7 +242,8 @@ class _Builder:
         value = param(instance, part, name)
         if value is None:
             raise ValidationFailed(
-                f"{instance.ref} ({part.id}) can't be simulated without {name}; set it in the instance's params",
+                f"{instance.ref} ({part.id}) can't be simulated without {name}; "
+                "set it in the instance's params",
                 {"ref": instance.ref, "param": name, "notes": part.notes},
             )
         if isinstance(value, Quantity):
@@ -288,7 +311,7 @@ class _Builder:
         value = self.number(instance, part, "value")
         if value <= 0:
             raise ValidationFailed(f"{instance.ref}: value must be positive")
-        name = _word(instance.ref)
+        name = self.words[instance.ref]
         if letter == "R":
             self.lines.append(f"{self.names.take(f'r_{name}')} {a} {b} {_num(value)}")
             return
@@ -309,11 +332,11 @@ class _Builder:
             for pin in instance.pins:
                 if pin.id not in order and (instance.ref, pin.id) in self.nets:
                     self.lines.append(
-                        f"r{self.names.take(f'open_{_word(instance.ref)}')} {nodes[pin.id]} 0 1g"
+                        f"r{self.names.take(f'open_{self.words[instance.ref]}')} {nodes[pin.id]} 0 1g"
                     )
                     self.assume(f"{instance.ref}.{pin.id} isn't simulated; it is treated as open")
         ordered = " ".join(nodes[p] for p in order)
-        name = _word(instance.ref)
+        name = self.words[instance.ref]
         if spice.kind == "model":
             text = spice.text or ""
             self.models[spice.name] = text
@@ -345,7 +368,7 @@ class _Builder:
     # --- Microcontrollers ---
 
     def _mcu(self, instance: ComponentInstance, part: Component) -> None:
-        name = _word(instance.ref)
+        name = self.words[instance.ref]
         nodes = {p.id: self.sense(instance, p.id) for p in instance.pins if (instance.ref, p.id) in self.nets}
         self.alias_first_pin(instance)
         ground = next((nodes[p.id] for p in instance.pins if p.kind == "ground" and p.id in nodes), "0")
@@ -356,7 +379,7 @@ class _Builder:
             self.assume(f"{instance.ref}: the board's own supply current is unknown and left out")
         else:
             self.lines.append(f"x_{name}_load {rail} {ground} forge_load IQ={_num(own)}")
-        done = {part.params.get("logic_rail_pin"), part.params.get("supply_input_pin")}
+        done = {str(part.params.get("logic_rail_pin")), str(part.params.get("supply_input_pin"))}
         r_high = self.number(instance, part, "output_resistance_high")
         r_low = self.number(instance, part, "output_resistance_low")
         for pin in instance.pins:
@@ -381,11 +404,17 @@ class _Builder:
         self, instance: ComponentInstance, part: Component, nodes: dict[str, str], ground: str
     ) -> str:
         """The logic supply node: an external rail, the on-board regulator, or USB."""
-        name, volts = _word(instance.ref), self.number(instance, part, "logic_voltage")
+        name, volts = self.words[instance.ref], self.number(instance, part, "logic_voltage")
         rail_pin, input_pin = part.params.get("logic_rail_pin"), part.params.get("supply_input_pin")
         rail = nodes.get(str(rail_pin), f"x_{name}_rail")
         if input_pin in nodes:
-            limit = quantity(instance, part, "rail_max_current", "A") or 0.8
+            rated = quantity(instance, part, "rail_max_current", "A")
+            limit = 0.8
+            if rated is not None:  # the model must be able to exceed the rating, or no check could see it
+                limit = 1.5 * rated
+                self.assume(
+                    f"{instance.ref}: its regulator is assumed to limit at 1.5 times the rated current"
+                )
             pico = part.id == "raspberry-pi-pico"
             drop, own = (0.1, 0.001) if pico else (1.3, 0.005)
             self.lines.append(
@@ -433,7 +462,8 @@ class _Builder:
             return f"PWL(0 0 {_num(begin)} 0 {_num(begin + 1e-6)} {_num(s.duty)})"
         period = 1 / s.frequency.m_as("Hz")
         edge = min(1e-7, period * min(s.duty, 1 - s.duty) / 10)
-        return f"PULSE(0 1 {_num(start)} {_num(edge)} {_num(edge)} {_num(s.duty * period - edge)} {_num(period)})"
+        times = (start, edge, edge, s.duty * period - edge, period)
+        return f"PULSE(0 1 {' '.join(_num(t) for t in times)})"
 
     def _check_stimulus(self, ref: str, pin_id: str) -> None:
         part = self.parts.get(ref)
@@ -458,13 +488,34 @@ class _Builder:
                     continue
                 if part.spice and part.spice.kind == "behavioral" and part.category == "driver":
                     if self._has_model(part.spice.path, f"{part.spice.name}_avg"):
+                        self._check_slow_decay(other.ref, other.pin)
                         continue
                 elif part.spice and part.spice.kind == "primitive":
                     continue
                 raise ValidationFailed(
                     f"{ref}.{pin} drives {other.ref} with PWM, and {part.id} has no averaged model; "
-                    "simulate less than 1 s instead"
+                    "use a transient shorter than 1 s"
                 )
+
+    def _check_slow_decay(self, ref: str, pin: str) -> None:
+        """The averaged bridge is only right while the motor is braked, not coasting, between pulses."""
+        partner = pin[:-1] + {"1": "2", "2": "1"}[pin[-1]]
+        net = self.nets.get((ref, partner))
+        held = net is not None and (
+            net.kind == "power"
+            or any(
+                s.kind == "high" and s.start is None
+                for p in net.pins
+                if (s := self.stimuli.get((p.ref, p.pin)))
+            )
+        )
+        if not held:
+            raise ValidationFailed(
+                f"an averaged run needs {ref}.{partner} held high while {ref}.{pin} gets the PWM "
+                f"(slow decay; the motor sees 1 - duty). With {partner} low the motor coasts between pulses, "
+                "and its average voltage depends on its inductance; simulate that with a transient shorter "
+                "than 1 s"
+            )
 
     # --- Output ---
 
@@ -482,7 +533,7 @@ class _Builder:
 
     def _text(self) -> str:
         a = self.analysis
-        out = [f"* Forge netlist: {_word(self.circuit.name)}", *self.lines]
+        out = ["* Forge netlist", *self.lines]
         out += [self.models[k] for k in sorted(self.models)]
         for library in sorted(self.libraries):
             out.append(f"* --- {library}")
@@ -542,5 +593,5 @@ def _si(value: Quantity) -> float:
 
 
 def build_netlist(circuit: Circuit, analysis: Analysis) -> Netlist:
-    """Generate the netlist. Raises ValidationFailed when something can't be simulated, saying what is missing."""
+    """Generate the netlist. Raises ValidationFailed, naming what is missing, if a part can't be simulated."""
     return _Builder(circuit, analysis).build()

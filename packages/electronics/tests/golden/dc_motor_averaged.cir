@@ -1,0 +1,95 @@
+* Forge netlist
+* PS1 generic-dc-source
+vs_ps1_vp n_vm x_ps1_vp 0
+x_ps1_model x_ps1_vp 0 forge_supply VNOM=6
+* U1 esp32-devkitc-32e
+vs_u1_io25 n_in1 x_u1_io25 0
+vs_u1_io26 n_in2 x_u1_io26 0
+vs_u1_gnd 0 x_u1_gnd 0
+v_u1_usb x_u1_rail x_u1_gnd 3.3
+x_u1_load x_u1_rail x_u1_gnd forge_load IQ=0.379
+v_u1_io25_lvl u1_io25_lvl 0 1
+b_u1_io25 u1_io25_drv x_u1_gnd V=V(u1_io25_lvl)*V(x_u1_rail,x_u1_gnd)
+v_u1_io25_i u1_io25_drv u1_io25_out 0
+b_u1_io25_sup x_u1_rail x_u1_gnd I=V(u1_io25_lvl)*I(v_u1_io25_i)
+r_u1_io25_out u1_io25_out x_u1_io25 17.7
+v_u1_io26_lvl u1_io26_lvl 0 PWL(0 0 1e-09 0 1.001e-06 0.4)
+b_u1_io26 u1_io26_drv x_u1_gnd V=V(u1_io26_lvl)*V(x_u1_rail,x_u1_gnd)
+v_u1_io26_i u1_io26_drv u1_io26_out 0
+b_u1_io26_sup x_u1_rail x_u1_gnd I=V(u1_io26_lvl)*I(v_u1_io26_i)
+r_u1_io26_out u1_io26_out x_u1_io26 17.7
+* U2 pololu-drv8833-carrier
+vs_u2_vin n_vm x_u2_vin 0
+rnc_u2_vmm x_u2_vmm 0 1g
+vs_u2_gnd 0 x_u2_gnd 0
+vs_u2_aout1 n_ma x_u2_aout1 0
+vs_u2_aout2 n_mb x_u2_aout2 0
+rnc_u2_bout1 x_u2_bout1 0 1g
+rnc_u2_bout2 x_u2_bout2 0 1g
+vs_u2_ain1 n_in1 x_u2_ain1 0
+vs_u2_ain2 n_in2 x_u2_ain2 0
+rnc_u2_bin1 x_u2_bin1 0 1g
+rnc_u2_bin2 x_u2_bin2 0 1g
+rnc_u2_slp x_u2_slp 0 1g
+rnc_u2_flt x_u2_flt 0 1g
+rnc_u2_aisen x_u2_aisen 0 1g
+rnc_u2_bisen x_u2_bisen 0 1g
+x_u2_model x_u2_vin x_u2_gnd x_u2_aout1 x_u2_aout2 x_u2_bout1 x_u2_bout2 x_u2_ain1 x_u2_ain2 x_u2_bin1 x_u2_bin2 x_u2_slp forge_drv8833_avg RH=0.325 RL=0.275 IQ=0.0017 VLOGIC=3.3
+* M1 pololu-1101
+vs_m1_m1 n_ma x_m1_m1 0
+x_m1_model x_m1_m1 n_mb forge_dc_motor RW=3.75 LW=0.001 KE=0.1733 KT=0.1111 TF=0.0111 J=1e-05
+* C1 capacitor-electrolytic-generic
+vs_c1_p n_vm x_c1_p 0
+c_c1 x_c1_p x_c1_esr 0.0001
+r_c1_esr x_c1_esr 0 0.1
+* --- spice/forge_models.lib
+.model forge_dbody D(IS=1e-12 N=1 RS=0.02)
+.subckt forge_logic I G L VTH=1.65
+Ri I G 1meg
+Bl x 0 V=0.5+0.5*tanh(20*(V(I,G)-{VTH}))
+Rl x L 1k
+Cl L 0 100p
+.ends
+.subckt forge_load P N IQ=1m
+B1 P N I={IQ}*tanh(2*V(P,N))
+.ends
+.subckt forge_hbridge_avg VM GN O1 O2 DA DB EN RH=0.3 RL=0.3
+B1 i1 GN V=V(VM,GN)*V(EN)*V(DA)
+B2 i2 GN V=V(VM,GN)*V(EN)*V(DB)
+V1 i1 j1 0
+V2 i2 j2 0
+R1 j1 O1 {(RH+RL)/2}
+R2 j2 O2 {(RH+RL)/2}
+Bs VM GN I=V(EN)*(V(DA)*I(V1)+V(DB)*I(V2))
+.ends
+.subckt forge_duty I G L VLOGIC=3.3
+Ri I G 1meg
+Bd L 0 V=min(1,max(0,V(I,G)/{VLOGIC}))
+.ends
+.subckt forge_drv8833_avg VIN GN AO1 AO2 BO1 BO2 AI1 AI2 BI1 BI2 SLP RH=0.3 RL=0.3 IQ=1.7m VLOGIC=3.3
+Vpu pu GN 3.3
+Rpu pu SLP 10k
+Xs SLP GN en forge_logic VTH=1.5
+Xa AI1 GN a1 forge_duty VLOGIC={VLOGIC}
+Xb AI2 GN a2 forge_duty VLOGIC={VLOGIC}
+Xc BI1 GN b1 forge_duty VLOGIC={VLOGIC}
+Xd BI2 GN b2 forge_duty VLOGIC={VLOGIC}
+Xha VIN GN AO1 AO2 a1 a2 en forge_hbridge_avg RH={RH} RL={RL}
+Xhb VIN GN BO1 BO2 b1 b2 en forge_hbridge_avg RH={RH} RL={RL}
+Xq VIN GN forge_load IQ={IQ}
+.ends
+.subckt forge_dc_motor P N RW=1 LW=1m KE=0.01 KT=0.01 TF=0 TL=0 J=1e-6 B=1e-9
+R1 P x {RW}
+L1 x y {LW}
+Be y N V={KE}*V(w)
+Bt 0 w I={KT}*I(Be)-({TF}+{TL})*tanh(V(w)/0.2)
+Cj w 0 {J}
+Rb w 0 {1/B}
+.ends
+.subckt forge_supply P N VNOM=5 RS=10m ACMAG=0
+V1 a N DC {VNOM} AC {ACMAG}
+R1 a P {RS}
+.ends
+.options method=gear reltol=1e-3 abstol=1e-9 vntol=1e-6
+.tran 0.001 1 0 0.001
+.end

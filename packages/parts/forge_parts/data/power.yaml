@@ -21,7 +21,7 @@
     kind: behavioral
     name: forge_buck
     path: spice/forge_models.lib
-    pin_order: [VIN, OUT, GND, FB, ON_OFF]
+    pin_order: [VIN, GND, OUT, FB, ON_OFF]
     params: {VREF: $output_voltage, ILIM: $current_limit, VDROP: $switch_drop, EFF: $efficiency, IQ: $supply_current}
   verification: verified
   datasheet_url: https://www.ti.com/lit/ds/symlink/lm2596.pdf
