@@ -1,0 +1,318 @@
+{
+  "$defs": {
+    "BoundingBox": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "$ref": "#/$defs/QuantityVec3"
+        },
+        "min": {
+          "$ref": "#/$defs/QuantityVec3"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "title": "BoundingBox",
+      "type": "object"
+    },
+    "Inertia": {
+      "additionalProperties": false,
+      "description": "Symmetric inertia tensor about the centre of mass.",
+      "properties": {
+        "ixx": {
+          "title": "Ixx",
+          "type": "number"
+        },
+        "ixy": {
+          "default": 0.0,
+          "title": "Ixy",
+          "type": "number"
+        },
+        "ixz": {
+          "default": 0.0,
+          "title": "Ixz",
+          "type": "number"
+        },
+        "iyy": {
+          "title": "Iyy",
+          "type": "number"
+        },
+        "iyz": {
+          "default": 0.0,
+          "title": "Iyz",
+          "type": "number"
+        },
+        "izz": {
+          "title": "Izz",
+          "type": "number"
+        },
+        "unit": {
+          "default": "kg*m^2",
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ixx",
+        "iyy",
+        "izz",
+        "ixy",
+        "ixz",
+        "iyz",
+        "unit"
+      ],
+      "title": "Inertia",
+      "type": "object"
+    },
+    "PartExports": {
+      "additionalProperties": false,
+      "properties": {
+        "glb": {
+          "anyOf": [
+            {
+              "description": "Path relative to the project folder",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Glb"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "description": "Path relative to the project folder",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        },
+        "stl": {
+          "anyOf": [
+            {
+              "description": "Path relative to the project folder",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stl"
+        }
+      },
+      "required": [
+        "step",
+        "stl",
+        "glb"
+      ],
+      "title": "PartExports",
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bounding_box": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BoundingBox"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "center_of_mass": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QuantityVec3"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "component_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Parts-library component, for bought parts",
+      "title": "Component Id"
+    },
+    "exports": {
+      "$ref": "#/$defs/PartExports"
+    },
+    "generator": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Standard-library generator, if one made it",
+      "title": "Generator"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "inertia": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Inertia"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "mass": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "material": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Material"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "parameters": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Quantity"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "title": "Parameters",
+      "type": "object"
+    },
+    "script_path": {
+      "anyOf": [
+        {
+          "description": "Path relative to the project folder",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Script Path"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "script_path",
+    "generator",
+    "component_id",
+    "parameters",
+    "material",
+    "mass",
+    "center_of_mass",
+    "inertia",
+    "bounding_box",
+    "exports"
+  ],
+  "title": "Part",
+  "type": "object"
+}

@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "enum": [
+        "primitive",
+        "model",
+        "subckt",
+        "behavioral"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "params": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Quantity"
+          },
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "title": "Params",
+      "type": "object"
+    },
+    "path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Model file, relative to the parts library",
+      "title": "Path"
+    },
+    "pin_order": {
+      "description": "Pin ids in SPICE node order",
+      "items": {
+        "pattern": "^[^\\s()]+$",
+        "type": "string"
+      },
+      "title": "Pin Order",
+      "type": "array"
+    },
+    "source_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Url"
+    },
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Inline .model or .subckt text",
+      "title": "Text"
+    }
+  },
+  "required": [
+    "kind",
+    "name",
+    "text",
+    "path",
+    "pin_order",
+    "params",
+    "source_url"
+  ],
+  "title": "SpiceModel",
+  "type": "object"
+}

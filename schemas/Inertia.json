@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Symmetric inertia tensor about the centre of mass.",
+  "properties": {
+    "ixx": {
+      "title": "Ixx",
+      "type": "number"
+    },
+    "ixy": {
+      "default": 0.0,
+      "title": "Ixy",
+      "type": "number"
+    },
+    "ixz": {
+      "default": 0.0,
+      "title": "Ixz",
+      "type": "number"
+    },
+    "iyy": {
+      "title": "Iyy",
+      "type": "number"
+    },
+    "iyz": {
+      "default": 0.0,
+      "title": "Iyz",
+      "type": "number"
+    },
+    "izz": {
+      "title": "Izz",
+      "type": "number"
+    },
+    "unit": {
+      "default": "kg*m^2",
+      "title": "Unit",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ixx",
+    "iyy",
+    "izz",
+    "ixy",
+    "ixz",
+    "iyz",
+    "unit"
+  ],
+  "title": "Inertia",
+  "type": "object"
+}

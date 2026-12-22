@@ -1,0 +1,148 @@
+{
+  "$defs": {
+    "Gate": {
+      "enum": [
+        "G1",
+        "G2",
+        "G3",
+        "G4"
+      ],
+      "title": "Gate",
+      "type": "string"
+    },
+    "Stage": {
+      "enum": [
+        "INTAKE",
+        "REQUIREMENTS",
+        "CONCEPT",
+        "ELECTRONICS_DESIGN",
+        "ELECTRONICS_SIM",
+        "ACTUATION_SELECTION",
+        "MECH_DESIGN",
+        "MECH_SIM",
+        "OUTPUTS",
+        "AWAITING_APPROVAL"
+      ],
+      "title": "Stage",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "approved_gates": {
+      "additionalProperties": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+        "type": "string"
+      },
+      "description": "Gate to decision id",
+      "propertyNames": {
+        "$ref": "#/$defs/Gate"
+      },
+      "title": "Approved Gates",
+      "type": "object"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "llm_config": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Name of a model config; never a key",
+      "title": "Llm Config"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "pending_gate": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Gate"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "pending_proposal_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pending Proposal Id"
+    },
+    "return_stage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Stage"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Stage to go back to if the gate is rejected"
+    },
+    "stage": {
+      "$ref": "#/$defs/Stage",
+      "default": "INTAKE"
+    },
+    "stale_stages": {
+      "description": "Stages whose artifacts predate a reopened gate",
+      "items": {
+        "$ref": "#/$defs/Stage"
+      },
+      "title": "Stale Stages",
+      "type": "array"
+    },
+    "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "description",
+    "stage",
+    "created_at",
+    "updated_at",
+    "llm_config",
+    "pending_gate",
+    "pending_proposal_id",
+    "return_stage",
+    "approved_gates",
+    "stale_stages"
+  ],
+  "title": "Project",
+  "type": "object"
+}

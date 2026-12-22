@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "SimKind": {
+      "enum": [
+        "spice_op",
+        "spice_tran",
+        "spice_ac",
+        "engcalc",
+        "mujoco",
+        "cosim"
+      ],
+      "title": "SimKind",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decimated playback frames. Units are fixed by channel name: V, A, rad|m, N*m|N.",
+  "properties": {
+    "channels": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Channels",
+      "type": "array"
+    },
+    "dt": {
+      "description": "Frame spacing, seconds",
+      "exclusiveMinimum": 0,
+      "title": "Dt",
+      "type": "number"
+    },
+    "frames": {
+      "description": "base64 float32 little-endian, row-major [n_frames, n_channels]",
+      "maxLength": 65536,
+      "title": "Frames",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/SimKind"
+    },
+    "run_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "t0": {
+      "description": "Time of the first frame, seconds",
+      "title": "T0",
+      "type": "number"
+    }
+  },
+  "required": [
+    "run_id",
+    "kind",
+    "t0",
+    "dt",
+    "channels",
+    "frames"
+  ],
+  "title": "SimFrameBatch",
+  "type": "object"
+}

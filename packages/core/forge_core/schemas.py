@@ -1,0 +1,641 @@
+"""Domain entities. The single source of truth for Python, JSON Schema and TypeScript."""
+
+import hashlib
+import json
+import math
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Annotated, Any, Literal, Self
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, model_validator
+
+from forge_core.units import (
+    AngularSpeed,
+    Current,
+    Duration,
+    Length,
+    LengthVec3,
+    Mass,
+    Quantity,
+    QuantityVec3,
+    Torque,
+    Voltage,
+)
+
+# Ids are used in file names, so they can never contain a path separator or start with a dot.
+Id = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
+# Refs, pins and nets appear in channel names such as `I(U1.VCC)`; the first "." ends the ref.
+Ref = Annotated[str, Field(pattern=r"^[^\s().]+$")]
+PinId = Annotated[str, Field(pattern=r"^[^\s()]+$")]
+NetName = Annotated[str, Field(pattern=r"^[^\s()]+$")]
+RelPath = Annotated[str, Field(description="Path relative to the project folder")]
+
+# Plain numbers are for dimensionless values only (ratios, counts, efficiencies).
+ParamValue = Quantity | bool | int | FiniteFloat | str
+Params = dict[str, ParamValue]
+Vec3 = Annotated[list[FiniteFloat], Field(min_length=3, max_length=3)]
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def content_hash(value: Any) -> str:
+    """Stable sha256 of a model or JSON-like value. Use it for `inputs_hash` and `design_hash`."""
+
+    def plain(item: Any) -> Any:
+        if isinstance(item, BaseModel):
+            return item.model_dump(mode="json")
+        raise TypeError(f"cannot hash {type(item).__name__}")
+
+    text = json.dumps(value, default=plain, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _require_unique(what: str, values: Iterable[str]) -> set[str]:
+    seen: set[str] = set()
+    for value in values:
+        if value in seen:
+            raise ValueError(f"duplicate {what} {value!r}")
+        seen.add(value)
+    return seen
+
+
+def _require_known(what: str, value: str | None, known: set[str]) -> None:
+    if value is not None and value not in known:
+        raise ValueError(f"unknown {what} {value!r}")
+
+
+class Model(BaseModel):
+    """Base for all entities: unknown fields are errors, so typos never pass silently."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+
+# --- Workflow -------------------------------------------------------------------------------------
+
+
+class Stage(StrEnum):
+    INTAKE = "INTAKE"
+    REQUIREMENTS = "REQUIREMENTS"
+    CONCEPT = "CONCEPT"
+    ELECTRONICS_DESIGN = "ELECTRONICS_DESIGN"
+    ELECTRONICS_SIM = "ELECTRONICS_SIM"
+    ACTUATION_SELECTION = "ACTUATION_SELECTION"
+    MECH_DESIGN = "MECH_DESIGN"
+    MECH_SIM = "MECH_SIM"
+    OUTPUTS = "OUTPUTS"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+
+
+class Gate(StrEnum):
+    G1 = "G1"
+    G2 = "G2"
+    G3 = "G3"
+    G4 = "G4"
+
+
+Actor = Literal["agent", "user", "system"]
+
+
+class Project(Model):
+    id: Id
+    name: Annotated[str, Field(min_length=1)]
+    description: str = ""
+    stage: Stage = Stage.INTAKE
+    created_at: AwareDatetime = Field(default_factory=utcnow)
+    updated_at: AwareDatetime = Field(default_factory=utcnow)
+    llm_config: str | None = Field(default=None, description="Name of a model config; never a key")
+    pending_gate: Gate | None = None
+    pending_proposal_id: Id | None = None
+    return_stage: Stage | None = Field(
+        default=None, description="Stage to go back to if the gate is rejected"
+    )
+    approved_gates: dict[Gate, Id] = Field(default_factory=dict, description="Gate to decision id")
+    stale_stages: list[Stage] = Field(
+        default_factory=list, description="Stages whose artifacts predate a reopened gate"
+    )
+
+
+class Requirement(Model):
+    id: Id
+    text: str
+    category: Literal["functional", "performance", "constraint"]
+    metric: str | None = None
+    target: ParamValue | None = None
+    comparator: Literal["eq", "ge", "le"] = "eq"
+    tolerance: Quantity | None = Field(default=None, description="Absolute, or relative when the unit is %")
+    priority: Literal["must", "should", "could"] = "must"
+    source: Literal["user", "ai"] = "ai"
+    tags: list[str] = Field(default_factory=list, description="`electrical` ones need evidence at G2")
+
+
+class ProposalOption(Model):
+    id: Id
+    title: str
+    summary: str = ""
+    params: Params = Field(default_factory=dict)
+    metrics: Params = Field(default_factory=dict)
+    scores: dict[str, Annotated[float, Field(ge=0, le=10)]] = Field(
+        default_factory=dict, description="Trade-off profile, 0 (worst) to 10 (best)"
+    )
+    pros: list[str] = Field(default_factory=list)
+    cons: list[str] = Field(default_factory=list)
+    preview_path: RelPath | None = None
+
+
+class Proposal(Model):
+    id: Id
+    gate: Gate
+    stage: Stage
+    title: str
+    summary: str = ""
+    options: Annotated[list[ProposalOption], Field(min_length=1)]
+    recommended_option_id: Id | None = None
+    evidence_run_ids: list[Id] = Field(default_factory=list, description="SimRun ids, calcs included")
+    assumptions: list[str] = Field(default_factory=list)
+    status: Literal["draft", "pending", "approved", "rejected", "superseded"] = "draft"
+    created_at: AwareDatetime = Field(default_factory=utcnow)
+
+    @model_validator(mode="after")
+    def _options(self) -> Self:
+        ids = _require_unique("option id", (o.id for o in self.options))
+        _require_known("recommended option", self.recommended_option_id, ids)
+        return self
+
+
+class Decision(Model):
+    id: Id
+    gate: Gate
+    decision: Literal["approve", "reject", "reopen"]
+    proposal_id: Id | None = None
+    option_id: Id | None = None
+    feedback: str | None = None
+    ts: AwareDatetime = Field(default_factory=utcnow)
+    actor: Literal["user"] = "user"
+    signature: str = Field(default="", description="HMAC over the other fields")
+
+
+# --- Parts library --------------------------------------------------------------------------------
+
+
+class ComponentCategory(StrEnum):
+    MCU = "mcu"
+    DRIVER = "driver"
+    MOTOR = "motor"
+    PASSIVE = "passive"
+    SEMICONDUCTOR = "semiconductor"
+    SENSOR = "sensor"
+    SWITCH = "switch"
+    POWER = "power"
+    CONNECTOR = "connector"
+    MECHANICAL = "mechanical"
+
+
+class Pin(Model):
+    id: PinId
+    name: str = ""
+    kind: Literal[
+        "power_in", "power_out", "ground", "input", "output", "bidirectional", "passive", "no_connect"
+    ] = "passive"
+    footprint_pad: str | None = None
+    description: str = ""
+
+
+class Money(Model):
+    amount: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    currency: Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+
+
+class SupplierLink(Model):
+    name: str
+    url: str
+    sku: str | None = None
+    price: Money | None = None
+
+
+class SpiceModel(Model):
+    kind: Literal["primitive", "model", "subckt", "behavioral"]
+    name: str
+    text: str | None = Field(default=None, description="Inline .model or .subckt text")
+    path: str | None = Field(default=None, description="Model file, relative to the parts library")
+    pin_order: list[PinId] = Field(default_factory=list, description="Pin ids in SPICE node order")
+    params: Params = Field(default_factory=dict)
+    source_url: str | None = None
+
+
+class Component(Model):
+    """A parts-library entry."""
+
+    id: Id
+    category: ComponentCategory
+    name: str
+    description: str = ""
+    manufacturer: str | None = None
+    mpn: str | None = None
+    params: Params = Field(default_factory=dict)
+    pins: list[Pin] = Field(default_factory=list)
+    spice: SpiceModel | None = None
+    symbol: str | None = None
+    footprint: str | None = None
+    model_3d: str | None = None
+    suppliers: list[SupplierLink] = Field(default_factory=list)
+    price: Money | None = None
+    datasheet_url: str | None = None
+    source_urls: list[str] = Field(default_factory=list)
+    verification: Literal["verified", "unverified"] = "unverified"
+    notes: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        pins = _require_unique("pin id", (p.id for p in self.pins))
+        if self.spice:
+            for pin in self.spice.pin_order:
+                _require_known("pin in spice.pin_order", pin, pins)
+        if self.verification == "verified" and not (self.datasheet_url or self.source_urls):
+            raise ValueError("a verified component needs datasheet_url or source_urls")
+        return self
+
+
+# --- Electronics ----------------------------------------------------------------------------------
+
+
+class SchematicPosition(Model):
+    """Placement in schematic grid units (not a physical size)."""
+
+    x: FiniteFloat
+    y: FiniteFloat
+    rotation: Literal[0, 90, 180, 270] = 0
+    mirrored: bool = False
+
+
+class SchematicPoint(Model):
+    x: FiniteFloat
+    y: FiniteFloat
+
+
+class ComponentInstance(Model):
+    """A library component placed in a circuit."""
+
+    ref: Ref
+    component_id: Id
+    category: ComponentCategory | None = None
+    value: ParamValue | None = Field(default=None, description="Main value, e.g. a resistance")
+    params: Params = Field(default_factory=dict, description="Overrides of the component's params")
+    pins: list[Pin] = Field(default_factory=list, description="Copied from the component, in order")
+    position: SchematicPosition | None = None
+
+    @model_validator(mode="after")
+    def _pins(self) -> Self:
+        _require_unique("pin id", (p.id for p in self.pins))
+        return self
+
+
+class PinRef(Model):
+    ref: Ref
+    pin: PinId
+
+
+class Net(Model):
+    name: NetName
+    pins: list[PinRef] = Field(default_factory=list)
+    kind: Literal["signal", "power", "ground"] = "signal"
+    route: list[list[SchematicPoint]] = Field(
+        default_factory=list, description="Schematic polylines, in grid units"
+    )
+
+
+class PowerRail(Model):
+    net: NetName
+    voltage: Voltage
+    max_current: Current | None = None
+
+
+class SubCircuit(Model):
+    name: str
+    refs: list[Ref]
+
+
+class Circuit(Model):
+    name: str = "main"
+    components: list[ComponentInstance] = Field(default_factory=list)
+    nets: list[Net] = Field(default_factory=list)
+    rails: list[PowerRail] = Field(default_factory=list)
+    subcircuits: list[SubCircuit] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _references(self) -> Self:
+        refs = _require_unique("ref", (c.ref for c in self.components))
+        nets = _require_unique("net", (n.name for n in self.nets))
+        pins = {c.ref: {p.id for p in c.pins} for c in self.components}
+        used: set[tuple[str, str]] = set()
+        for net in self.nets:
+            for pin in net.pins:
+                _require_known(f"ref in net {net.name!r}", pin.ref, refs)
+                if pins[pin.ref]:
+                    _require_known(f"pin of {pin.ref}", pin.pin, pins[pin.ref])
+                if (pin.ref, pin.pin) in used:
+                    raise ValueError(f"pin {pin.ref}.{pin.pin} is connected twice")
+                used.add((pin.ref, pin.pin))
+        for rail in self.rails:
+            _require_known("net in rails", rail.net, nets)
+        for sub in self.subcircuits:
+            for ref in sub.refs:
+                _require_known(f"ref in subcircuit {sub.name!r}", ref, refs)
+        return self
+
+    def design_hash(self) -> str:
+        """Hash of the electrical design. Schematic placement and routing don't affect it."""
+        data = self.model_dump(mode="json")
+        for component in data["components"]:
+            del component["position"]
+        for net in data["nets"]:
+            del net["route"]
+        return content_hash(data)
+
+
+# --- Simulation -----------------------------------------------------------------------------------
+
+
+class SimKind(StrEnum):
+    SPICE_OP = "spice_op"
+    SPICE_TRAN = "spice_tran"
+    SPICE_AC = "spice_ac"
+    ENGCALC = "engcalc"
+    MUJOCO = "mujoco"
+    COSIM = "cosim"
+
+
+class SimCheck(Model):
+    name: str
+    expected: ParamValue
+    actual: ParamValue | None = Field(default=None, description="None when it could not be measured")
+    passed: bool
+    severity: Literal["error", "warning"] = "error"
+    message: str = ""
+    requirement_ids: list[Id] = Field(default_factory=list)
+    joint_id: Id | None = None
+    refs: list[str] = Field(default_factory=list, description="Component refs or instance ids concerned")
+
+
+class SimMarker(Model):
+    """A point of interest on the timeline."""
+
+    t: Duration
+    kind: Literal["stall", "collision"]
+    message: str = ""
+    ref: str | None = Field(default=None, description="Joint, actuator, instance or component concerned")
+
+
+class CalcStep(Model):
+    title: str
+    formula: str
+    substitution: str = ""
+    result: ParamValue
+    source: str | None = Field(default=None, description="Reference for the formula")
+
+
+class SimRun(Model):
+    id: Id
+    kind: SimKind
+    title: str = ""
+    inputs_hash: str = Field(description="Hash of everything that determines the result")
+    design_hash: str | None = Field(default=None, description="Hash of the design that was simulated")
+    parameters: Params = Field(default_factory=dict)
+    status: Literal["running", "completed", "failed", "cancelled"]
+    verdict: Literal["pass", "fail", "warn"] | None = None
+    results_ref: RelPath | None = None
+    checks: list[SimCheck] = Field(default_factory=list)
+    derivation: list[CalcStep] = Field(default_factory=list)
+    markers: list[SimMarker] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    error: str | None = None
+    created_at: AwareDatetime = Field(default_factory=utcnow)
+    completed_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _honest(self) -> Self:
+        if self.verdict == "pass":
+            if self.status != "completed":
+                raise ValueError("only a completed run can have verdict 'pass'")
+            if any(not c.passed and c.severity == "error" for c in self.checks):
+                raise ValueError("verdict 'pass' contradicts a failed check")
+        return self
+
+
+# --- Mechanical -----------------------------------------------------------------------------------
+
+
+class Inertia(Model):
+    """Symmetric inertia tensor about the centre of mass."""
+
+    ixx: FiniteFloat
+    iyy: FiniteFloat
+    izz: FiniteFloat
+    ixy: FiniteFloat = 0.0
+    ixz: FiniteFloat = 0.0
+    iyz: FiniteFloat = 0.0
+    unit: str = "kg*m^2"
+
+    @model_validator(mode="after")
+    def _unit(self) -> Self:
+        if not Quantity(value=1, unit=self.unit).is_compatible("kg*m^2"):
+            raise ValueError(f"{self.unit!r} is not a unit of inertia")
+        return self
+
+
+class BoundingBox(Model):
+    min: LengthVec3
+    max: LengthVec3
+
+
+class PartExports(Model):
+    step: RelPath | None = None
+    stl: RelPath | None = None
+    glb: RelPath | None = None
+
+
+class Part(Model):
+    id: Id
+    name: str
+    script_path: RelPath | None = None
+    generator: str | None = Field(default=None, description="Standard-library generator, if one made it")
+    component_id: Id | None = Field(default=None, description="Parts-library component, for bought parts")
+    parameters: Params = Field(default_factory=dict)
+    material: str | None = None
+    mass: Mass | None = None
+    center_of_mass: LengthVec3 | None = None
+    inertia: Inertia | None = None
+    bounding_box: BoundingBox | None = None
+    exports: PartExports = Field(default_factory=PartExports)
+
+
+def _unit_length(vector: list[float], what: str) -> None:
+    if not math.isclose(math.hypot(*vector), 1.0, abs_tol=1e-3):
+        raise ValueError(f"{what} must have length 1")
+
+
+class Transform(Model):
+    """Pose in the parent frame. Right-handed, Z-up."""
+
+    translation: LengthVec3 = Field(default_factory=lambda: QuantityVec3.of(0, 0, 0, "mm"))
+    rotation: Annotated[list[FiniteFloat], Field(min_length=4, max_length=4)] = Field(
+        default_factory=lambda: [1.0, 0.0, 0.0, 0.0], description="Unit quaternion w, x, y, z"
+    )
+
+    @model_validator(mode="after")
+    def _normalised(self) -> Self:
+        _unit_length(self.rotation, "rotation quaternion")
+        return self
+
+
+class PartInstance(Model):
+    id: Id
+    part_id: Id
+    transform: Transform = Field(default_factory=Transform)
+
+
+class JointLimits(Model):
+    """Travel limits: angles for revolute joints, lengths for prismatic ones."""
+
+    lower: Quantity
+    upper: Quantity
+
+
+class Joint(Model):
+    """A connection between instances, or (gear, screw, belt) a coupling between two joints."""
+
+    id: Id
+    kind: Literal["revolute", "prismatic", "fixed", "gear", "screw", "belt"]
+    parent: Id | None = Field(default=None, description="Instance id; None means the ground")
+    child: Id | None = Field(default=None, description="Instance id; required unless this is a coupling")
+    origin: LengthVec3 = Field(
+        default_factory=lambda: QuantityVec3.of(0, 0, 0, "mm"),
+        description="Point on the axis, in the assembly frame at the home pose",
+    )
+    axis: Vec3 = Field(
+        default_factory=lambda: [0.0, 0.0, 1.0],
+        description="Unit vector, in the assembly frame at the home pose",
+    )
+    limits: JointLimits | None = None
+    damping: Quantity | None = None
+    friction: Quantity | None = Field(default=None, description="Dry friction torque or force")
+    driver_joint_id: Id | None = Field(default=None, description="Couplings: the input joint")
+    driven_joint_id: Id | None = Field(default=None, description="Couplings: the output joint")
+    ratio: FiniteFloat | None = Field(
+        default=None, description="gear, belt: driver speed / driven speed; negative reverses direction"
+    )
+    lead: Length | None = Field(default=None, description="screw: travel per driver revolution")
+    efficiency: Annotated[float, Field(gt=0, le=1)] = 1.0
+
+    @model_validator(mode="after")
+    def _shape(self) -> Self:
+        _unit_length(self.axis, "axis")
+        if self.kind in ("gear", "screw", "belt"):
+            if not self.driver_joint_id or not self.driven_joint_id:
+                raise ValueError(f"a {self.kind} joint needs driver_joint_id and driven_joint_id")
+            if self.kind == "screw" and self.lead is None:
+                raise ValueError("a screw joint needs a lead")
+            if self.kind != "screw" and not self.ratio:
+                raise ValueError(f"a {self.kind} joint needs a non-zero ratio")
+        elif self.child is None:
+            raise ValueError(f"a {self.kind} joint needs a child instance")
+        if self.limits:
+            unit = "mm" if self.kind == "prismatic" else "rad"
+            if self.limits.lower.m_as(unit) > self.limits.upper.m_as(unit):
+                raise ValueError("limits.lower is above limits.upper")
+        return self
+
+
+class TorqueSpeedPoint(Model):
+    speed: AngularSpeed
+    torque: Torque
+
+
+class Actuator(Model):
+    """A motor driving a joint. Torque and speed are at the motor shaft, before `gear_ratio`."""
+
+    id: Id
+    joint_id: Id
+    kind: Literal["dc_brushed", "bldc", "stepper", "hobby_servo", "smart_servo", "linear"]
+    component_id: Id | None = Field(default=None, description="Motor in the parts library")
+    circuit_ref: Ref | None = Field(default=None, description="The same motor in the circuit")
+    control: Literal["position", "velocity", "torque"] = "position"
+    gear_ratio: Annotated[float, Field(gt=0)] = 1.0
+    gear_efficiency: Annotated[float, Field(gt=0, le=1)] = 1.0
+    torque_speed_curve: list[TorqueSpeedPoint] = Field(
+        default_factory=list, description="Available torque against speed, by increasing speed"
+    )
+    max_force: Quantity | None = Field(default=None, description="Linear actuators only")
+    max_speed: Quantity | None = Field(default=None, description="Linear actuators only")
+
+
+class Load(Model):
+    id: Id
+    instance_id: Id
+    kind: Literal["force", "torque", "payload"]
+    magnitude: Quantity = Field(description="Force, torque, or mass for a payload")
+    direction: Vec3 | None = Field(default=None, description="Unit vector; not used by payloads")
+    point: LengthVec3 | None = Field(default=None, description="Point of application, instance frame")
+
+    @model_validator(mode="after")
+    def _shape(self) -> Self:
+        unit = {"force": "N", "torque": "N*m", "payload": "kg"}[self.kind]
+        if not self.magnitude.is_compatible(unit):
+            raise ValueError(f"a {self.kind} load needs a unit compatible with {unit}")
+        if self.kind != "payload":
+            if self.direction is None:
+                raise ValueError(f"a {self.kind} load needs a direction")
+            _unit_length(self.direction, "direction")
+        return self
+
+
+class Assembly(Model):
+    name: str = "main"
+    instances: list[PartInstance] = Field(default_factory=list)
+    joints: list[Joint] = Field(default_factory=list)
+    actuators: list[Actuator] = Field(default_factory=list)
+    loads: list[Load] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _references(self) -> Self:
+        instances = _require_unique("instance id", (i.id for i in self.instances))
+        joints = _require_unique("joint id", (j.id for j in self.joints))
+        _require_unique("actuator id", (a.id for a in self.actuators))
+        _require_unique("load id", (item.id for item in self.loads))
+        for joint in self.joints:
+            _require_known(f"instance in joint {joint.id!r}", joint.parent, instances)
+            _require_known(f"instance in joint {joint.id!r}", joint.child, instances)
+            _require_known(f"joint in joint {joint.id!r}", joint.driver_joint_id, joints)
+            _require_known(f"joint in joint {joint.id!r}", joint.driven_joint_id, joints)
+        for actuator in self.actuators:
+            _require_known(f"joint in actuator {actuator.id!r}", actuator.joint_id, joints)
+        for load in self.loads:
+            _require_known(f"instance in load {load.id!r}", load.instance_id, instances)
+        return self
+
+
+# --- Tool output ----------------------------------------------------------------------------------
+
+
+class ImageRef(Model):
+    """An image in a tool's output."""
+
+    path: RelPath
+    mime_type: Literal["image/png", "image/jpeg", "image/svg+xml"] = "image/png"
+    caption: str = ""
+
+
+# --- Events ---------------------------------------------------------------------------------------
+
+
+class Event(Model):
+    """Envelope. `data` follows the model `forge_core.event_types.EVENT_PAYLOADS[type]`."""
+
+    seq: Annotated[int, Field(ge=1)]
+    ts: AwareDatetime
+    project_id: Id
+    type: str
+    actor: Actor
+    data: dict[str, Any]

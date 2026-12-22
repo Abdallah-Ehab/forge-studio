@@ -1,0 +1,42 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Travel limits: angles for revolute joints, lengths for prismatic ones.",
+  "properties": {
+    "lower": {
+      "$ref": "#/$defs/Quantity"
+    },
+    "upper": {
+      "$ref": "#/$defs/Quantity"
+    }
+  },
+  "required": [
+    "lower",
+    "upper"
+  ],
+  "title": "JointLimits",
+  "type": "object"
+}

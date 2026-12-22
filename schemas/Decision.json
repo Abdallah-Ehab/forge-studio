@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "Gate": {
+      "enum": [
+        "G1",
+        "G2",
+        "G3",
+        "G4"
+      ],
+      "title": "Gate",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "const": "user",
+      "default": "user",
+      "title": "Actor",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "approve",
+        "reject",
+        "reopen"
+      ],
+      "title": "Decision",
+      "type": "string"
+    },
+    "feedback": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Feedback"
+    },
+    "gate": {
+      "$ref": "#/$defs/Gate"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "option_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Option Id"
+    },
+    "proposal_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Proposal Id"
+    },
+    "signature": {
+      "default": "",
+      "description": "HMAC over the other fields",
+      "title": "Signature",
+      "type": "string"
+    },
+    "ts": {
+      "format": "date-time",
+      "title": "Ts",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "gate",
+    "decision",
+    "proposal_id",
+    "option_id",
+    "feedback",
+    "ts",
+    "actor",
+    "signature"
+  ],
+  "title": "Decision",
+  "type": "object"
+}

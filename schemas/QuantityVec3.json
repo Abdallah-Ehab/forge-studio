@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "An x, y, z vector sharing one unit.",
+  "properties": {
+    "unit": {
+      "title": "Unit",
+      "type": "string"
+    },
+    "value": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "title": "Value",
+      "type": "array"
+    }
+  },
+  "required": [
+    "value",
+    "unit"
+  ],
+  "title": "QuantityVec3",
+  "type": "object"
+}

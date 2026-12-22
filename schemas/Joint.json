@@ -1,0 +1,244 @@
+{
+  "$defs": {
+    "JointLimits": {
+      "additionalProperties": false,
+      "description": "Travel limits: angles for revolute joints, lengths for prismatic ones.",
+      "properties": {
+        "lower": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "upper": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "title": "JointLimits",
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A connection between instances, or (gear, screw, belt) a coupling between two joints.",
+  "properties": {
+    "axis": {
+      "description": "Unit vector, in the assembly frame at the home pose",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "title": "Axis",
+      "type": "array"
+    },
+    "child": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Instance id; required unless this is a coupling",
+      "title": "Child"
+    },
+    "damping": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "driven_joint_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Couplings: the output joint",
+      "title": "Driven Joint Id"
+    },
+    "driver_joint_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Couplings: the input joint",
+      "title": "Driver Joint Id"
+    },
+    "efficiency": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Efficiency",
+      "type": "number"
+    },
+    "friction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Dry friction torque or force"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "revolute",
+        "prismatic",
+        "fixed",
+        "gear",
+        "screw",
+        "belt"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "lead": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "screw: travel per driver revolution"
+    },
+    "limits": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JointLimits"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "origin": {
+      "$ref": "#/$defs/QuantityVec3",
+      "description": "Point on the axis, in the assembly frame at the home pose"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Instance id; None means the ground",
+      "title": "Parent"
+    },
+    "ratio": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "gear, belt: driver speed / driven speed; negative reverses direction",
+      "title": "Ratio"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "parent",
+    "child",
+    "origin",
+    "axis",
+    "limits",
+    "damping",
+    "friction",
+    "driver_joint_id",
+    "driven_joint_id",
+    "ratio",
+    "lead",
+    "efficiency"
+  ],
+  "title": "Joint",
+  "type": "object"
+}

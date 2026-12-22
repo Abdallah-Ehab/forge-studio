@@ -1,0 +1,89 @@
+{
+  "$defs": {
+    "PinRef": {
+      "additionalProperties": false,
+      "properties": {
+        "pin": {
+          "pattern": "^[^\\s()]+$",
+          "title": "Pin",
+          "type": "string"
+        },
+        "ref": {
+          "pattern": "^[^\\s().]+$",
+          "title": "Ref",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ref",
+        "pin"
+      ],
+      "title": "PinRef",
+      "type": "object"
+    },
+    "SchematicPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "SchematicPoint",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "default": "signal",
+      "enum": [
+        "signal",
+        "power",
+        "ground"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "name": {
+      "pattern": "^[^\\s()]+$",
+      "title": "Name",
+      "type": "string"
+    },
+    "pins": {
+      "items": {
+        "$ref": "#/$defs/PinRef"
+      },
+      "title": "Pins",
+      "type": "array"
+    },
+    "route": {
+      "description": "Schematic polylines, in grid units",
+      "items": {
+        "items": {
+          "$ref": "#/$defs/SchematicPoint"
+        },
+        "type": "array"
+      },
+      "title": "Route",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "pins",
+    "kind",
+    "route"
+  ],
+  "title": "Net",
+  "type": "object"
+}

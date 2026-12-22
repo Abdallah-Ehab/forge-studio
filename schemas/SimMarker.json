@@ -1,0 +1,67 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A point of interest on the timeline.",
+  "properties": {
+    "kind": {
+      "enum": [
+        "stall",
+        "collision"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "message": {
+      "default": "",
+      "title": "Message",
+      "type": "string"
+    },
+    "ref": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Joint, actuator, instance or component concerned",
+      "title": "Ref"
+    },
+    "t": {
+      "$ref": "#/$defs/Quantity"
+    }
+  },
+  "required": [
+    "t",
+    "kind",
+    "message",
+    "ref"
+  ],
+  "title": "SimMarker",
+  "type": "object"
+}

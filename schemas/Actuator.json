@@ -1,0 +1,167 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "TorqueSpeedPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "speed": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "torque": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "required": [
+        "speed",
+        "torque"
+      ],
+      "title": "TorqueSpeedPoint",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A motor driving a joint. Torque and speed are at the motor shaft, before `gear_ratio`.",
+  "properties": {
+    "circuit_ref": {
+      "anyOf": [
+        {
+          "pattern": "^[^\\s().]+$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The same motor in the circuit",
+      "title": "Circuit Ref"
+    },
+    "component_id": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Motor in the parts library",
+      "title": "Component Id"
+    },
+    "control": {
+      "default": "position",
+      "enum": [
+        "position",
+        "velocity",
+        "torque"
+      ],
+      "title": "Control",
+      "type": "string"
+    },
+    "gear_efficiency": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "maximum": 1,
+      "title": "Gear Efficiency",
+      "type": "number"
+    },
+    "gear_ratio": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "title": "Gear Ratio",
+      "type": "number"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "joint_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Joint Id",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "dc_brushed",
+        "bldc",
+        "stepper",
+        "hobby_servo",
+        "smart_servo",
+        "linear"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "max_force": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Linear actuators only"
+    },
+    "max_speed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Linear actuators only"
+    },
+    "torque_speed_curve": {
+      "description": "Available torque against speed, by increasing speed",
+      "items": {
+        "$ref": "#/$defs/TorqueSpeedPoint"
+      },
+      "title": "Torque Speed Curve",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "joint_id",
+    "kind",
+    "component_id",
+    "circuit_ref",
+    "control",
+    "gear_ratio",
+    "gear_efficiency",
+    "torque_speed_curve",
+    "max_force",
+    "max_speed"
+  ],
+  "title": "Actuator",
+  "type": "object"
+}

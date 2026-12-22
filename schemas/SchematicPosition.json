@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Placement in schematic grid units (not a physical size).",
+  "properties": {
+    "mirrored": {
+      "default": false,
+      "title": "Mirrored",
+      "type": "boolean"
+    },
+    "rotation": {
+      "default": 0,
+      "enum": [
+        0,
+        90,
+        180,
+        270
+      ],
+      "title": "Rotation",
+      "type": "integer"
+    },
+    "x": {
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "title": "Y",
+      "type": "number"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "rotation",
+    "mirrored"
+  ],
+  "title": "SchematicPosition",
+  "type": "object"
+}

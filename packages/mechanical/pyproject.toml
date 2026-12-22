@@ -6,6 +6,9 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "forge-core",
     "forge-parts",
+    "build123d>=0.15,<0.16",
+    "numpy>=2",
+    "pillow>=11",
 ]
 
 [build-system]
@@ -14,3 +17,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["forge_mechanical"]
+
+[dependency-groups]
+dev = ["trimesh>=4"]

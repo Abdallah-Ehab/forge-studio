@@ -6,6 +6,8 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "forge-core",
     "forge-parts",
+    "mujoco>=4.2,<5",
+    "numpy>=2",
 ]
 
 [build-system]

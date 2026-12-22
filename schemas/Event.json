@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Envelope. `data` follows the model `forge_core.event_types.EVENT_PAYLOADS[type]`.",
+  "properties": {
+    "actor": {
+      "enum": [
+        "agent",
+        "user",
+        "system"
+      ],
+      "title": "Actor",
+      "type": "string"
+    },
+    "data": {
+      "additionalProperties": true,
+      "title": "Data",
+      "type": "object"
+    },
+    "project_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "seq": {
+      "minimum": 1,
+      "title": "Seq",
+      "type": "integer"
+    },
+    "ts": {
+      "format": "date-time",
+      "title": "Ts",
+      "type": "string"
+    },
+    "type": {
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "seq",
+    "ts",
+    "project_id",
+    "type",
+    "actor",
+    "data"
+  ],
+  "title": "Event",
+  "type": "object"
+}

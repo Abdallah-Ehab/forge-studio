@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "category": {
+      "enum": [
+        "functional",
+        "performance",
+        "constraint"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "comparator": {
+      "default": "eq",
+      "enum": [
+        "eq",
+        "ge",
+        "le"
+      ],
+      "title": "Comparator",
+      "type": "string"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "metric": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Metric"
+    },
+    "priority": {
+      "default": "must",
+      "enum": [
+        "must",
+        "should",
+        "could"
+      ],
+      "title": "Priority",
+      "type": "string"
+    },
+    "source": {
+      "default": "ai",
+      "enum": [
+        "user",
+        "ai"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "tags": {
+      "description": "`electrical` ones need evidence at G2",
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    },
+    "tolerance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Absolute, or relative when the unit is %"
+    }
+  },
+  "required": [
+    "id",
+    "text",
+    "category",
+    "metric",
+    "target",
+    "comparator",
+    "tolerance",
+    "priority",
+    "source",
+    "tags"
+  ],
+  "title": "Requirement",
+  "type": "object"
+}

@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    },
+    "Transform": {
+      "additionalProperties": false,
+      "description": "Pose in the parent frame. Right-handed, Z-up.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion w, x, y, z",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Rotation",
+          "type": "array"
+        },
+        "translation": {
+          "$ref": "#/$defs/QuantityVec3"
+        }
+      },
+      "required": [
+        "translation",
+        "rotation"
+      ],
+      "title": "Transform",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "part_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Part Id",
+      "type": "string"
+    },
+    "transform": {
+      "$ref": "#/$defs/Transform"
+    }
+  },
+  "required": [
+    "id",
+    "part_id",
+    "transform"
+  ],
+  "title": "PartInstance",
+  "type": "object"
+}

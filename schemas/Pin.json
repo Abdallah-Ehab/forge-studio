@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "default": "",
+      "title": "Description",
+      "type": "string"
+    },
+    "footprint_pad": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Footprint Pad"
+    },
+    "id": {
+      "pattern": "^[^\\s()]+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "kind": {
+      "default": "passive",
+      "enum": [
+        "power_in",
+        "power_out",
+        "ground",
+        "input",
+        "output",
+        "bidirectional",
+        "passive",
+        "no_connect"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "name": {
+      "default": "",
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "kind",
+    "footprint_pad",
+    "description"
+  ],
+  "title": "Pin",
+  "type": "object"
+}

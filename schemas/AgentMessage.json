@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "final": {
+      "default": true,
+      "description": "False when `text` is a chunk to append",
+      "title": "Final",
+      "type": "boolean"
+    },
+    "message_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Same id on every chunk of a streamed message",
+      "title": "Message Id"
+    },
+    "text": {
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "text",
+    "message_id",
+    "final"
+  ],
+  "title": "AgentMessage",
+  "type": "object"
+}

@@ -1,0 +1,50 @@
+{
+  "$defs": {
+    "Stage": {
+      "enum": [
+        "INTAKE",
+        "REQUIREMENTS",
+        "CONCEPT",
+        "ELECTRONICS_DESIGN",
+        "ELECTRONICS_SIM",
+        "ACTUATION_SELECTION",
+        "MECH_DESIGN",
+        "MECH_SIM",
+        "OUTPUTS",
+        "AWAITING_APPROVAL"
+      ],
+      "title": "Stage",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "from_stage": {
+      "$ref": "#/$defs/Stage"
+    },
+    "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+    },
+    "stale_stages": {
+      "items": {
+        "$ref": "#/$defs/Stage"
+      },
+      "title": "Stale Stages",
+      "type": "array"
+    },
+    "to_stage": {
+      "$ref": "#/$defs/Stage"
+    }
+  },
+  "required": [
+    "from_stage",
+    "to_stage",
+    "reason",
+    "stale_stages"
+  ],
+  "title": "StageChanged",
+  "type": "object"
+}

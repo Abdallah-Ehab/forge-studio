@@ -1,0 +1,552 @@
+{
+  "$defs": {
+    "Actuator": {
+      "additionalProperties": false,
+      "description": "A motor driving a joint. Torque and speed are at the motor shaft, before `gear_ratio`.",
+      "properties": {
+        "circuit_ref": {
+          "anyOf": [
+            {
+              "pattern": "^[^\\s().]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The same motor in the circuit",
+          "title": "Circuit Ref"
+        },
+        "component_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Motor in the parts library",
+          "title": "Component Id"
+        },
+        "control": {
+          "default": "position",
+          "enum": [
+            "position",
+            "velocity",
+            "torque"
+          ],
+          "title": "Control",
+          "type": "string"
+        },
+        "gear_efficiency": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Gear Efficiency",
+          "type": "number"
+        },
+        "gear_ratio": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Gear Ratio",
+          "type": "number"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "joint_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Joint Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "dc_brushed",
+            "bldc",
+            "stepper",
+            "hobby_servo",
+            "smart_servo",
+            "linear"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "max_force": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Linear actuators only"
+        },
+        "max_speed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Linear actuators only"
+        },
+        "torque_speed_curve": {
+          "description": "Available torque against speed, by increasing speed",
+          "items": {
+            "$ref": "#/$defs/TorqueSpeedPoint"
+          },
+          "title": "Torque Speed Curve",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "joint_id",
+        "kind",
+        "component_id",
+        "circuit_ref",
+        "control",
+        "gear_ratio",
+        "gear_efficiency",
+        "torque_speed_curve",
+        "max_force",
+        "max_speed"
+      ],
+      "title": "Actuator",
+      "type": "object"
+    },
+    "Joint": {
+      "additionalProperties": false,
+      "description": "A connection between instances, or (gear, screw, belt) a coupling between two joints.",
+      "properties": {
+        "axis": {
+          "description": "Unit vector, in the assembly frame at the home pose",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Axis",
+          "type": "array"
+        },
+        "child": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instance id; required unless this is a coupling",
+          "title": "Child"
+        },
+        "damping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "driven_joint_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Couplings: the output joint",
+          "title": "Driven Joint Id"
+        },
+        "driver_joint_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Couplings: the input joint",
+          "title": "Driver Joint Id"
+        },
+        "efficiency": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Efficiency",
+          "type": "number"
+        },
+        "friction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dry friction torque or force"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "revolute",
+            "prismatic",
+            "fixed",
+            "gear",
+            "screw",
+            "belt"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lead": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "screw: travel per driver revolution"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JointLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "origin": {
+          "$ref": "#/$defs/QuantityVec3",
+          "description": "Point on the axis, in the assembly frame at the home pose"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instance id; None means the ground",
+          "title": "Parent"
+        },
+        "ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gear, belt: driver speed / driven speed; negative reverses direction",
+          "title": "Ratio"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "parent",
+        "child",
+        "origin",
+        "axis",
+        "limits",
+        "damping",
+        "friction",
+        "driver_joint_id",
+        "driven_joint_id",
+        "ratio",
+        "lead",
+        "efficiency"
+      ],
+      "title": "Joint",
+      "type": "object"
+    },
+    "JointLimits": {
+      "additionalProperties": false,
+      "description": "Travel limits: angles for revolute joints, lengths for prismatic ones.",
+      "properties": {
+        "lower": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "upper": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "title": "JointLimits",
+      "type": "object"
+    },
+    "Load": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Unit vector; not used by payloads",
+          "title": "Direction"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "instance_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Instance Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "force",
+            "torque",
+            "payload"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "magnitude": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Force, torque, or mass for a payload"
+        },
+        "point": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuantityVec3"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Point of application, instance frame"
+        }
+      },
+      "required": [
+        "id",
+        "instance_id",
+        "kind",
+        "magnitude",
+        "direction",
+        "point"
+      ],
+      "title": "Load",
+      "type": "object"
+    },
+    "PartInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "part_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform"
+        }
+      },
+      "required": [
+        "id",
+        "part_id",
+        "transform"
+      ],
+      "title": "PartInstance",
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    },
+    "TorqueSpeedPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "speed": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "torque": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "required": [
+        "speed",
+        "torque"
+      ],
+      "title": "TorqueSpeedPoint",
+      "type": "object"
+    },
+    "Transform": {
+      "additionalProperties": false,
+      "description": "Pose in the parent frame. Right-handed, Z-up.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion w, x, y, z",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Rotation",
+          "type": "array"
+        },
+        "translation": {
+          "$ref": "#/$defs/QuantityVec3"
+        }
+      },
+      "required": [
+        "translation",
+        "rotation"
+      ],
+      "title": "Transform",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actuators": {
+      "items": {
+        "$ref": "#/$defs/Actuator"
+      },
+      "title": "Actuators",
+      "type": "array"
+    },
+    "instances": {
+      "items": {
+        "$ref": "#/$defs/PartInstance"
+      },
+      "title": "Instances",
+      "type": "array"
+    },
+    "joints": {
+      "items": {
+        "$ref": "#/$defs/Joint"
+      },
+      "title": "Joints",
+      "type": "array"
+    },
+    "loads": {
+      "items": {
+        "$ref": "#/$defs/Load"
+      },
+      "title": "Loads",
+      "type": "array"
+    },
+    "name": {
+      "default": "main",
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "instances",
+    "joints",
+    "actuators",
+    "loads"
+  ],
+  "title": "Assembly",
+  "type": "object"
+}

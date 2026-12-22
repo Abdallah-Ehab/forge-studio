@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "pin": {
+      "pattern": "^[^\\s()]+$",
+      "title": "Pin",
+      "type": "string"
+    },
+    "ref": {
+      "pattern": "^[^\\s().]+$",
+      "title": "Ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref",
+    "pin"
+  ],
+  "title": "PinRef",
+  "type": "object"
+}

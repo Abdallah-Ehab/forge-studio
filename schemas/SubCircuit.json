@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "refs": {
+      "items": {
+        "pattern": "^[^\\s().]+$",
+        "type": "string"
+      },
+      "title": "Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "refs"
+  ],
+  "title": "SubCircuit",
+  "type": "object"
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "glb": {
+      "anyOf": [
+        {
+          "description": "Path relative to the project folder",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Glb"
+    },
+    "step": {
+      "anyOf": [
+        {
+          "description": "Path relative to the project folder",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Step"
+    },
+    "stl": {
+      "anyOf": [
+        {
+          "description": "Path relative to the project folder",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Stl"
+    }
+  },
+  "required": [
+    "step",
+    "stl",
+    "glb"
+  ],
+  "title": "PartExports",
+  "type": "object"
+}
