@@ -6,6 +6,7 @@ import '@fontsource/barlow/latin-600.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { Catch, NeedsCurrentServer } from './components/Trouble'
 import { Api } from './lib/api'
 import { setTransport } from './state/studio'
 import './styles.css'
@@ -24,6 +25,7 @@ if (query.has('mock')) {
   Object.assign(window, { forgeMock: server })
 }
 
+const app = <App mock={query.has('mock')} initialProject={query.get('project')} />
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><App mock={query.has('mock')} initialProject={query.get('project')} /></StrictMode>,
+  <StrictMode><Catch whole>{query.has('mock') ? app : <NeedsCurrentServer>{app}</NeedsCurrentServer>}</Catch></StrictMode>,
 )

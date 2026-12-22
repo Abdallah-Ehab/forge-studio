@@ -94,6 +94,36 @@ test('the live circuit drives a motor from controller pins', async ({ page }) =>
   await page.screenshot({ path: 'test-results/bench-motor.png' })
 })
 
+test.describe('trouble', () => {
+  test.use({ allowErrors: [/Failed to load resource|reading 'length'|error occurred in/] })
+  test('an older server is noticed before anything is opened', async ({ page }) => {
+    let old = true
+    const tools: string[] = []
+    page.on('request', (r) => { if (r.url().includes('/tools/')) tools.push(r.url()) })
+    await page.route('**/api/web', (r) => (old ? r.fulfill({ status: 404, json: { detail: 'Not Found' } }) : r.continue()))
+    await page.goto(`${BASE}/?project=draft-bench`)
+    await expect(page.getByRole('alert')).toContainText('Restart Forge to continue')
+    await page.screenshot({ path: 'test-results/outdated.png' })
+    expect(tools).toEqual([])
+    old = false
+    await expect(page.getByRole('tab', { name: 'Circuit', exact: true })).toBeVisible() // by itself
+  })
+
+  test('a crash in one tab leaves a way out', async ({ page }) => {
+    await page.route('**/tools/bench_open', async (r) => {
+      const res = await r.fetch()
+      const { changes: _, ...rest } = (await res.json()) as { changes: string[] }
+      await r.fulfill({ response: res, json: rest })
+    })
+    await page.goto(`${BASE}/?project=draft-bench`)
+    await openTab(page, 'Circuit')
+    await expect(page.getByRole('alert')).toContainText('Something went wrong')
+    await openTab(page, 'Requirements')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: 'Requirements' })).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
 test('a draft becomes the design', async ({ page }) => {
   await page.goto(`${BASE}/?project=draft-bench`)
   await openCircuit(page)
@@ -175,6 +205,10 @@ test('a circuit is built, cut and mended with the mouse', async ({ page }) => {
   await settled()
   await expect(problems).not.toContainText('Not finished')
   await expect(problems).toContainText('No limits exceeded')
+  await page.getByRole('button', { name: 'Play build' }).click()
+  await expect(page.locator('[data-building=true]')).toHaveCount(1)
+  await expect(page.locator('[data-building=false]')).toHaveCount(1, { timeout: 5000 })
+  await expect(page.locator('[data-pin="R1.1"]')).toBeVisible()
   const current = page.getByTestId('scope-A')
   await expect(current).toContainText(/\d µA/) // through 10 kohm
 

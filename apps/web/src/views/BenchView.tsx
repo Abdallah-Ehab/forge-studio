@@ -246,7 +246,7 @@ function LiveBench({ projectId }: { projectId: string }) {
       <div className="flex h-full flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
           <CircuitModes /><span>The circuit can’t be changed here. {error}</span>
-          {damaged && <button className="btn" onClick={() => void open(true)}>Start again from the design</button>}
+          {damaged && <button className="btn" onClick={() => void open(true)} title="The unreadable draft is kept as a file in the project’s electronics folder">Set this draft aside and start from the design</button>}
         </div>
         <div className="min-h-0 flex-1"><SchematicView /></div>
       </div>

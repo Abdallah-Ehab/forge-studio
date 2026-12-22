@@ -507,3 +507,15 @@ def test_a_moved_part_is_a_change(store: ProjectStore) -> None:
         "Moved on the drawing: D1"
     ]
     assert edit(store, {"op": "undo"})["changes"] == []
+
+
+def test_an_unreadable_draft_is_kept(store: ProjectStore) -> None:
+    call(store, "bench_open")
+    path = store.root / "electronics" / "bench.json"
+    path.write_text(newer := '{"from": "a newer version"}')
+    with pytest.raises(ValidationFailed, match="newer version"):
+        call(store, "bench_open")
+    assert path.read_text() == newer
+    call(store, "bench_open", reset=True)
+    call(store, "bench_open", reset=True)
+    assert [p.read_text() for p in path.parent.glob("bench.unreadable-*.json")] == [newer]

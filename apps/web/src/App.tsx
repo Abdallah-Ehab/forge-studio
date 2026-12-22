@@ -3,6 +3,7 @@ import { AiPanel } from './components/AiPanel'
 import { Header, useApproved } from './components/Header'
 import { Inspector } from './components/Inspector'
 import { Divider, usePaneSize } from './components/Panes'
+import { Catch } from './components/Trouble'
 import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
 import { useMoment } from './lib/effects'
@@ -79,7 +80,7 @@ function Workspace() {
       <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">
         {conn === 'missing'
           ? <p className="p-8">This project doesn’t exist any more. Go back to the project list to open another one.</p>
-          : <Suspense fallback={<p className="p-8 text-soft">Loading the 3D view…</p>}>{VIEWS[tab]()}</Suspense>}
+          : <Suspense fallback={<p className="p-8 text-soft">Loading the 3D view…</p>}><Catch at={tab}>{VIEWS[tab]()}</Catch></Suspense>}
       </div>
       {sweep > 0 && <div key={sweep} aria-hidden data-testid="sweep" className="sweep pointer-events-none absolute inset-0 z-30" />}
     </main>

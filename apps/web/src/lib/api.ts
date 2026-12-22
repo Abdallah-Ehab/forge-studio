@@ -51,6 +51,10 @@ export class Api {
     return (await res.json()) as T
   }
 
+  /** True if the server is older than this page. Servers from before this question existed don't know it. */
+  async outdated(): Promise<boolean> {
+    try { return (await this.req<{ outdated: boolean }>('/api/web')).outdated } catch (e) { return e instanceof ApiError && e.status === 404 }
+  }
   projects(): Promise<Project[]> { return this.req('/api/projects') }
   createProject(name: string, description: string): Promise<Project> {
     return this.req('/api/projects', { name, description })

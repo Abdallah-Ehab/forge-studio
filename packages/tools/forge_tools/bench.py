@@ -85,7 +85,21 @@ def _load(store: ProjectStore) -> Bench | None:
     except FileNotFoundError:
         return None
     except ValueError as exc:
-        raise ValidationFailed("the bench file is damaged; open the bench with reset") from exc
+        raise ValidationFailed(
+            "the draft can't be read: it is damaged, or a newer version of Forge saved it"
+        ) from exc
+
+
+def _keep_unreadable(store: ProjectStore) -> None:
+    """Starting over must not destroy a draft that this version can't read."""
+    try:
+        _load(store)
+    except ValidationFailed:
+        path = _path(store)
+        number = 1
+        while (backup := path.with_name(f"bench.unreadable-{number}.json")).exists():
+            number += 1
+        path.rename(backup)
 
 
 def _save(store: ProjectStore, bench: Bench) -> None:
@@ -144,6 +158,8 @@ def bench_open(ctx: ToolContext, inp: BenchOpenIn) -> BenchOut:
     circuit yet. `reset` throws the user's changes away. The design itself never changes."""
     store = ctx.project
     with store.lock("bench"):
+        if inp.reset:
+            _keep_unreadable(store)
         old = None if inp.reset else _load(store)
         design = store.load_circuit()
         bench = _refreshed(old.model_copy(), design) if old else _copy(design)

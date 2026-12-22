@@ -55,6 +55,18 @@ class ReopenBody(Model):
     feedback: str | None = None
 
 
+class WebState(Model):
+    outdated: bool
+
+
+def _content(page: Path) -> bytes | None:
+    """The page names its scripts by their content, so it changes with every change of the UI."""
+    try:
+        return page.read_bytes()
+    except OSError:
+        return None  # it's being rebuilt
+
+
 def _error(status: int, code: str, message: str, details: dict[str, Any]) -> JSONResponse:
     return JSONResponse({"code": code, "message": message, "details": details}, status_code=status)
 
@@ -87,6 +99,13 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
         return _error(
             exc.status_code, "NotFound" if exc.status_code == 404 else "HttpError", str(exc.detail), {}
         )
+
+    @app.get("/api/web")
+    def web_state() -> WebState:
+        """Whether the page on disk has been rebuilt since this server started. The page then expects newer
+        answers than this server gives."""
+        page: Path | None = getattr(app.state, "web_page", None)
+        return WebState(outdated=page is not None and _content(page) != app.state.web_content)
 
     def run_tool(name: str, args: dict[str, Any], project_id: str | None) -> dict[str, Any]:
         cancel = threading.Event()
@@ -180,4 +199,6 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
 
 def mount_web(app: FastAPI, web_dir: Path) -> None:
     """Serve a built UI at `/`. Call it last: it catches every path that isn't a route yet."""
+    app.state.web_page = web_dir / "index.html"
+    app.state.web_content = _content(app.state.web_page)
     app.mount("/", StaticFiles(directory=web_dir, html=True), name="web")

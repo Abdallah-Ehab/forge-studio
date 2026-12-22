@@ -209,3 +209,14 @@ def test_web_ui_is_served(workspace: Workspace, tmp_path: Path) -> None:
     client = TestClient(app, base_url=BASE)
     assert client.get("/").text == "<p>ui</p>"
     assert client.get("/api/projects").json() == []
+
+
+def test_a_rebuilt_page_is_noticed(workspace: Workspace, tmp_path: Path) -> None:
+    app = create_app(workspace)
+    with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        assert client.get("/api/web").json() == {"outdated": False}  # without a page of its own
+        (page := tmp_path / "index.html").write_text("one")
+        mount_web(app, tmp_path)
+        assert client.get("/api/web").json() == {"outdated": False}
+        page.write_text("two")
+        assert client.get("/api/web").json() == {"outdated": True}
