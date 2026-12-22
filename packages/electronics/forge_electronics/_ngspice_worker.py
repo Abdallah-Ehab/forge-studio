@@ -43,10 +43,19 @@ def _text(ffi: Any, pointer: Any) -> str:
     return ffi.string(pointer).decode(errors="replace")
 
 
+def _load(ffi: Any) -> Any:
+    """The loader knows where each Linux distribution keeps libraries. The name without a number is often
+    only there with development packages."""
+    try:
+        return ffi.dlopen("libngspice.so.0")
+    except OSError:
+        return ffi.dlopen("libngspice.so")
+
+
 def main(netlist: Path, output: Path) -> None:
     ffi = cffi.FFI()
     ffi.cdef(CDEF)
-    lib: Any = ffi.dlopen("libngspice.so.0" if Path("/usr/lib/libngspice.so.0").exists() else "libngspice.so")
+    lib = _load(ffi)
     log: list[str] = []
 
     def on_text(text: Any, _id: int, _user: Any) -> int:

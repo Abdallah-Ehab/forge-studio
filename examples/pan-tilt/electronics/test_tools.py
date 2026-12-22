@@ -2,6 +2,7 @@
 
 import base64
 import threading
+import zipfile
 from collections.abc import Callable
 from typing import Any
 
@@ -350,6 +351,15 @@ def test_kicad_export(call: Call, store: ProjectStore) -> None:
     assert out["files"][0] == f"electronics/kicad/{store.id}.kicad_sch"
     assert all(store.resolve(f).is_file() for f in out["files"])
     assert out["erc"]["violations"] == [] and (out["erc"]["ran"] or out["erc"]["reason"])
+
+
+def test_export_of_a_circuit_alone(call: Call, store: ProjectStore) -> None:
+    divider(call)
+    out = call("outputs_export", contents=["circuit", "parts_list", "print"])
+    assert f"circuit/{store.id}.kicad_sch" in out["files"] and out["notes"] == ["There are no 3D parts yet."]
+    with zipfile.ZipFile(store.resolve(out["path"])) as archive:
+        table = archive.read("parts_list.csv").decode("utf-8-sig")
+    assert "2," in table and "R1 R2" in table  # equal resistors share a row
 
 
 def test_run_states_the_currents_it_leaves_out(call: Call) -> None:

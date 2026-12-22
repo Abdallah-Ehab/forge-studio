@@ -9,8 +9,7 @@ from forge_mcp import build_server
 from forge_orchestrator.agent import STAGE_PAGES
 from forge_tools import all_tools, playbook
 
-# The complete tool set. Not every tool exists yet.
-PLANNED = set(
+EXPECTED = set(
     """
     project_create project_get_status requirements_set proposal_create workflow_request_approval
     decision_get_latest parts_search parts_get calc_load_torque calc_motor_sizing calc_drivetrain
@@ -18,11 +17,9 @@ PLANNED = set(
     circuit_remove circuit_get circuit_validate spice_run spice_get_results kicad_export cad_create_part
     cad_update_part cad_get_part cad_render_views assembly_add_part assembly_add_joint
     assembly_check_interference cad_export mjsim_build_model mjsim_run_scenario mjsim_get_results
-    outputs_generate_bom outputs_generate_guide outputs_bundle
+    outputs_export
     """.split()
 )
-# Not made yet.
-M5 = {"outputs_generate_bom", "outputs_generate_guide", "outputs_bundle"}
 
 
 def parameters() -> set[str]:
@@ -46,12 +43,12 @@ def test_every_stage_has_pages() -> None:
         assert len(playbook.read(page)) > 500, f"{page} is a stub"
 
 
-def test_named_tools_are_planned_or_exist() -> None:
-    assert named_tools() <= PLANNED | {spec.name for spec in all_tools()}
+def test_expected_tools_exist() -> None:
+    assert EXPECTED <= {spec.name for spec in all_tools()}
 
 
 def test_named_tools_exist() -> None:
-    assert named_tools() - M5 <= {spec.name for spec in all_tools()}
+    assert named_tools() <= {spec.name for spec in all_tools()}
 
 
 async def test_served_over_mcp(tmp_path) -> None:  # type: ignore[no-untyped-def]

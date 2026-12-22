@@ -1,5 +1,6 @@
 // The views on real backend output (see seed.py), since mocks can only be as right as our reading of the data format.
 import { execFile } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, openTab, painted, test } from './helpers'
@@ -24,6 +25,18 @@ test('a circuit simulated by ngspice', async ({ page }) => {
   await expect(page.getByTestId('scope-A')).toContainText('M1')
   await expect(page.getByTestId('badge-M1')).toBeVisible()
   await expect(page.getByText(/no current data/)).toHaveCount(0) // every wire has its current channels
+})
+
+test('files download without any agent', async ({ page }) => {
+  await page.goto(`${BASE}/?project=real-output`)
+  await page.getByRole('button', { name: 'Download files' }).click()
+  const dialog = page.getByRole('dialog')
+  const saved = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Download', exact: true }).click()
+  const file = await saved
+  expect(file.suggestedFilename()).toBe('real-output-files.zip')
+  expect((await readFile(await file.path())).subarray(0, 2).toString()).toBe('PK')
+  await expect(dialog.getByRole('status')).toContainText('The download has started.')
 })
 
 test('CAD parts, and an overlap that only happens when a joint moves', async ({ page }) => {

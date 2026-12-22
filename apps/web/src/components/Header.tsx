@@ -3,6 +3,7 @@ import { errorText } from '@/lib/api'
 import { GATE, PHASES } from '@/lib/labels'
 import { api, closeProject, seekReplay, startReplay, stopReplay, toggleReplay, useStudio } from '@/state/studio'
 import type { Gate } from '@/types/forge'
+import { Download } from './Download'
 import { Icon } from './ui'
 
 export function Header({ mock }: { mock: boolean }) {
@@ -19,6 +20,7 @@ export function Header({ mock }: { mock: boolean }) {
       </div>
       <Phases />
       <div className="ml-auto flex shrink-0 items-center gap-3">
+        {!mock && project && <Download />}
         <Replay />
         <span data-testid="connection" data-state={conn} data-seq={seq} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-soft">
           {conn === 'open' ? <><span className="size-2 rounded-full bg-good" />Live</>

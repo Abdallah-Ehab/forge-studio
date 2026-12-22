@@ -23,7 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 log = logging.getLogger(__name__)
 
-TOOL_MODULES = ("project", "playbook", "parts", "electronics", "mechanical", "physics")
+TOOL_MODULES = ("project", "playbook", "parts", "electronics", "mechanical", "physics", "outputs")
 MAX_RESULT_EVENT_BYTES = 8 * 1024
 _PROGRESS_EVENT_INTERVAL_S = 0.1
 _NAME = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)+")

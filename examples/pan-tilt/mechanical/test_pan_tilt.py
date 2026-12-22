@@ -1,5 +1,8 @@
+import csv
+import io
 import json
 import struct
+import zipfile
 
 import design
 import pytest
@@ -54,6 +57,35 @@ def test_pan_tilt_is_built_through_tools(pan_tilt):
     assert kinds.count("cad.part_created") == len(design.PART_CALLS)
     assert kinds.count("cad.part_updated") == 1
     assert "assembly.changed" in kinds
+
+
+def test_export_for_the_user(pan_tilt):
+    call, store = pan_tilt
+    before = mechanical_design_hash(store)
+    out = call("outputs_export")
+    assert out["path"] == f"outputs/{store.id}-files.zip"
+    with zipfile.ZipFile(store.resolve(out["path"])) as archive:
+        assert archive.testzip() is None and sorted(archive.namelist()) == out["files"]
+        content = {name: archive.read(name) for name in archive.namelist()}
+    printed = {name for name in content if name.startswith("print/")}
+    assert {"print/yoke.stl", "print/cradle.stl"} <= printed
+    assert not any("motor" in name or "servo" in name for name in printed)  # bought parts aren't printed
+    assert len(content["print/yoke.stl"]) > 1000
+    assert sum(name.endswith(".step") for name in content) == len(design.PART_CALLS)
+    assert content["cad/assembly.glb"][:4] == b"glTF"
+    rows = {
+        r["Used as"]: r for r in csv.DictReader(io.StringIO(content["parts_list.csv"].decode("utf-8-sig")))
+    }
+    assert rows["yoke"]["Get it by"] == "3D printing" and rows["yoke"]["Quantity"] == "1"
+    assert "There is no circuit yet." in out["notes"]
+    assert mechanical_design_hash(store) == before
+
+
+def test_export_says_when_there_is_nothing(call):
+    with pytest.raises(ValidationFailed, match="nothing to export"):
+        call("outputs_export")
+    with pytest.raises(ValidationFailed):
+        call("outputs_export", contents=[])
 
 
 def test_part_tools(call, store):
