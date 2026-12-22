@@ -73,18 +73,36 @@
   .tab-lit::after { content: ''; position: absolute; inset: auto 10px 0; height: 2px; background: var(--color-beam); }
 }
 
+/* Effects mark big moments and never block a click. <html data-effects> is set by lib/effects.ts. */
 @keyframes wire-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes part-in { from { opacity: 0; transform: scale(0.6); } 60% { opacity: 1; } to { transform: scale(1); } }
+@keyframes part-draw { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: 0; } }
+@keyframes fade-in { from { opacity: 0; } }
 @keyframes halo { from { opacity: 0.9; } to { opacity: 0; } }
 @keyframes busy { 50% { opacity: 0.25; } }
+@keyframes ask { from { box-shadow: 0 0 0 0 var(--color-live), inset 0 0 0 2px var(--color-live); } to { box-shadow: 0 0 0 26px transparent, inset 0 0 0 2px transparent; } }
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes stage-lit { 0% { color: var(--color-beam); text-shadow: 0 0 14px var(--color-beam); } 100% { text-shadow: 0 0 0 transparent; } }
+@keyframes fault { 0%, 40% { opacity: 1; stroke-width: 7; } 20%, 60% { opacity: 0.25; } }
 .wire-new { stroke-dasharray: 1; animation: wire-draw 0.7s ease-out both; }
 .part-new { animation: part-in 0.45s cubic-bezier(0.2, 1.4, 0.5, 1) both; transform-box: fill-box; transform-origin: center; }
+.part-build { animation: fade-in 0.25s linear both; }
+.part-build .trace > * { stroke-dasharray: var(--len); animation: part-draw 0.8s ease-in-out both; animation-delay: var(--at); }
+.fade-new { animation: fade-in 0.4s ease-out both; }
 .halo { animation: halo 1.8s ease-out both; }
 .busy { animation: busy 1.1s ease-in-out infinite; }
+.ask { animation: rise 0.35s ease-out, ask 1.1s 0.25s ease-out 2; }
+.sweep { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-beam) 6%, transparent) 55%, color-mix(in srgb, var(--color-beam) 30%, transparent) 98%, #e8fbff 99.6%, transparent); animation: sweep 1.3s cubic-bezier(0.4, 0, 0.3, 1) both; }
+.stage-lit { animation: stage-lit 2.2s 0.7s ease-out both; }
+.fault { opacity: 0.55; animation: fault 0.9s ease-in-out; }
+
+[data-effects='few'] :is(.part-new, .part-build, .ask) { animation: fade-in 0.3s ease-out both; }
+[data-effects='few'] :is(.wire-new, .part-build .trace > *) { stroke-dasharray: none; animation: fade-in 0.3s ease-out both; }
+[data-effects='few'] .fault { animation: fade-in 0.3s ease-out; }
+[data-effects='few'] :is(.sweep, .halo), [data-effects='none'] :is(.sweep, .halo) { display: none; }
+[data-effects='few'] :is(.stage-lit, .busy) { animation: none; }
+[data-effects='none'] :is(.wire-new, .part-new, .part-build, .part-build .trace > *, .fade-new, .busy, .ask, .stage-lit, .fault) { stroke-dasharray: none; animation: none; }
 
 .u-axis { font-family: var(--font-read); }
 .uplot, .uplot * { box-sizing: border-box; }
-
-@media (prefers-reduced-motion: reduce) {
-  .wire-new, .part-new, .halo, .busy { animation-duration: 0.01s; animation-iteration-count: 1; }
-}

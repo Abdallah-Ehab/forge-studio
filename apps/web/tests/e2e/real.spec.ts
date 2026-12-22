@@ -53,6 +53,7 @@ test('the live circuit reacts to its switch and sliders', async ({ page }) => {
   const volts = page.getByRole('slider', { name: /^PS1/ })
   await volts.fill('12')
   await expect(problems).toContainText(/D1 current: .* where the limit is/)
+  await expect(page.locator('[data-ref=D1] .fault')).toHaveCount(1) // the part itself is marked too
   await expect(page.getByRole('radio', { name: '20 ms' })).toBeChecked()
 
   await page.reload() // the copy is saved

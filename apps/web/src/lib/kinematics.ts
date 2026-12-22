@@ -106,3 +106,37 @@ export function explodeOffsets(a: Assembly, parts: Record<string, Part>): Map<st
   })
   return out
 }
+
+/** The order to put instances together: what carries others comes first, then what hangs on it. */
+export function assemblyOrder(a: Assembly): string[] {
+  const children = new Map<string, string[]>()
+  const carried = new Set<string>()
+  for (const j of a.joints) {
+    if (COUPLINGS.has(j.kind) || !j.child || !j.parent) continue
+    children.set(j.parent, [...(children.get(j.parent) ?? []), j.child])
+    carried.add(j.child)
+  }
+  const ids = a.instances.map((i) => i.id)
+  const out = new Set<string>()
+  // Whatever a loop of joints keeps out of reach comes last.
+  for (const start of [...ids.filter((id) => !carried.has(id)), ...ids]) {
+    const queue = [start]
+    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+      if (out.has(id)) continue
+      out.add(id)
+      queue.push(...(children.get(id) ?? []))
+    }
+  }
+  return ids.length === out.size ? [...out] : [...out].filter((id) => ids.includes(id))
+}
+
+/** Where each instance is fastened: at its joint, or else at its middle. */
+export function fasteningPoints(a: Assembly, parts: Record<string, Part>): Map<string, Vector3> {
+  const out = new Map<string, Vector3>()
+  for (const i of a.instances) {
+    const box = partBox(parts[i.part_id])
+    if (box) out.set(i.id, box.applyMatrix4(transformMatrix(i.transform)).getCenter(new Vector3()))
+  }
+  for (const j of a.joints) if (j.child && !COUPLINGS.has(j.kind)) out.set(j.child, metres(j.origin))
+  return out
+}

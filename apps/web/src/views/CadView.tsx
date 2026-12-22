@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
-import { Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
+import { Assembling, Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
-import { assemblyBounds, coupled, explodeOffsets, Kinematics, metres, partBox, transformMatrix } from '@/lib/kinematics'
+import { useEffects, useMoment } from '@/lib/effects'
+import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints, Kinematics, metres, partBox, transformMatrix } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { fmtQuantity, sig, toBase } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
@@ -63,6 +64,12 @@ export default function CadView() {
   /** The overlap whose pose is shown. The check also moves the joints, so parts can be clear of each other at home. */
   const [posed, setPosed] = useState<Interference | null>(null)
   useEffect(() => setPosed(null), [overlaps])
+  const effects = useEffects()
+  const [assembling, setAssembling] = useState(0)
+  const stop = useCallback(() => setAssembling(0), [])
+  const assemble = () => { setExplode(0); setPosed(null); setAssembling(Date.now()) }
+  const approved = useMoment(view.fresh['approved:G4'])
+  useEffect(() => { if (approved && effects !== 'none') assemble() }, [approved]) // eslint-disable-line
 
   const assembly = useMemo(
     () => (view.assembly?.instances.length ? view.assembly : lineUp(view.partOrder, view.parts)),
@@ -70,6 +77,8 @@ export default function CadView() {
   )
   const bounds = useMemo(() => assemblyBounds(assembly, view.parts), [assembly, view.parts])
   const offsets = useMemo(() => explodeOffsets(assembly, view.parts), [assembly, view.parts])
+  const order = useMemo(() => assemblyOrder(assembly), [assembly])
+  const fastened = useMemo(() => fasteningPoints(assembly, view.parts), [assembly, view.parts])
   const homes = useMemo(() => {
     if (!posed) return new Map(assembly.instances.map((i) => [i.id, transformMatrix(i.transform)]))
     const q = new Map(Object.entries(posed.joint_positions).map(([id, v]) => [id, toBase(v)]))
@@ -126,7 +135,7 @@ export default function CadView() {
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
         <label className="flex items-center gap-2">Spread apart
-          <input type="range" min={0} max={1} step={0.01} value={explode} onChange={(e) => setExplode(Number(e.target.value))} className="w-28 accent-beam" />
+          <input type="range" min={0} max={1} step={0.01} value={explode} onChange={(e) => { stop(); setExplode(Number(e.target.value)) }} className="w-28 accent-beam" />
         </label>
         <div className="flex items-center gap-2">Cut through
           <Segmented label="Cut through" value={axis} onChange={setAxis} options={[{ value: 'off', label: 'Off' }, { value: 'x', label: 'X' }, { value: 'y', label: 'Y' }, { value: 'z', label: 'Z' }]} />
@@ -136,14 +145,16 @@ export default function CadView() {
           </>}
         </div>
         <button className={`btn ${dims ? 'btn-on' : ''}`} aria-pressed={dims} disabled={explode > 0 && !selected} title={explode > 0 && !selected ? 'Select a part to measure it while the parts are spread apart' : undefined} onClick={() => setDims(!dims)}>Dimensions</button>
-        <button className="btn ml-auto" onClick={() => setFitKey(fitKey + 1)}><Icon name="fit" />Fit</button>
+        {effects !== 'none' && !!view.assembly?.instances.length && <button className="btn ml-auto" onClick={assemble} title="Watch the parts come together"><Icon name="play" />Assemble</button>}
+        <button className={`btn ${effects !== 'none' && view.assembly?.instances.length ? '' : 'ml-auto'}`} onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
       </div>
-      <div className="relative min-h-0 flex-1" data-testid="cad-scene" data-instances={assembly.instances.length}>
+      <div className="relative min-h-0 flex-1" onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>
         <Stage3D bounds={shown} fitKey={fitKey} onMiss={() => useUi.getState().select(null)} label="3D model of the assembly">
           <Instances instances={assembly.instances} parts={view.parts} versions={view.partVersion} groups={groups} tones={tones} clip={clip}
             fresh={view.fresh} place={place} onPick={(id) => useUi.getState().select({ kind: 'instance', id })} />
-          {dimBox && <Dimensions box={dimBox} />}
-          {explode === 0 && overlaps.filter((x) => (posed ? x === posed : !poseText(x))).map((x) => (
+          {assembling > 0 && <Assembling key={assembling} order={order} offsets={offsets} joints={fastened} place={place} groups={groups} calm={effects === 'few'} onDone={stop} />}
+          {dimBox && !assembling && <Dimensions box={dimBox} />}
+          {explode === 0 && !assembling && overlaps.filter((x) => (posed ? x === posed : !poseText(x))).map((x) => (
             <SceneLabel key={`${x.a}-${x.b}`} tone="bad" at={metres(x.center)} text={`Overlap ${fmtQuantity(x.volume)}`} />
           ))}
         </Stage3D>

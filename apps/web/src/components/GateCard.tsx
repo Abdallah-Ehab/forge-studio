@@ -34,6 +34,8 @@ const isStale = (e: unknown): boolean =>
 function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean; onSend: () => void; onStale: (text: string) => void }) {
   const projectId = useStudio((s) => s.projectId)
   const runs = useStudio((s) => s.view.runs)
+  const asked = useStudio((s) => s.view.fresh[`ask:${p.id}`])
+  const [live] = useState(() => !!asked && Date.now() - asked < 3000)
   const [option, setOption] = useState(p.recommended_option_id ?? p.options[0]!.id)
   const [rejecting, setRejecting] = useState(false)
   const [feedback, setFeedback] = useState('')
@@ -62,7 +64,7 @@ function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean
     useUi.getState().setTab(tab)
   }
   return (
-    <section aria-label="Approval needed" data-testid="gate-card" className="max-h-[62%] shrink-0 overflow-y-auto border-t-2 border-live bg-panel px-4 py-3">
+    <section aria-label="Approval needed" data-testid="gate-card" className={`relative z-10 max-h-[62%] shrink-0 overflow-y-auto border-t-2 border-live bg-panel px-4 py-3 ${live ? 'ask' : ''}`}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-lg leading-tight font-semibold">{p.title}</h2>
         <button onClick={view} className="shrink-0 text-sm text-soft underline underline-offset-3 hover:text-ink">Open</button>

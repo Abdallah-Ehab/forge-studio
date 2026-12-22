@@ -3,6 +3,8 @@ import { voltColor } from '@/lib/colors'
 import type { RunFrames } from '@/lib/frames'
 import { FlowModel, makeSprites, type FlowOptions } from '@/lib/flow'
 import { autoPlace, layoutCircuit, type Layout, type Pt, type Route } from '@/lib/graph'
+import { buildTimes, useEffects, useMoment } from '@/lib/effects'
+import { useStudio } from '@/state/studio'
 import type { Playback } from '@/state/playback'
 import type { Selection } from '@/state/ui'
 import { wireTarget } from '@/lib/bench'
@@ -65,6 +67,19 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
   const layout = useLayout(shown)
   const [wire, setWire] = useState<{ from: string; start: Pt; to: Pt; hit: boolean } | null>(null)
   const canEdit = !!editing
+  const effects = useEffects()
+  /** The circuit being drawn from nothing. */
+  const [build, setBuild] = useState<{ times: ReturnType<typeof buildTimes> } | null>(null)
+  // New elements start their animations again. The end must keep them, or a click that skips would lose its target.
+  const [showing, setShowing] = useState(0)
+  const play = () => { setShowing(showing + 1); setBuild({ times: buildTimes(layout.placed.map((p) => ({ ref: p.c.ref, x: p.x, y: p.y })), layout.routes.map((r) => ({ name: r.net.name, refs: r.pins.map((p) => p.ref) }))) }) }
+  const approved = useMoment(useStudio((s) => s.view.fresh['approved:G2']))
+  useEffect(() => { if (approved && effects !== 'none') play() }, [approved]) // eslint-disable-line
+  useEffect(() => {
+    if (!build) return
+    const timer = setTimeout(() => setBuild(null), build.times.total * 1000)
+    return () => clearTimeout(timer)
+  }, [build])
   const group = useRef<SVGGElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const svg = useRef<SVGSVGElement>(null)
@@ -164,6 +179,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const down = (e: PointerEvent) => {
     if (e.button > 1) return
+    setBuild(null) // whoever works doesn't want to wait
     drag.current = { x: e.clientX, y: e.clientY, moved: false }
     part.current = null
     if (!editing || e.button) return
@@ -232,21 +248,21 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
   }, [sim?.checks])
 
   return (
-    <div ref={root} className="graticule relative h-full touch-none overflow-hidden [contain:strict]" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+    <div ref={root} className="graticule relative h-full touch-none overflow-hidden [contain:strict]" data-building={!!build} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onDragOver={editing && ((e) => { if (e.dataTransfer.types.includes(PART_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } })}
       onDrop={editing && ((e) => { const id = e.dataTransfer.getData(PART_MIME); if (id) { e.preventDefault(); editing.onDrop(id, toDrawing(e)) } })}>
-      {sim && <canvas ref={canvas} className="pointer-events-none absolute inset-0 size-full" />}
+      {sim && <canvas ref={canvas} className={`pointer-events-none absolute inset-0 size-full ${build ? 'opacity-0' : 'opacity-100 transition-opacity duration-500'}`} />}
       <svg ref={svg} className="absolute top-0 left-0 will-change-transform" role="group" aria-label="Schematic" onClick={() => { if (!drag.current?.moved) onSelect(null) }}>
-        <g ref={group}>
+        <g ref={group}><g key={showing}>
           {layout.routes.map((r) => (
-            <Wire key={r.net.name} r={r} sim={!!sim} fresh={isFresh(`net:${r.net.name}`)} selected={selection?.kind === 'net' && selection.id === r.net.name} cutting={selection?.kind === 'net' && selection.id === r.net.name ? (editing?.cutting ?? null) : null}
+            <Wire key={r.net.name} r={r} sim={!!sim && !build} delay={build?.times.nets.get(r.net.name)} fresh={isFresh(`net:${r.net.name}`)} selected={selection?.kind === 'net' && selection.id === r.net.name} cutting={selection?.kind === 'net' && selection.id === r.net.name ? (editing?.cutting ?? null) : null}
               onPick={(index) => { if (!drag.current?.moved) onSelect({ kind: 'net', id: r.net.name }, { route: r, index }) }} />
           ))}
           {layout.placed.map((p) => (
             <SchematicSymbol key={p.c.ref} p={p} selected={selection?.kind === 'component' && selection.id === p.c.ref}
-              fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} operable={operable?.has(p.c.ref)} onSelect={select} />
+              fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} operable={operable?.has(p.c.ref)} delay={build?.times.parts.get(p.c.ref)} onSelect={select} />
           ))}
-          {editing && layout.placed.flatMap((p) => p.pins.map((q) => {
+          {editing && !build && layout.placed.flatMap((p) => p.pins.map((q) => {
             const on = circuit.nets.some((n) => n.pins.some((x) => x.ref === p.c.ref && x.pin === q.id))
             return (
               <g key={`${p.c.ref}.${q.id}`} data-pin={`${p.c.ref}.${q.id}`} className="group cursor-crosshair">
@@ -258,9 +274,12 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
             )
           }))}
           {wire && <g className="pointer-events-none"><path d={`M${wire.start.x} ${wire.start.y}L${wire.to.x} ${wire.to.y}`} stroke="#4cc3e6" strokeWidth={2.5} strokeDasharray={wire.hit ? undefined : '6 5'} strokeLinecap="round" />{wire.hit && <circle cx={wire.to.x} cy={wire.to.y} r={9} fill="none" stroke="#4cc3e6" strokeWidth={2.5} />}</g>}
-        </g>
+        </g></g>
       </svg>
-      <button className="btn absolute right-3 bottom-3" onClick={fit}><Icon name="fit" />Fit</button>
+      <div className="absolute right-3 bottom-3 flex gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
+        {effects !== 'none' && layout.placed.length > 0 && <button className="btn" onClick={play} title="Watch the circuit draw itself"><Icon name="play" />Play build</button>}
+        <button className="btn" onClick={fit}><Icon name="fit" />Fit</button>
+      </div>
       {model && model.unknown > 0 && (
         <p className="absolute top-3 right-3 max-w-xs rounded bg-panel px-3 py-1.5 text-sm">
           This run has no current data for {model.unknown} wire {model.unknown === 1 ? 'section' : 'sections'}, so no flow is shown there.
@@ -272,7 +291,9 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
 
 const REST = voltColor(3, 0, 5)
 
-function Wire({ r, sim, fresh, selected, cutting, onPick }: { r: Route; sim: boolean; fresh: boolean; selected: boolean; cutting: number | null; onPick: (i: number) => void }) {
+function Wire({ r, sim, delay, fresh, selected, cutting, onPick }: { r: Route; sim: boolean; delay: number | undefined; fresh: boolean; selected: boolean; cutting: number | null; onPick: (i: number) => void }) {
+  const drawn = fresh || delay !== undefined
+  const later = delay === undefined ? undefined : { animationDelay: `${delay + 0.3}s` }
   return (
     <g data-net={r.net.name} className="cursor-pointer" onClick={(e) => e.stopPropagation()}>
       {r.pieces.map((p, i) => {
@@ -281,16 +302,16 @@ function Wire({ r, sim, fresh, selected, cutting, onPick }: { r: Route; sim: boo
           <g key={`${d}${i}`} onClick={() => onPick(i)}>
             {selected && <path d={d} stroke="#e8f3f6" strokeOpacity={0.35} strokeWidth={9} strokeLinecap="round" />}
             {cutting === i && <path d={d} stroke="#ff6b5e" strokeWidth={6} strokeOpacity={0.8} strokeLinecap="round" />}
-            {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#7f9daa' : REST} strokeWidth={2} strokeLinecap="round" className={fresh ? 'wire-new' : undefined} style={fresh ? { animationDelay: `${Math.min(i * 0.09, 0.9)}s` } : undefined} />}
+            {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#7f9daa' : REST} strokeWidth={2} strokeLinecap="round" className={drawn ? 'wire-new' : undefined} style={drawn ? { animationDelay: `${(delay ?? 0) + Math.min(i * 0.09, delay === undefined ? 0.9 : 0.1)}s` } : undefined} />}
             <path d={d} stroke="transparent" strokeWidth={14} />
           </g>
         )
       })}
       {r.ground && r.pieces.map((p, i) => {
         const a = (Math.atan2(p.a.y - p.b.y, p.a.x - p.b.x) * 180) / Math.PI - 90
-        return <path key={i} transform={`translate(${p.a.x} ${p.a.y}) rotate(${a})`} d="M-9 0H9M-5.5 4.5H5.5M-2 9H2" stroke="#7f9daa" strokeWidth={1.8} strokeLinecap="round" />
+        return <path key={i} className={later && 'fade-new'} style={later} transform={`translate(${p.a.x} ${p.a.y}) rotate(${a})`} d="M-9 0H9M-5.5 4.5H5.5M-2 9H2" stroke="#7f9daa" strokeWidth={1.8} strokeLinecap="round" />
       })}
-      {r.label && <text x={r.label.x} y={r.label.y} textAnchor="middle" fontSize={11} fill="#a9c3cd" fontFamily="B612" paintOrder="stroke" stroke="#061018" strokeWidth={4}>{r.net.name}</text>}
+      {r.label && <text className={later && 'fade-new'} style={later} x={r.label.x} y={r.label.y} textAnchor="middle" fontSize={11} fill="#a9c3cd" fontFamily="B612" paintOrder="stroke" stroke="#061018" strokeWidth={4}>{r.net.name}</text>}
     </g>
   )
 }

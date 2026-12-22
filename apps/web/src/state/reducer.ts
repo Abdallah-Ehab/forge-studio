@@ -161,6 +161,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         }
         s.proposals[proposal.id] = { ...proposal, status: 'pending' }
         s.pending = { gate, proposalId: proposal.id }
+        mark(`ask:${proposal.id}`)
         s.feed.push({ ...base, kind: 'gate', gate, proposalId: proposal.id, title: proposal.title })
         break
       }
@@ -177,6 +178,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
           if (open?.status === 'pending') s.proposals[open.id] = { ...open, status: 'superseded' }
           s.pending = null
         }
+        if (d.decision === 'approve') mark(`approved:${d.gate}`)
         if (s.project && d.decision !== 'reject') {
           const approved = { ...s.project.approved_gates }
           if (d.decision === 'approve') approved[d.gate] = d.id

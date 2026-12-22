@@ -126,6 +126,9 @@ and stronger models make better designs.
 | 3D model | the parts and the assembly, with overlaps in red |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
 
+**Play build** draws the circuit from nothing, and **Assemble** puts the 3D parts together. The menu at the top sets how much
+moves on the screen: full, few or no effects.
+
 Drag the borders between panes to resize them. In a graph, **Signals** chooses what it shows, and dragging or the mouse
 wheel zooms.
 

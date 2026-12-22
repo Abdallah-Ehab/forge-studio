@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { errorText } from '@/lib/api'
 import { GATE, PHASES } from '@/lib/labels'
+import { setEffects, useEffects, useMoment, type Effects } from '@/lib/effects'
 import { api, closeProject, seekReplay, startReplay, stopReplay, toggleReplay, useStudio } from '@/state/studio'
 import type { Gate } from '@/types/forge'
 import { Download } from './Download'
@@ -10,6 +11,7 @@ export function Header({ mock }: { mock: boolean }) {
   const project = useStudio((s) => s.view.project)
   const conn = useStudio((s) => s.conn)
   const seq = useStudio((s) => s.view.lastSeq)
+  const effects = useEffects()
   return (
     <header className="flex min-h-12 items-center gap-6 px-4">
       <div className="flex min-w-0 items-baseline gap-3">
@@ -21,6 +23,9 @@ export function Header({ mock }: { mock: boolean }) {
       <Phases />
       <div className="ml-auto flex shrink-0 items-center gap-3">
         {!mock && project && <Download />}
+        <select aria-label="Effects" title="How much moves on the screen" className="field w-auto py-1" value={effects} onChange={(e) => setEffects(e.target.value as Effects)}>
+          <option value="full">Full effects</option><option value="few">Few effects</option><option value="none">No effects</option>
+        </select>
         <Replay />
         <span data-testid="connection" data-state={conn} data-seq={seq} className="flex items-center gap-1.5 text-sm whitespace-nowrap text-soft">
           {conn === 'open' ? <><span className="size-2 rounded-full bg-good" />Live</>
@@ -32,11 +37,18 @@ export function Header({ mock }: { mock: boolean }) {
   )
 }
 
+/** When the newest live approval happened. */
+export const useApproved = (): number | undefined => useStudio((s) => {
+  const times = Object.entries(s.view.fresh).flatMap(([key, t]) => (key.startsWith('approved:') ? [t] : []))
+  return times.length ? Math.max(...times) : undefined
+})
+
 function Phases() {
   const project = useStudio((s) => s.view.project)
   const pending = useStudio((s) => s.view.pending)
   const replaying = useStudio((s) => s.replay !== null)
   const [reopening, setReopening] = useState<Gate | null>(null)
+  const lit = useMoment(useApproved())
   if (!project) return null
   const current = pending ? PHASES.findIndex((p) => p.gate === pending.gate) : PHASES.findIndex((p) => p.stages.includes(project.stage))
   return (
@@ -47,7 +59,7 @@ function Phases() {
           const stale = p.stages.some((s) => project.stale_stages.includes(s))
           const now = i === current
           return (
-            <li key={p.label} aria-current={now ? 'step' : undefined} className="flex items-center text-sm whitespace-nowrap">
+            <li key={p.label} aria-current={now ? 'step' : undefined} className={`flex items-center text-sm whitespace-nowrap ${now && lit ? 'stage-lit' : ''}`}>
               {i > 0 && <span className={`mx-2 h-px w-5 ${done || now ? 'bg-beam' : 'bg-edge2'}`} />}
               <button disabled={!done || replaying} onClick={() => setReopening(p.gate)} title={done && !replaying ? 'Approved. Select to reopen this stage.' : undefined}
                 className={`flex items-center gap-1.5 disabled:cursor-default ${now ? 'font-semibold' : done ? 'enabled:underline enabled:decoration-edge2 enabled:decoration-dotted enabled:underline-offset-4 enabled:hover:decoration-ink' : 'text-dim'}`}>

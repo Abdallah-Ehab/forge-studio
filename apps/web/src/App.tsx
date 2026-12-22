@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { AiPanel } from './components/AiPanel'
-import { Header } from './components/Header'
+import { Header, useApproved } from './components/Header'
 import { Inspector } from './components/Inspector'
 import { Divider, usePaneSize } from './components/Panes'
 import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
+import { useMoment } from './lib/effects'
 import { openProject, useStudio } from './state/studio'
 import { TABS, useUi, type Tab } from './state/ui'
 import { CircuitView } from './views/CircuitView'
@@ -51,8 +52,9 @@ function Workspace() {
   const follow = useUi((s) => s.follow)
   const setFollow = useUi((s) => s.setFollow)
   const conn = useStudio((s) => s.conn)
+  const sweep = useMoment(useApproved())
   return (
-    <main className="@container flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md">
+    <main className="@container relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md">
       <div className="flex shrink-0 items-stretch border-b border-edge">
         <div role="tablist" aria-label="Workspace" className="flex min-w-0 overflow-x-auto"
           onKeyDown={(e) => {
@@ -79,6 +81,7 @@ function Workspace() {
           ? <p className="p-8">This project doesn’t exist any more. Go back to the project list to open another one.</p>
           : <Suspense fallback={<p className="p-8 text-soft">Loading the 3D view…</p>}>{VIEWS[tab]()}</Suspense>}
       </div>
+      {sweep > 0 && <div key={sweep} aria-hidden data-testid="sweep" className="sweep pointer-events-none absolute inset-0 z-30" />}
     </main>
   )
 }

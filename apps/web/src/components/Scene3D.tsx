@@ -2,9 +2,10 @@ import { Line, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import {
-  Box3, Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, type BufferGeometry, Mesh, MeshStandardMaterial, PMREMGenerator, Vector3, type PerspectiveCamera, type Plane,
+  AdditiveBlending, Box3, CanvasTexture, Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, type BufferGeometry, Mesh, MeshStandardMaterial, Plane, PMREMGenerator, Sprite, Vector3, type PerspectiveCamera,
 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { clamp01, easeOut, useEffects } from '@/lib/effects'
 import { finishOf } from '@/lib/finish'
 import { useGlb } from '@/lib/glb'
 import { partBox } from '@/lib/kinematics'
@@ -138,6 +139,8 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
   const invalidate = useThree((s) => s.invalidate)
   const order = useStudio((s) => s.view.partOrder.indexOf(part.id))
   const pop = useRef<Group>(null)
+  const scan = useRef<Mesh>(null)
+  const effects = useEffects()
   const materials = useRef<MeshStandardMaterial[]>([])
   const edges = useRef<LineBasicMaterial | null>(null)
   const model = useMemo(() => {
@@ -188,19 +191,31 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
     }
     invalidate()
   }, [model, tone, clip, ghost, invalidate])
+  // A part that arrives live is built from the bottom up by a line of light.
   const settled = useRef(false)
+  const level = useMemo(() => new Plane(new Vector3(0, -1, 0), 0), [])
+  const extent = useRef<Box3 | null>(null)
   useFrame(() => {
     if (settled.current || !model || !pop.current) return
-    const age = fresh ? (Date.now() - fresh) / 700 : 1
-    if (age >= 1) {
-      settled.current = true
-      pop.current.scale.setScalar(1)
-      if (tone === 'none') for (const m of materials.current) m.emissiveIntensity = 0
-      return
+    const age = fresh && effects === 'full' ? (Date.now() - fresh) / SCAN_MS : 1
+    const done = age >= 1
+    if (!done && !extent.current) { pop.current.updateWorldMatrix(true, true); extent.current = new Box3().setFromObject(pop.current) }
+    const planes = [...(clip ? [clip] : []), ...(done ? [] : [level])]
+    for (const m of [...materials.current, ...(edges.current ? [edges.current] : [])]) {
+      if ((m.clippingPlanes?.length ?? 0) !== planes.length) { m.clippingPlanes = planes; m.needsUpdate = true }
     }
-    const e = 1 - (1 - age) ** 3
-    pop.current.scale.setScalar(0.7 + 0.3 * e)
-    if (tone === 'none') for (const m of materials.current) { m.emissive.set('#f0cf56'); m.emissiveIntensity = 0.8 * (1 - e) }
+    if (scan.current) scan.current.visible = !done
+    if (done) { settled.current = true; return }
+    const { min, max } = extent.current!
+    level.constant = min.y + (max.y - min.y) * easeOut(age)
+    if (scan.current) {
+      // Its parent moves with the part, so the line is put in place in world coordinates.
+      const s = extent.current!.getSize(new Vector3()).multiplyScalar(1.15)
+      scan.current.matrixAutoUpdate = false
+      scan.current.matrix.copy(scan.current.parent!.matrixWorld).invert()
+        .multiply(new Matrix4().makeTranslation((min.x + max.x) / 2, level.constant, (min.z + max.z) / 2))
+        .multiply(new Matrix4().makeRotationX(-Math.PI / 2)).multiply(new Matrix4().makeScale(s.x, s.z, 1))
+    }
     invalidate()
   })
   const box = useMemo(() => partBox(part), [part])
@@ -210,7 +225,92 @@ export function PartMesh({ part, version, tone, clip, fresh, ghost = false }: {
     const s = box.getSize(new Vector3())
     return <mesh position={box.getCenter(new Vector3())}><boxGeometry args={[s.x, s.y, s.z]} /><meshBasicMaterial color="#7f9daa" wireframe /></mesh>
   }
-  return <group ref={pop}><primitive object={model} /></group>
+  return (
+    <group>
+      <group ref={pop}><primitive object={model} /></group>
+      {fresh && <mesh ref={scan} visible={false} raycast={() => null}><planeGeometry /><meshBasicMaterial color={BEAM} transparent opacity={0.35} side={DoubleSide} depthWrite={false} blending={AdditiveBlending} /></mesh>}
+    </group>
+  )
+}
+const SCAN_MS = 1100
+
+const FLY_S = 0.65
+const TURN_S = 0.9
+const FLASH_S = 0.35
+const UP = new Vector3(0, 1, 0)
+
+/** Puts the assembly together: parts fly in one after the other, flash where they lock, then the camera turns back. */
+export function Assembling({ order, offsets, joints, place, groups, calm, onDone }: {
+  order: string[]; offsets: Map<string, Vector3>; joints: Map<string, Vector3>; place: (id: string) => Matrix4; groups: Groups
+  /** Parts only appear in turn, without flying, flashes or a turning camera. */
+  calm: boolean
+  onDone: () => void
+}) {
+  const { camera, controls, invalidate } = useThree()
+  const start = useRef<{ at: number; target: Vector3; arm: Vector3 } | null>(null)
+  const flash = useRef<Sprite>(null)
+  const glow = useMemo(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 64
+    const ctx = c.getContext('2d')!
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32)
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.25, '#8be4ffaa'); g.addColorStop(1, '#8be4ff00')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, 64, 64)
+    return new CanvasTexture(c)
+  }, [])
+  useEffect(() => () => glow.dispose(), [glow])
+  const step = Math.min(0.25, 1.4 / Math.max(1, order.length))
+  const built = step * (order.length - 1) + FLY_S
+  useEffect(() => {
+    invalidate()
+    const all = groups.current
+    return () => { // also when it is skipped
+      for (const [id, g] of all) { g.visible = true; g.matrix.copy(place(id)); g.matrixWorldNeedsUpdate = true }
+      invalidate()
+    }
+  }, [groups, place, invalidate])
+  useFrame(() => {
+    if (!start.current) {
+      const target = (controls as Controls | null)?.target.clone() ?? new Vector3()
+      start.current = { at: performance.now(), target, arm: camera.position.clone().sub(target) }
+    }
+    const { at, target, arm } = start.current
+    const t = (performance.now() - at) / 1000
+    let newest: { id: string; age: number } | null = null
+    order.forEach((id, n) => {
+      const g = groups.current.get(id)
+      if (!g) return
+      const own = t - n * step
+      g.visible = own >= (calm ? FLY_S / 2 : 0)
+      const away = calm ? 0 : 1.4 * (1 - easeOut(own / FLY_S))
+      g.matrix.copy(place(id))
+      const o = offsets.get(id)
+      if (o && away > 0) g.matrix.premultiply(new Matrix4().makeTranslation(o.clone().multiplyScalar(away)))
+      g.matrixWorldNeedsUpdate = true
+      const age = own - FLY_S * 0.8
+      if (age >= 0 && age < FLASH_S) newest = { id, age }
+    })
+    const s = flash.current
+    if (s) {
+      const now = newest as { id: string; age: number } | null
+      const p = now && !calm ? joints.get(now.id) : undefined
+      s.visible = !!p
+      if (now && p) {
+        s.position.copy(p)
+        s.scale.setScalar(arm.length() * 0.16 * (0.5 + now.age / FLASH_S))
+        s.material.opacity = 1 - now.age / FLASH_S
+      }
+    }
+    if (!calm) {
+      const left = 1 - easeOut((t - built) / TURN_S)
+      camera.position.copy(target).add(arm.clone().applyAxisAngle(UP, -0.7 * clamp01(left)))
+      camera.lookAt(target)
+    }
+    if (t >= built + (calm ? 0 : TURN_S)) onDone()
+    else invalidate()
+  })
+  return <sprite ref={flash} visible={false} raycast={() => null}><spriteMaterial map={glow} transparent depthTest={false} blending={AdditiveBlending} /></sprite>
 }
 
 export type Groups = RefObject<Map<string, Group>>

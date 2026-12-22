@@ -23,8 +23,11 @@ function Body({ p }: { p: Placed }) {
   }
 }
 
-export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fresh, checks, operable = false, onSelect }: {
-  p: Placed; selected: boolean; fresh: boolean; checks: SimCheck[]; operable?: boolean; onSelect: (ref: string) => void
+export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fresh, checks, operable = false, delay, onSelect }: {
+  p: Placed; selected: boolean; fresh: boolean; checks: SimCheck[]; operable?: boolean
+  /** While the circuit is being built: when this part appears, in seconds. */
+  delay?: number
+  onSelect: (ref: string) => void
 }) {
   const { c, box } = p
   const value = c.value === null ? c.component_id : fmtScalar(c.value)
@@ -35,16 +38,17 @@ export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fres
     <g data-ref={c.ref} role="button" tabIndex={0} aria-label={`${c.ref} ${value}`} aria-pressed={operable ? c.params.active === true : undefined} className="cursor-pointer outline-offset-4"
       onClick={(e) => { e.stopPropagation(); onSelect(c.ref) }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.ref) } }}>
-      <g className={fresh ? 'part-new' : undefined}>
+      <g className={delay !== undefined ? 'part-build' : fresh ? 'part-new' : undefined} style={delay !== undefined ? { animationDelay: `${delay}s`, ['--at' as string]: `${delay}s`, ['--len' as string]: p.kind === 'chip' ? 2 * (p.w + p.h) : 130 } : undefined}>
         {(selected || fresh) && (
           <rect x={box.x0 - 8} y={box.y0 - 8} width={box.x1 - box.x0 + 16} height={box.y1 - box.y0 + 16} rx={4} fill="none"
             className={!selected ? 'halo' : undefined} stroke={selected ? '#e8f3f6' : '#f0cf56'} strokeWidth={selected ? 1.5 : 3} strokeDasharray={selected ? '4 3' : undefined} />
         )}
+        {failed && <rect x={box.x0 - 6} y={box.y0 - 6} width={box.x1 - box.x0 + 12} height={box.y1 - box.y0 + 12} rx={5} fill="none" stroke="#ff6b5e" strokeWidth={1.6} className="fault pointer-events-none" />}
         <rect x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} fill="transparent" />
         {operable && <rect x={box.x0 - 6} y={box.y0 - 2} width={box.x1 - box.x0 + 12} height={box.y1 - box.y0 + 8} rx={8} fill="#4cc3e6" fillOpacity={0.1} stroke="#4cc3e6" strokeOpacity={0.6} strokeWidth={1.2} />}
         <g transform={`translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${p.mirrored ? -1 : 1} 1)`} fill="none" stroke={LINE} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
           <g strokeWidth={6} opacity={0.17}><Body p={p} /></g>
-          <Body p={p} />
+          <g className="trace"><Body p={p} /></g>
         </g>
         {p.kind === 'motor' && <text x={p.x} y={p.y + 5.5} textAnchor="middle" fill={LINE} fontSize={16} fontWeight={600}>M</text>}
         {p.kind === 'chip' && p.pins.map((q) => (
