@@ -95,6 +95,13 @@ class ComponentRemoved(Model):
     ref: Ref
 
 
+class DraftChanged(Model):
+    """The agent changed the user's circuit draft. Changes by the user aren't announced."""
+
+    refs: list[Ref] = Field(default_factory=list, description="Parts that are new or replaced")
+    nets: list[str] = Field(default_factory=list, description="Wires that are new or connect other pins")
+
+
 class SimStarted(Model):
     run_id: Id
     kind: SimKind
@@ -152,6 +159,7 @@ EVENT_PAYLOADS: dict[str, type[Model]] = {
     "circuit.component_added": ComponentInstance,
     "circuit.component_removed": ComponentRemoved,
     "circuit.net_connected": Net,
+    "draft.changed": DraftChanged,
     "sim.started": SimStarted,
     "sim.progress": SimProgress,
     "sim.frame_batch": SimFrameBatch,

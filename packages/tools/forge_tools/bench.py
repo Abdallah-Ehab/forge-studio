@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 import numpy as np
 from forge_core.errors import Conflict, NotFound, SimFailed, ValidationFailed
-from forge_core.event_types import ComponentRemoved, SimFrameBatch
+from forge_core.event_types import ComponentRemoved, DraftChanged, SimFrameBatch
 from forge_core.files import write_text_atomic
 from forge_core.schemas import Circuit, Id, Model, Params, PinRef, Ref, SchematicPosition, SimCheck, Stage
 from forge_core.store import ProjectStore
@@ -106,6 +106,17 @@ def _save(store: ProjectStore, bench: Bench) -> None:
     write_text_atomic(_path(store), bench.model_dump_json(indent=2) + "\n")
 
 
+def _tell(ctx: ToolContext, before: Circuit | None, after: Circuit) -> None:
+    """Let an open page follow what the agent does to the draft. The user's own page already knows."""
+    if ctx.actor == "user":
+        return
+    parts = {c.ref: c.component_id for c in before.components} if before else {}
+    nets = {n.name: n.pins for n in before.nets} if before else {}
+    refs = [c.ref for c in after.components if parts.get(c.ref) != c.component_id]
+    names = [n.name for n in after.nets if nets.get(n.name) != n.pins]
+    ctx.emit("draft.changed", DraftChanged(refs=refs, nets=names))
+
+
 def _arranged(circuit: Circuit) -> Circuit:
     out = circuit.model_copy(deep=True)
     arrange(out)
@@ -165,6 +176,8 @@ def bench_open(ctx: ToolContext, inp: BenchOpenIn) -> BenchOut:
         bench = _refreshed(old.model_copy(), design) if old else _copy(design)
         if arrange(bench.circuit) or bench != old:
             _save(store, bench)
+        if inp.reset:
+            _tell(ctx, None, bench.circuit)
     return _state(store, bench)
 
 
@@ -283,6 +296,7 @@ def bench_edit(ctx: ToolContext, inp: BenchEditIn) -> BenchOut:
         bench = _load(store)
         if bench is None:
             raise NotFound("there is no draft; call bench_open first")
+        start = bench.circuit.model_copy(deep=True)
         for op in inp.operations:
             before = bench.circuit.model_copy(deep=True)
             if isinstance(op, History):
@@ -299,6 +313,7 @@ def bench_edit(ctx: ToolContext, inp: BenchEditIn) -> BenchOut:
         refs = {c.ref for c in bench.circuit.components}
         bench.pins = {key: s for key, s in bench.pins.items() if key.partition(".")[0] in refs}
         _save(store, bench)
+        _tell(ctx, start, bench.circuit)
     return _state(store, bench)
 
 
@@ -478,6 +493,8 @@ def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
                 raise ValidationFailed("the run must last between 0.1 ms and 500 ms")
             bench.duration = inp.duration
         _save(store, bench)
+        if inp.changes or inp.duration is not None:
+            _tell(ctx, bench.circuit, bench.circuit)
 
     length = bench.duration.m_as("s")
     at = Quantity(value=length * CHANGE_AT, unit="s")

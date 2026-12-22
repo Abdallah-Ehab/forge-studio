@@ -117,6 +117,7 @@ function useBench(projectId: string) {
       const next = (await api.callTool(projectId, 'bench_open', { reset })) as Bench
       if (!alive.current) return
       setBench(next)
+      setStale(true) // the last run may be of another circuit
       setError(null)
       setDamaged(false)
       if (reset) { setShown(null); setPending(new Map()) }
@@ -160,7 +161,8 @@ function LiveBench({ projectId }: { projectId: string }) {
   const [tab, setTab] = useState<'controls' | 'parts'>('controls')
   const [placing, setPlacing] = useState(false) // ground waits for a click on a pin
   const [traces, setTraces] = useState<{ volts: Trace[]; amps: Trace[] } | null>(null)
-  useEffect(() => { void open(false) }, [open, design])
+  const agentEdit = fresh.draft
+  useEffect(() => { void open(false) }, [open, design, agentEdit])
 
   const frames = shown?.frames ?? null
   const circuit = bench?.circuit
@@ -171,6 +173,10 @@ function LiveBench({ projectId }: { projectId: string }) {
     const known = seenBefore(projectId, circuit)
     setIntro((old) => old ?? !known)
   }, [circuit, projectId])
+  /** What just arrived: from the agent's work on this draft, or on the design that the draft follows. */
+  const same = !bench?.changes.length
+  const arrived = useMemo(() => Object.fromEntries(Object.entries(fresh).flatMap(([key, at]) =>
+    key.startsWith('draft:') ? [[key.slice(6), at] as const] : same && !(`draft:${key}` in fresh) ? [[key, at] as const] : [])), [fresh, same])
   const looking = mode === 'design' && !!bench?.changes.length // at the design instead of the draft
   useEffect(() => { if (looking) setIntro(false) }, [looking])
   useEffect(() => { useUi.getState().set({ draft: circuit ?? null }) }, [circuit])
@@ -279,7 +285,7 @@ function LiveBench({ projectId }: { projectId: string }) {
         </div>
         <DraftBar bench={bench} busy={busy} looking={looking} apply={apply} discard={discard} />
         {looking ? <div className="min-h-0 flex-1"><SchematicView /></div> : <>
-        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} fresh={bench.changes.length ? undefined : fresh} intro={intro ?? false} /></div>
+        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} fresh={arrived} intro={intro ?? false} /></div>
         {frames && scope && (
           <CircuitGraphs id="graphs" run={frames} version={0} scope={scope} onScope={setTraces} playback={benchPlayback} />
         )}

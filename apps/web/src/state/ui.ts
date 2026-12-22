@@ -64,7 +64,7 @@ export const useUi = create<UiState>()((set) => ({
 /** The tab that shows what this event changed, if any. */
 export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type.startsWith('requirements.')) return 'requirements'
-  if (e.type.startsWith('circuit.')) return 'circuit'
+  if (e.type.startsWith('circuit.') || e.type === 'draft.changed') return 'circuit'
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed') return 'cad'
   if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : null
   if (e.type === 'proposal.created') {

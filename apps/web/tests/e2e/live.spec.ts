@@ -55,6 +55,22 @@ async function propose(id: string, title: string): Promise<string> {
 const latest = async (id: string) => (await agent.call('decision_get_latest', { project_id: id })).data.decision
 const project = async (id: string) => (await fetch(`${BASE}/api/projects/${id}`)).json()
 
+test('what the agent does to the draft draws itself while it is open', async ({ page }) => {
+  const id = await newProject('Shared draft')
+  const edit = async (...operations: object[]) => expect((await agent.call('bench_edit', { project_id: id, operations })).ok).toBe(true)
+  await agent.call('bench_open', { project_id: id })
+  await edit({ op: 'add', part_id: 'generic-dc-source', x: 0, y: 0 })
+  await page.goto(`${BASE}/?project=${id}`)
+  await openCircuit(page)
+  await expect(page.locator('[data-ref=PS1]')).toBeVisible()
+  await expect(page.locator('[data-building=false]')).toHaveCount(1, { timeout: 5000 })
+  await edit({ op: 'add', part_id: 'resistor-generic', x: 10, y: 0, value: { value: 220, unit: 'ohm' } }, { op: 'connect', a: 'PS1.V+', b: 'R1.1' })
+  await expect(page.locator('[data-ref=R1] .part-build, [data-ref=R1].part-build')).toHaveCount(1)
+  await expect(page.locator('[data-ref=PS1] .part-build, [data-ref=PS1].part-build')).toHaveCount(0) // it was there already
+  await expect(page.locator('[data-building=false]')).toHaveCount(1, { timeout: 5000 })
+  await expect(page.locator('[data-ref]')).toHaveCount(2)
+})
+
 test('G1: request changes, approve, then reopen', async ({ page }) => {
   const id = await newProject('Gate')
   await page.goto(`${BASE}/?project=${id}`)

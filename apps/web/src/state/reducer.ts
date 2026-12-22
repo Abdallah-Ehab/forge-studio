@@ -162,6 +162,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         s.proposals[proposal.id] = { ...proposal, status: 'pending' }
         s.pending = { gate, proposalId: proposal.id }
         mark(`ask:${proposal.id}`)
+        mark(`asked:${proposal.gate}`)
         s.feed.push({ ...base, kind: 'gate', gate, proposalId: proposal.id, title: proposal.title })
         break
       }
@@ -209,6 +210,11 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         if (e.actor !== 'user') mark(`net:${e.data.name}`)
         break
       }
+      case 'draft.changed': // the draft itself is fetched by the page that shows it
+        mark('draft')
+        for (const ref of e.data.refs) mark(`draft:ref:${ref}`)
+        for (const net of e.data.nets) mark(`draft:net:${net}`)
+        break
       case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts); break
       case 'sim.progress': {
         const run = e.data.run_id ? s.runs[e.data.run_id] : undefined

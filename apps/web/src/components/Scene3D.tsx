@@ -237,16 +237,22 @@ const SCAN_MS = 1100
 const FLY_S = 0.65
 const TURN_S = 0.9
 const FLASH_S = 0.35
+const SETTLE_MS = 200
+const LOAD_MS = 6000 // a part that can't be loaded must not hide the others
 const UP = new Vector3(0, 1, 0)
 
 /** Puts the assembly together: parts fly in one after the other, flash where they lock, then the camera turns back. */
-export function Assembling({ order, offsets, joints, place, groups, calm, onDone }: {
+export function Assembling({ order, offsets, joints, place, groups, calm, begin, onDone }: {
   order: string[]; offsets: Map<string, Vector3>; joints: Map<string, Vector3>; place: (id: string) => Matrix4; groups: Groups
   /** Parts only appear in turn, without flying, flashes or a turning camera. */
   calm: boolean
+  /** Asked once everything is loaded. False leaves the parts where they are. */
+  begin: () => boolean
   onDone: () => void
 }) {
   const { camera, controls, invalidate } = useThree()
+  const waiting = useRef({ since: performance.now(), changed: performance.now() })
+  useEffect(() => { waiting.current.changed = performance.now() }, [order])
   const start = useRef<{ at: number; target: Vector3; arm: Vector3 } | null>(null)
   const flash = useRef<Sprite>(null)
   const glow = useMemo(() => {
@@ -272,6 +278,15 @@ export function Assembling({ order, offsets, joints, place, groups, calm, onDone
   }, [groups, place, invalidate])
   useFrame(() => {
     if (!start.current) {
+      // The models load one by one, and the history may still be coming in. Until then nothing shows.
+      const now = performance.now()
+      const loaded = order.every((id) => groups.current.get(id)?.children.length)
+      if (now - waiting.current.since < LOAD_MS && (!loaded || now - waiting.current.changed < SETTLE_MS)) {
+        for (const g of groups.current.values()) g.visible = false
+        invalidate()
+        return
+      }
+      if (!begin()) { onDone(); return }
       const target = (controls as Controls | null)?.target.clone() ?? new Vector3()
       start.current = { at: performance.now(), target, arm: camera.position.clone().sub(target) }
     }

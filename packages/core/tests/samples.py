@@ -88,6 +88,7 @@ def build() -> dict[str, Any]:
         ev.RequirementsChanged(requirements=[requirement]),
         ev.GateAwaiting(gate=s.Gate.G1, proposal=proposal),
         ev.ComponentRemoved(ref="U1"),
+        ev.DraftChanged(refs=["U1"], nets=["GND"]),
         ev.SimStarted(run_id="run1", kind=s.SimKind.MUJOCO),
         ev.SimProgress(fraction=0.5),
         ev.SimFrameBatch(

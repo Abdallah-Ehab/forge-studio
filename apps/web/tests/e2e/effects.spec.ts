@@ -1,28 +1,47 @@
 // The animations of big moments: they play, they end, they can be skipped, and they can be turned off.
-import { expect, openTab, painted, test } from './helpers'
+import { expect, openTab, test } from './helpers'
 
 const mock = (until: string, extra = '') => `/?mock=1&until=${until}${extra}`
 const shot = (name: string) => ({ path: `test-results/effects-${name}.png` })
 
-test('the assembly comes together and ends where it was', async ({ page }) => {
-  await page.goto(mock('G4'))
-  await openTab(page, '3D model')
+test('an assembly that is new to the user comes together once, and a click skips it', async ({ page }) => {
   const scene = page.getByTestId('cad-scene')
   const canvas = page.locator('[data-testid=cad-scene] canvas')
-  await expect.poll(() => painted(page, '[data-testid=cad-scene] canvas')).toBeGreaterThan(0.1)
-  await page.waitForTimeout(500)
-  const before = await canvas.screenshot()
-  await page.getByRole('button', { name: 'Assemble' }).click()
+  await page.goto(mock('G4'))
+  await openTab(page, '3D model')
   await expect(scene).toHaveAttribute('data-assembling', 'true')
-  await page.waitForTimeout(900)
+  await page.waitForTimeout(1300)
   await page.screenshot(shot('assemble'))
   await expect(scene).toHaveAttribute('data-assembling', 'false', { timeout: 8000 })
-  await expect.poll(async () => (await canvas.screenshot()).equals(before)).toBe(true)
+  await page.waitForTimeout(300)
+  const after = await canvas.screenshot()
   await page.screenshot(shot('assembled'))
 
-  await page.getByRole('button', { name: 'Assemble' }).click()
+  await page.reload()
+  await openTab(page, '3D model')
+  await expect(scene).toHaveAttribute('data-assembling', 'false')
+  await expect.poll(async () => (await canvas.screenshot()).equals(after), { timeout: 10_000 }).toBe(true) // it ended in the right place
+  await expect(scene).toHaveAttribute('data-assembling', 'false')
+
+  await page.evaluate(() => localStorage.removeItem('forge.seen'))
+  await page.reload()
+  await openTab(page, '3D model')
+  await expect(scene).toHaveAttribute('data-assembling', 'true')
   await canvas.click({ position: { x: 20, y: 300 } })
   await expect(scene).toHaveAttribute('data-assembling', 'false', { timeout: 500 })
+  await page.reload() // a skipped one counts as seen
+  await openTab(page, '3D model')
+  await expect(scene).toHaveAttribute('data-assembling', 'false')
+})
+
+test('the finished assembly comes together when the agent asks for the last approval', async ({ page }) => {
+  await page.goto(mock('G3', '&speed=8'))
+  await openTab(page, '3D model')
+  await page.getByRole('button', { name: /^Approve/ }).click()
+  const scene = page.getByTestId('cad-scene')
+  await expect(page.getByRole('button', { name: 'Approve final design' })).toBeVisible({ timeout: 40_000 })
+  await expect(scene).toHaveAttribute('data-assembling', 'true')
+  await expect(scene).toHaveAttribute('data-assembling', 'false', { timeout: 8000 })
 })
 
 test('an approval is asked for and given', async ({ page }) => {
@@ -44,11 +63,13 @@ test('effects can be turned off, and that is remembered', async ({ page }) => {
   await page.reload()
   await expect(effects).toHaveValue('none')
   await openTab(page, '3D model')
-  await expect(page.getByTestId('cad-scene')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Assemble' })).toHaveCount(0)
+  const scene = page.getByTestId('cad-scene')
+  await expect(scene).toHaveAttribute('data-assembling', 'false')
   await effects.selectOption('few')
-  await page.getByRole('button', { name: 'Assemble' }).click()
-  await expect(page.getByTestId('cad-scene')).toHaveAttribute('data-assembling', 'false', { timeout: 5000 })
+  await page.reload()
+  await openTab(page, '3D model')
+  await expect(scene).toHaveAttribute('data-assembling', 'true')
+  await expect(scene).toHaveAttribute('data-assembling', 'false', { timeout: 8000 })
 })
 
 test.describe('when the system asks for less motion', () => {

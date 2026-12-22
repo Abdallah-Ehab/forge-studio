@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from forge_core import workflow
 from forge_core.errors import Conflict, ForgeError, GateLocked, NotFound, ValidationFailed
-from forge_core.schemas import Circuit, Gate, Proposal, ProposalOption, Stage
+from forge_core.schemas import Actor, Circuit, Gate, Proposal, ProposalOption, Stage
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
 from forge_electronics.circuit import add_component
@@ -519,3 +519,23 @@ def test_an_unreadable_draft_is_kept(store: ProjectStore) -> None:
     call(store, "bench_open", reset=True)
     call(store, "bench_open", reset=True)
     assert [p.read_text() for p in path.parent.glob("bench.unreadable-*.json")] == [newer]
+
+
+def test_only_the_agents_changes_are_announced(store: ProjectStore) -> None:
+    fill(store, button_led())
+
+    def told(actor: Actor, name: str, **args: Any) -> list[dict[str, Any]]:
+        since = list(store.events.read())[-1].seq
+        call_tool(name, args, ToolContext(Workspace(store.root.parent), store.id, actor=actor))
+        return [e.data for e in store.events.read() if e.seq > since and e.type == "draft.changed"]
+
+    add = [
+        {"op": "add", "part_id": "resistor-generic", "x": 9, "y": 9, "value": {"value": 1, "unit": "kohm"}},
+        {"op": "connect", "a": "R2.1", "b": "SW1.2"},
+    ]
+    assert told("agent", "bench_open") == []  # only looked at
+    assert told("agent", "bench_simulate") == []
+    assert told("agent", "bench_edit", operations=add) == [{"refs": ["R2"], "nets": ["ON"]}]
+    assert told("agent", "bench_simulate", changes=[change("SW1.active", True)]) == [{"refs": [], "nets": []}]
+    assert told("user", "bench_edit", operations=add[:1]) == []
+    assert len(told("agent", "bench_open", reset=True)) == 1

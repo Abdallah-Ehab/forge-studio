@@ -145,6 +145,14 @@ export interface Decision {
   signature: string;
 }
 
+/** The agent changed the user's circuit draft. Changes by the user aren't announced. */
+export interface DraftChanged {
+  /** Parts that are new or replaced */
+  refs: string[];
+  /** Wires that are new or connect other pins */
+  nets: string[];
+}
+
 /** A serialised ForgeError. */
 export interface ErrorInfo {
   code: string;
@@ -529,6 +537,7 @@ export interface EventPayloads {
   "circuit.component_added": ComponentInstance;
   "circuit.component_removed": ComponentRemoved;
   "circuit.net_connected": Net;
+  "draft.changed": DraftChanged;
   "sim.started": SimStarted;
   "sim.progress": SimProgress;
   "sim.frame_batch": SimFrameBatch;

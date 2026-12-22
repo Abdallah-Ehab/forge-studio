@@ -1,4 +1,4 @@
-import type { Circuit } from '@/types/forge'
+import type { Assembly, Circuit } from '@/types/forge'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 /** Full: everything. Few: things fade in, but nothing flies or sweeps. None: no movement at all. */
@@ -54,15 +54,29 @@ export function buildTimes(parts: { ref: string; x: number; y: number }[], nets:
 }
 
 const SEEN = 'forge.seen'
-/** Whether this browser has shown exactly these parts and wires of the project before. From now on, it has. */
-export function seenBefore(projectId: string, circuit: Circuit): boolean {
-  const text = JSON.stringify([circuit.components.map((c) => [c.ref, c.component_id]), circuit.nets.map((n) => [n.name, n.pins.map((p) => `${p.ref}.${p.pin}`)])])
+function hashOf(what: unknown): number {
+  const text = JSON.stringify(what)
   let hash = 5381
   for (let i = 0; i < text.length; i++) hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0
-  try {
-    const all = JSON.parse(localStorage.getItem(SEEN) ?? '{}') as Record<string, number>
-    if (all[projectId] === hash) return true
-    localStorage.setItem(SEEN, JSON.stringify({ ...all, [projectId]: hash }))
-    return false
-  } catch { return true } // private window: better no animation than one every time
+  return hash
 }
+const circuitKey = (c: Circuit) => [c.components.map((x) => [x.ref, x.component_id]), c.nets.map((n) => [n.name, n.pins.map((p) => `${p.ref}.${p.pin}`)])]
+const assemblyKey = (a: Assembly) => a.instances.map((i) => [i.id, i.part_id])
+const read = () => JSON.parse(localStorage.getItem(SEEN) ?? '{}') as Record<string, number>
+
+function seen(name: string, what: unknown): boolean {
+  try { return read()[name] === hashOf(what) } catch { return true } // private window: better no animation than one every time
+}
+function remember(name: string, what: unknown): void {
+  try { localStorage.setItem(SEEN, JSON.stringify({ ...read(), [name]: hashOf(what) })) } catch { /* see above */ }
+}
+
+/** Whether this browser has shown exactly these parts and wires of the project before. From now on, it has. */
+export function seenBefore(projectId: string, circuit: Circuit): boolean {
+  const known = seen(projectId, circuitKey(circuit))
+  if (!known) remember(projectId, circuitKey(circuit))
+  return known
+}
+/** Whether this browser has shown these 3D parts coming together. */
+export const seenAssembled = (projectId: string, a: Assembly): boolean => seen(`${projectId}/3d`, assemblyKey(a))
+export const rememberAssembled = (projectId: string, a: Assembly): void => remember(`${projectId}/3d`, assemblyKey(a))

@@ -11,6 +11,7 @@
   "circuit.component_added": "ComponentInstance",
   "circuit.component_removed": "ComponentRemoved",
   "circuit.net_connected": "Net",
+  "draft.changed": "DraftChanged",
   "error": "ErrorInfo",
   "gate.awaiting": "GateAwaiting",
   "gate.decided": "Decision",
