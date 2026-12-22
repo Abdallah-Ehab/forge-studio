@@ -41,7 +41,7 @@ extend-exclude = ["apps", "node_modules"]
 select = ["E", "F", "I", "UP", "B", "W"]
 
 [tool.pyright]
-include = ["packages"]
+include = ["packages", "examples", "tests"]
 exclude = ["**/node_modules", "**/__pycache__", "**/.venv"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"

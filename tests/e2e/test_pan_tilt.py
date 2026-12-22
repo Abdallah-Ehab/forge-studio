@@ -5,14 +5,12 @@ Each part of the run starts from a copy of the project that the part before it l
 """
 
 import asyncio
-import importlib.util
 import json
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import httpx
@@ -22,93 +20,21 @@ from forge_core.store import ProjectStore, Workspace
 from forge_orchestrator import Limits, serve
 from forge_orchestrator.fake import ScriptedProvider, Step, say
 from forge_orchestrator.llm import Message
+from pan_tilt import (
+    LOADS,
+    MEASUREMENTS,
+    PROMPT,
+    REQUIREMENTS,
+    circuit,
+    circuit_design,
+    concept,
+    design,
+    final_design,
+    motors,
+    qty,
+)
 
-EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "pan-tilt"
-
-
-def load(path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-circuit_design = load(EXAMPLE / "electronics" / "circuit_design.py")
-design = load(EXAMPLE / "mechanical" / "design.py")
-
-PROMPT = "Design a pan-tilt mount for a 300 g camera, at least 60 deg/s, 12 V, with an ESP32."
-
-qty = design.qty
-
-
-def motion(id: str, text: str, target: dict[str, Any], comparator: str = "ge") -> dict[str, Any]:
-    fixed = {"category": "performance", "source": "user", "tags": ["motion"]}
-    return {"id": id, "text": text, "metric": id, "target": target, "comparator": comparator, **fixed}
-
-
-REQUIREMENTS = [
-    motion("pan-speed", "Pan at 60 deg/s or faster", qty(60, "deg/s")),
-    motion("tilt-speed", "Tilt at 60 deg/s or faster", qty(60, "deg/s")),
-    motion("pan-range", "Pan by +/-90 deg", qty(180, "deg")),
-    motion("tilt-up", "Tilt up to 45 deg", qty(45, "deg")),
-    motion("tilt-down", "Tilt down to -45 deg", qty(-45, "deg"), "le"),
-    motion("payload", "Carry a 300 g camera", qty(300, "g")),
-    *circuit_design.REQUIREMENTS,
-]
-MEASUREMENTS = [
-    {"requirement_id": "pan-speed", "quantity": "speed", "joint_id": "pan"},
-    {"requirement_id": "tilt-speed", "quantity": "speed", "joint_id": "tilt"},
-    {"requirement_id": "pan-range", "quantity": "travel", "joint_id": "pan"},
-    {"requirement_id": "tilt-up", "quantity": "highest_position", "joint_id": "tilt"},
-    {"requirement_id": "tilt-down", "quantity": "lowest_position", "joint_id": "tilt"},
-    {"requirement_id": "payload", "quantity": "payload", "instance_id": "camera"},
-]
 SWEEP = ("mjsim_run_scenario", {"scenario": design.SWEEP, "measurements": MEASUREMENTS})
-
-
-def concept(title: str) -> dict[str, Any]:
-    return {
-        "title": title,
-        "options": [
-            {"id": "servo", "title": "Two servos", "pros": ["cheap"], "cons": ["pan range is limited"]},
-            {"id": "mixed", "title": "Stepper pan, servo tilt", "pros": ["full pan"], "cons": ["heavier"]},
-        ],
-        "recommended_option_id": "servo",
-        "assumptions": ["The camera's centre of mass is within 10 mm of the tilt axis"],
-    }
-
-
-def circuit(run_ids: list[str]) -> dict[str, Any]:
-    return {
-        "title": "Circuit",
-        "options": [{"id": "circuit", "title": "12 V supply, DRV8825 for pan, MG996R for tilt"}],
-        "recommended_option_id": "circuit",
-        "evidence_run_ids": run_ids,
-        "assumptions": ["Heat and electrical noise aren't simulated"],
-    }
-
-
-def motors(options: list[str], run_ids: list[str]) -> dict[str, Any]:
-    titles = {"direct": "Stepper and servo, direct drive", "geared": "Stepper, and a small gearmotor at 3:1"}
-    return {
-        "title": "Motors",
-        "options": [{"id": name, "title": titles[name]} for name in options],
-        "recommended_option_id": "direct",
-        "evidence_run_ids": run_ids,
-        "assumptions": ["The stepper's curve is an estimate"],
-    }
-
-
-def final_design(run_id: str) -> dict[str, Any]:
-    return {
-        "title": "Final design",
-        "options": [{"id": "final", "title": "Printed pan-tilt mount"}],
-        "recommended_option_id": "final",
-        "evidence_run_ids": [run_id],
-        "assumptions": ["Parts are rigid"],
-    }
-
 
 ToolCalls = list[tuple[str, dict[str, Any]]]
 CURVE = "calc_motor_curve"
@@ -255,9 +181,9 @@ def circuit_approved(tmp_path_factory: pytest.TempPathFactory) -> Played:
     steps: list[Step] = [
         say("First the requirements.", ("requirements_set", {"requirements": REQUIREMENTS})),
         say("", too_early),
-        say("", ("proposal_create", concept("Concepts"))),
+        say("", ("proposal_create", concept("Concepts", "servo"))),
         submit,
-        say("I'll compare the noise too.", ("proposal_create", concept("Concepts, with noise"))),
+        say("I'll compare the noise too.", ("proposal_create", concept("Concepts, with noise", "servo"))),
         submit,
         say("Next, the circuit.", *calls_of(circuit_design.build), ("circuit_validate", {})),
         say("", ("proposal_create", circuit([]))),
@@ -279,11 +205,6 @@ def circuit_approved(tmp_path_factory: pytest.TempPathFactory) -> Played:
 
 @pytest.fixture(scope="module")
 def motors_approved(circuit_approved: Played, tmp_path_factory: pytest.TempPathFactory) -> Played:
-    move = {"move_angle": qty(90, "deg"), "move_time": qty(1.5, "s"), "mass": design.grams(300)}
-    loads = [
-        {"kind": "rotary", "com_distance": design.mm(50), "vertical_axis": True, **move},
-        {"kind": "rotary", "com_distance": design.mm(10), **move},
-    ]
     evidence: list[str] = []
 
     def set_both(call: Any) -> None:
@@ -313,7 +234,7 @@ def motors_approved(circuit_approved: Played, tmp_path_factory: pytest.TempPathF
         return say("", ("proposal_create", motors(["direct"], evidence)))
 
     steps: list[Step] = [
-        say("", *[("calc_load_torque", {"load": load}) for load in loads], *curves),
+        say("", *[("calc_load_torque", {"load": load}) for load in LOADS], *curves),
         size,
         propose_one,
         submit,
