@@ -94,6 +94,30 @@ test('the live circuit drives a motor from controller pins', async ({ page }) =>
   await page.screenshot({ path: 'test-results/bench-motor.png' })
 })
 
+test('a circuit that is new to the user draws itself once, and a click skips it', async ({ page }) => {
+  const building = page.locator('[data-building=true]')
+  const pin = page.locator('[data-pin="R1.1"]')
+  await page.goto(`${BASE}/?project=button-light`)
+  await openTab(page, 'Circuit')
+  await expect(building).toHaveCount(1)
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: 'test-results/build.png' })
+  await expect(building).toHaveCount(0, { timeout: 5000 })
+  await expect(pin).toBeVisible()
+  await page.reload()
+  await openTab(page, 'Circuit')
+  await expect(pin).toBeVisible()
+  await expect(building).toHaveCount(0)
+
+  await page.evaluate(() => localStorage.removeItem('forge.seen'))
+  await page.reload()
+  await openTab(page, 'Circuit')
+  await expect(building).toHaveCount(1)
+  await page.locator('[data-ref=R1]').click({ force: true })
+  await expect(building).toHaveCount(0, { timeout: 500 })
+  await expect(page.getByRole('region', { name: 'Selected part R1' })).toBeVisible() // the click still counts
+})
+
 test.describe('trouble', () => {
   test.use({ allowErrors: [/Failed to load resource|reading 'length'|error occurred in/] })
   test('an older server is noticed before anything is opened', async ({ page }) => {
@@ -205,10 +229,13 @@ test('a circuit is built, cut and mended with the mouse', async ({ page }) => {
   await settled()
   await expect(problems).not.toContainText('Not finished')
   await expect(problems).toContainText('No limits exceeded')
-  await page.getByRole('button', { name: 'Play build' }).click()
-  await expect(page.locator('[data-building=true]')).toHaveCount(1)
-  await expect(page.locator('[data-building=false]')).toHaveCount(1, { timeout: 5000 })
-  await expect(page.locator('[data-pin="R1.1"]')).toBeVisible()
+  // Nothing the user built draws itself again, now or later.
+  await expect(page.locator('[data-building=false]')).toHaveCount(1)
+  await page.reload()
+  await openCircuit(page)
+  await expect(page.locator('[data-ref=R1]')).toBeVisible()
+  await expect(page.locator('[data-building=false]')).toHaveCount(1)
+  await page.getByRole('tab', { name: 'Add parts' }).click()
   const current = page.getByTestId('scope-A')
   await expect(current).toContainText(/\d µA/) // through 10 kohm
 

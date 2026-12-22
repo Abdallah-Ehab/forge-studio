@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { BenchPart, BenchParts, GROUND, usePartList } from '@/components/BenchParts'
@@ -7,6 +7,7 @@ import { Reopen } from '@/components/Header'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { addTrace, type Trace } from '@/components/Scope'
 import { Icon, Segmented } from '@/components/ui'
+import { seenBefore } from '@/lib/effects'
 import { ApiError, errorText } from '@/lib/api'
 import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
 import { FlowModel } from '@/lib/flow'
@@ -163,7 +164,15 @@ function LiveBench({ projectId }: { projectId: string }) {
 
   const frames = shown?.frames ?? null
   const circuit = bench?.circuit
+  // What the agent built while the user was elsewhere draws itself when they come back. Their own changes don't.
+  const [intro, setIntro] = useState<boolean | null>(null)
+  useLayoutEffect(() => {
+    if (!circuit) return
+    const known = seenBefore(projectId, circuit)
+    setIntro((old) => old ?? !known)
+  }, [circuit, projectId])
   const looking = mode === 'design' && !!bench?.changes.length // at the design instead of the draft
+  useEffect(() => { if (looking) setIntro(false) }, [looking])
   useEffect(() => { useUi.getState().set({ draft: circuit ?? null }) }, [circuit])
   useEffect(() => () => useUi.getState().set({ draft: null }), [])
   const pwm = !!bench?.controls.some((c) => c.kind === 'pin' && (c.value as PinSetting).level === 'pwm')
@@ -270,7 +279,7 @@ function LiveBench({ projectId }: { projectId: string }) {
         </div>
         <DraftBar bench={bench} busy={busy} looking={looking} apply={apply} discard={discard} />
         {looking ? <div className="min-h-0 flex-1"><SchematicView /></div> : <>
-        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} fresh={bench.changes.length ? undefined : fresh} /></div>
+        <div className={`relative min-h-24 flex-1 ${placing ? 'cursor-crosshair' : ''}`}>{placing && <p role="status" className="pointer-events-none absolute top-3 left-1/2 z-10 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the pin or wire to connect to ground. Esc cancels.</p>}<SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} editing={editing} fresh={bench.changes.length ? undefined : fresh} intro={intro ?? false} /></div>
         {frames && scope && (
           <CircuitGraphs id="graphs" run={frames} version={0} scope={scope} onScope={setTraces} playback={benchPlayback} />
         )}

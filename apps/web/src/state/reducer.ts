@@ -190,7 +190,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       }
       case 'circuit.component_added':
         s.circuit = { ...s.circuit, components: upsert(s.circuit.components, e.data, (c) => c.ref === e.data.ref) }
-        mark(`ref:${e.data.ref}`)
+        if (e.actor !== 'user') mark(`ref:${e.data.ref}`) // people know what they just did
         break
       case 'circuit.component_removed': {
         const { ref } = e.data
@@ -206,7 +206,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       case 'circuit.net_connected': {
         const nets = upsert(s.circuit.nets, e.data, (n) => n.name === e.data.name)
         s.circuit = { ...s.circuit, nets: nets.filter((n) => n.pins.length > 0) }
-        mark(`net:${e.data.name}`)
+        if (e.actor !== 'user') mark(`net:${e.data.name}`)
         break
       }
       case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts); break

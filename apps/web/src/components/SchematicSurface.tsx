@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { voltColor } from '@/lib/colors'
 import type { RunFrames } from '@/lib/frames'
 import { FlowModel, makeSprites, type FlowOptions } from '@/lib/flow'
 import { autoPlace, layoutCircuit, type Layout, type Pt, type Route } from '@/lib/graph'
-import { buildTimes, useEffects, useMoment } from '@/lib/effects'
-import { useStudio } from '@/state/studio'
+import { buildTimes, useEffects } from '@/lib/effects'
 import type { Playback } from '@/state/playback'
 import type { Selection } from '@/state/ui'
 import { wireTarget } from '@/lib/bench'
@@ -20,6 +19,8 @@ interface Props {
   selection: Selection | null
   onSelect: (s: Selection | null, piece?: { route: Route; index: number }) => void
   fresh?: Record<string, number>
+  /** Draw the whole circuit from nothing, because it's new to the user. */
+  intro?: boolean
   sim?: SimLayer
   /** Parts that a click operates, such as switches. */
   operable?: ReadonlySet<string>
@@ -59,7 +60,7 @@ function useLayout(circuit: Circuit): Layout {
   return useMemo(() => layoutCircuit(circuit, auto), [circuit, auto])
 }
 
-export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, operable, editing }: Props) {
+export function SchematicSurface({ circuit, selection, onSelect, fresh, intro = false, sim, operable, editing }: Props) {
   const [held, setHeld] = useState<{ ref: string; at: Pt } | null>(null)
   // While a part is dragged, the drawing already shows it in its new place, with its wires.
   const shown = useMemo(() => (held ? { ...circuit, components: circuit.components.map((c) => (c.ref === held.ref ? { ...c, position: { rotation: 0 as const, mirrored: false, ...c.position, x: held.at.x / 20, y: held.at.y / 20 } } : c)) } : circuit), [circuit, held])
@@ -68,16 +69,31 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
   const [wire, setWire] = useState<{ from: string; start: Pt; to: Pt; hit: boolean } | null>(null)
   const canEdit = !!editing
   const effects = useEffects()
-  /** The circuit being drawn from nothing. */
-  const [build, setBuild] = useState<{ times: ReturnType<typeof buildTimes> } | null>(null)
-  // New elements start their animations again. The end must keep them, or a click that skips would lose its target.
-  const [showing, setShowing] = useState(0)
-  const play = () => { setShowing(showing + 1); setBuild({ times: buildTimes(layout.placed.map((p) => ({ ref: p.c.ref, x: p.x, y: p.y })), layout.routes.map((r) => ({ name: r.net.name, refs: r.pins.map((p) => p.ref) }))) }) }
-  const approved = useMoment(useStudio((s) => s.view.fresh['approved:G2']))
-  useEffect(() => { if (approved && effects !== 'none') play() }, [approved]) // eslint-disable-line
+  /** Parts and wires that are drawing themselves now. */
+  const [build, setBuild] = useState<ReturnType<typeof buildTimes> | null>(null)
+  // Every arrival is drawn once. Before the browser paints, or it would show for a moment in full.
+  const drawn = useRef(new Map<string, number>())
+  const introduced = useRef(false)
+  useLayoutEffect(() => {
+    const now = Date.now()
+    const whole = intro && !introduced.current
+    if (intro && layout.placed.length) introduced.current = true
+    const isNew = (key: string) => {
+      const at = fresh?.[key]
+      const old = drawn.current.get(key) === (at ?? 0)
+      drawn.current.set(key, at ?? 0)
+      return whole || (!!at && !old && now - at < FRESH_MS)
+    }
+    const parts = layout.placed.filter((p) => isNew(`ref:${p.c.ref}`))
+    const nets = layout.routes.filter((r) => isNew(`net:${r.net.name}`))
+    if (effects === 'none' || !(parts.length || nets.length)) return
+    const next = buildTimes(parts.map((p) => ({ ref: p.c.ref, x: p.x, y: p.y })), nets.map((r) => ({ name: r.net.name, refs: r.pins.map((p) => p.ref) })))
+    // What is still being drawn keeps its time, so that it doesn't start again.
+    setBuild((old) => ({ parts: new Map([...next.parts, ...(old?.parts ?? [])]), nets: new Map([...next.nets, ...(old?.nets ?? [])]), total: next.total }))
+  }, [fresh, circuit, intro]) // eslint-disable-line
   useEffect(() => {
     if (!build) return
-    const timer = setTimeout(() => setBuild(null), build.times.total * 1000)
+    const timer = setTimeout(() => setBuild(null), build.total * 1000)
     return () => clearTimeout(timer)
   }, [build])
   const group = useRef<SVGGElement>(null)
@@ -253,14 +269,14 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
       onDrop={editing && ((e) => { const id = e.dataTransfer.getData(PART_MIME); if (id) { e.preventDefault(); editing.onDrop(id, toDrawing(e)) } })}>
       {sim && <canvas ref={canvas} className={`pointer-events-none absolute inset-0 size-full ${build ? 'opacity-0' : 'opacity-100 transition-opacity duration-500'}`} />}
       <svg ref={svg} className="absolute top-0 left-0 will-change-transform" role="group" aria-label="Schematic" onClick={() => { if (!drag.current?.moved) onSelect(null) }}>
-        <g ref={group}><g key={showing}>
+        <g ref={group}>
           {layout.routes.map((r) => (
-            <Wire key={r.net.name} r={r} sim={!!sim && !build} delay={build?.times.nets.get(r.net.name)} fresh={isFresh(`net:${r.net.name}`)} selected={selection?.kind === 'net' && selection.id === r.net.name} cutting={selection?.kind === 'net' && selection.id === r.net.name ? (editing?.cutting ?? null) : null}
+            <Wire key={r.net.name} r={r} sim={!!sim && !build} delay={build?.nets.get(r.net.name)} selected={selection?.kind === 'net' && selection.id === r.net.name} cutting={selection?.kind === 'net' && selection.id === r.net.name ? (editing?.cutting ?? null) : null}
               onPick={(index) => { if (!drag.current?.moved) onSelect({ kind: 'net', id: r.net.name }, { route: r, index }) }} />
           ))}
           {layout.placed.map((p) => (
             <SchematicSymbol key={p.c.ref} p={p} selected={selection?.kind === 'component' && selection.id === p.c.ref}
-              fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} operable={operable?.has(p.c.ref)} delay={build?.times.parts.get(p.c.ref)} onSelect={select} />
+              fresh={isFresh(`ref:${p.c.ref}`)} checks={checksFor.get(p.c.ref) ?? noChecks} operable={operable?.has(p.c.ref)} delay={build?.parts.get(p.c.ref)} onSelect={select} />
           ))}
           {editing && !build && layout.placed.flatMap((p) => p.pins.map((q) => {
             const on = circuit.nets.some((n) => n.pins.some((x) => x.ref === p.c.ref && x.pin === q.id))
@@ -274,12 +290,9 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
             )
           }))}
           {wire && <g className="pointer-events-none"><path d={`M${wire.start.x} ${wire.start.y}L${wire.to.x} ${wire.to.y}`} stroke="#4cc3e6" strokeWidth={2.5} strokeDasharray={wire.hit ? undefined : '6 5'} strokeLinecap="round" />{wire.hit && <circle cx={wire.to.x} cy={wire.to.y} r={9} fill="none" stroke="#4cc3e6" strokeWidth={2.5} />}</g>}
-        </g></g>
+        </g>
       </svg>
-      <div className="absolute right-3 bottom-3 flex gap-1.5" onPointerDown={(e) => e.stopPropagation()}>
-        {effects !== 'none' && layout.placed.length > 0 && <button className="btn" onClick={play} title="Watch the circuit draw itself"><Icon name="play" />Play build</button>}
-        <button className="btn" onClick={fit}><Icon name="fit" />Fit</button>
-      </div>
+      <button className="btn absolute right-3 bottom-3" onClick={fit}><Icon name="fit" />Fit</button>
       {model && model.unknown > 0 && (
         <p className="absolute top-3 right-3 max-w-xs rounded bg-panel px-3 py-1.5 text-sm">
           This run has no current data for {model.unknown} wire {model.unknown === 1 ? 'section' : 'sections'}, so no flow is shown there.
@@ -291,8 +304,7 @@ export function SchematicSurface({ circuit, selection, onSelect, fresh, sim, ope
 
 const REST = voltColor(3, 0, 5)
 
-function Wire({ r, sim, delay, fresh, selected, cutting, onPick }: { r: Route; sim: boolean; delay: number | undefined; fresh: boolean; selected: boolean; cutting: number | null; onPick: (i: number) => void }) {
-  const drawn = fresh || delay !== undefined
+function Wire({ r, sim, delay, selected, cutting, onPick }: { r: Route; sim: boolean; delay: number | undefined; selected: boolean; cutting: number | null; onPick: (i: number) => void }) {
   const later = delay === undefined ? undefined : { animationDelay: `${delay + 0.3}s` }
   return (
     <g data-net={r.net.name} className="cursor-pointer" onClick={(e) => e.stopPropagation()}>
@@ -302,7 +314,7 @@ function Wire({ r, sim, delay, fresh, selected, cutting, onPick }: { r: Route; s
           <g key={`${d}${i}`} onClick={() => onPick(i)}>
             {selected && <path d={d} stroke="#e8f3f6" strokeOpacity={0.35} strokeWidth={9} strokeLinecap="round" />}
             {cutting === i && <path d={d} stroke="#ff6b5e" strokeWidth={6} strokeOpacity={0.8} strokeLinecap="round" />}
-            {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#7f9daa' : REST} strokeWidth={2} strokeLinecap="round" className={drawn ? 'wire-new' : undefined} style={drawn ? { animationDelay: `${(delay ?? 0) + Math.min(i * 0.09, delay === undefined ? 0.9 : 0.1)}s` } : undefined} />}
+            {!sim && <path d={d} pathLength={1} stroke={r.ground ? '#7f9daa' : REST} strokeWidth={2} strokeLinecap="round" className={delay !== undefined ? 'wire-new' : undefined} style={delay !== undefined ? { animationDelay: `${delay + Math.min(i * 0.03, 0.1)}s` } : undefined} />}
             <path d={d} stroke="transparent" strokeWidth={14} />
           </g>
         )

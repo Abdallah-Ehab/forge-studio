@@ -135,7 +135,10 @@ test('M1: after G1 the reference circuit appears part by part, and its real curr
   let count = 0
   for (const { name, args } of design.build) {
     await ok(name, args)
-    if (name === 'circuit_add_component') await expect(parts).toHaveCount(++count)
+    if (name === 'circuit_add_component') {
+      await expect(parts).toHaveCount(++count)
+      if (count === 3) await expect(page.locator('.part-build')).not.toHaveCount(0) // it draws itself while the agent works
+    }
     if (name === 'circuit_connect') {
       nets.add(args.net as string)
       await expect(page.locator(`[data-net="${args.net as string}"]`).first()).toBeAttached()

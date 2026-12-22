@@ -1,27 +1,8 @@
 // The animations of big moments: they play, they end, they can be skipped, and they can be turned off.
-import { expect, openCircuit, openTab, painted, test } from './helpers'
+import { expect, openTab, painted, test } from './helpers'
 
 const mock = (until: string, extra = '') => `/?mock=1&until=${until}${extra}`
 const shot = (name: string) => ({ path: `test-results/effects-${name}.png` })
-
-test('the circuit draws itself, and a click skips it', async ({ page }) => {
-  await page.goto(mock('G2'))
-  await openCircuit(page, 'Recordings')
-  const surface = page.locator('[data-building]')
-  const canvas = page.locator('[data-building] > canvas')
-  await page.getByRole('button', { name: 'Play build' }).click()
-  await expect(surface).toHaveAttribute('data-building', 'true')
-  await expect(canvas).toHaveCSS('opacity', '0') // no current before there are wires
-  await page.waitForTimeout(700)
-  await page.screenshot(shot('build'))
-  await expect(surface).toHaveAttribute('data-building', 'false', { timeout: 5000 })
-  await expect(canvas).toHaveCSS('opacity', '1')
-
-  await page.getByRole('button', { name: 'Play build' }).click()
-  await page.locator('[data-ref=U2]').click({ force: true })
-  await expect(surface).toHaveAttribute('data-building', 'false', { timeout: 500 })
-  await expect(page.getByRole('complementary', { name: 'Inspector' })).toContainText('drv8833') // the click still counts
-})
 
 test('the assembly comes together and ends where it was', async ({ page }) => {
   await page.goto(mock('G4'))

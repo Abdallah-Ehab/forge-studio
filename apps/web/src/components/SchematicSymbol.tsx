@@ -25,7 +25,7 @@ function Body({ p }: { p: Placed }) {
 
 export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fresh, checks, operable = false, delay, onSelect }: {
   p: Placed; selected: boolean; fresh: boolean; checks: SimCheck[]; operable?: boolean
-  /** While the circuit is being built: when this part appears, in seconds. */
+  /** While this part draws itself: when this part appears, in seconds. */
   delay?: number
   onSelect: (ref: string) => void
 }) {
@@ -38,7 +38,7 @@ export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fres
     <g data-ref={c.ref} role="button" tabIndex={0} aria-label={`${c.ref} ${value}`} aria-pressed={operable ? c.params.active === true : undefined} className="cursor-pointer outline-offset-4"
       onClick={(e) => { e.stopPropagation(); onSelect(c.ref) }}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(c.ref) } }}>
-      <g className={delay !== undefined ? 'part-build' : fresh ? 'part-new' : undefined} style={delay !== undefined ? { animationDelay: `${delay}s`, ['--at' as string]: `${delay}s`, ['--len' as string]: p.kind === 'chip' ? 2 * (p.w + p.h) : 130 } : undefined}>
+      <g className={delay !== undefined ? 'part-build' : undefined} style={delay !== undefined ? { animationDelay: `${delay}s`, ['--at' as string]: `${delay}s`, ['--len' as string]: p.kind === 'chip' ? 2 * (p.w + p.h) : 130 } : undefined}>
         {(selected || fresh) && (
           <rect x={box.x0 - 8} y={box.y0 - 8} width={box.x1 - box.x0 + 16} height={box.y1 - box.y0 + 16} rx={4} fill="none"
             className={!selected ? 'halo' : undefined} stroke={selected ? '#e8f3f6' : '#f0cf56'} strokeWidth={selected ? 1.5 : 3} strokeDasharray={selected ? '4 3' : undefined} />
