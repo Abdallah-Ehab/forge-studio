@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { AiPanel } from './components/AiPanel'
 import { Header } from './components/Header'
 import { Inspector } from './components/Inspector'
+import { Divider, usePaneSize } from './components/Panes'
 import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
 import { openProject, useStudio } from './state/studio'
@@ -18,6 +19,7 @@ const MotionView = lazy(() => import('./views/MotionView'))
 
 export function App({ mock, initialProject }: { mock: boolean; initialProject: string | null }) {
   const projectId = useStudio((s) => s.projectId)
+  const [left, right] = [usePaneSize('agent'), usePaneSize('inspector')]
   const [booted, setBooted] = useState(!mock && !initialProject)
   useEffect(() => {
     if (mock) openProject('demo-pan-tilt')
@@ -29,10 +31,12 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
   return (
     <div className="grid h-full grid-rows-[auto_1fr]">
       <Header mock={mock} />
-      <div className="grid min-h-0 grid-cols-[clamp(280px,22.5vw,360px)_minmax(0,1fr)_clamp(220px,18.75vw,300px)]">
-        <AiPanel />
+      <div className="flex min-h-0">
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(280px,22.5vw,360px)] max-w-[40vw] shrink-0" style={{ width: left }}><AiPanel /></div>
+        <Divider id="agent" label="Width of the agent panel" axis="x" sizes="before" min={180} rest={560} />
         <Workspace />
-        <Inspector />
+        <Divider id="inspector" label="Width of the inspector" axis="x" sizes="after" min={160} rest={560} />
+        <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(220px,18.75vw,300px)] max-w-[40vw] shrink-0" style={{ width: right }}><Inspector /></div>
       </div>
     </div>
   )
@@ -47,7 +51,7 @@ function Workspace() {
   const { tab, setTab, follow, setFollow } = useUi()
   const conn = useStudio((s) => s.conn)
   return (
-    <main className="@container flex min-h-0 min-w-0 flex-col">
+    <main className="@container flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-stretch border-b border-edge">
         <div role="tablist" aria-label="Workspace" className="flex min-w-0 overflow-x-auto"
           onKeyDown={(e) => {

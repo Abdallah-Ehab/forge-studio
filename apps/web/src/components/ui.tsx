@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { fmtScalar, prettyUnit, isQuantity } from '@/lib/units'
 import type { Scalar, SimRun } from '@/types/forge'
 
@@ -17,6 +17,28 @@ const ICONS = {
   download: 'M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.5h10',
   send: 'M2.5 8h10M8.5 4l4 4-4 4', history: 'M2.8 8a5.2 5.2 0 105.2-5.2c-2 0-3.7 1.1-4.6 2.7M3 2.8v2.9h2.9M8 5.2V8l2 1.4',
 } as const
+
+/** A button with a small panel. The browser closes it on Escape or a click elsewhere. */
+export function Menu({ label, name, children }: { label: ReactNode; name: string; children: ReactNode }) {
+  const id = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  useLayoutEffect(() => { // once its content is there, so its height is known
+    if (!open) return
+    const at = button.current!.getBoundingClientRect()
+    const own = panel.current!.getBoundingClientRect()
+    panel.current!.style.left = `${Math.max(8, Math.min(at.left, innerWidth - own.width - 8))}px`
+    panel.current!.style.top = `${at.bottom + 4 + own.height < innerHeight ? at.bottom + 4 : Math.max(8, at.top - own.height - 4)}px`
+  }, [open])
+  return (
+    <>
+      <button ref={button} popoverTarget={id} aria-label={name} aria-expanded={open} className="rounded border border-edge2 bg-raised px-1.5 text-xs leading-5 hover:border-dim">{label}</button>
+      <div ref={panel} id={id} popover="auto" role="dialog" aria-label={name} className="fixed inset-auto m-0 max-h-[60vh] w-64 overflow-y-auto rounded border border-edge2 bg-panel p-3 text-sm text-ink shadow-xl"
+        onToggle={(e) => setOpen(e.newState === 'open')}>{open && children}</div>
+    </>
+  )
+}
 
 export function VerdictMark({ run }: { run: Pick<SimRun, 'status' | 'verdict'> }) {
   if (run.status === 'running') return <span className="busy inline-block size-2.5 rounded-full bg-live" title="Running" />

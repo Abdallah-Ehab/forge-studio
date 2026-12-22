@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { SchematicSurface, type SimLayer } from '@/components/SchematicSurface'
-import { addTrace, Scope, type Trace } from '@/components/Scope'
+import { addTrace, type Trace } from '@/components/Scope'
 import { Transport } from '@/components/Transport'
 import { Empty } from '@/components/ui'
 import { voltGradient } from '@/lib/colors'
@@ -138,17 +139,12 @@ function Player({ active, frames, version }: { active: RunView; frames: RunFrame
     }
     ui.set({ scope: { volts, amps } })
   }, [frames, circuit, initial])
-  const remove = (key: 'volts' | 'amps') => (ch: string) =>
-    useUi.getState().set({ scope: { ...scope, [key]: scope[key].filter((t) => t.channel !== ch) } })
 
   return (
     <>
-      <div className="min-h-0 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} /></div>
+      <div className="min-h-24 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} /></div>
       <Transport playback={spicePlayback} markers={run.markers} />
-      <div className="grid h-60 shrink-0 grid-rows-2">
-        <Scope title="Voltage" unit="V" run={frames} version={version} traces={scope.volts} playback={spicePlayback} onRemove={remove('volts')} />
-        <Scope title="Current" unit="A" run={frames} version={version} traces={scope.amps} playback={spicePlayback} onRemove={remove('amps')} />
-      </div>
+      <CircuitGraphs id="graphs" run={frames} version={version} scope={scope} onScope={(next) => useUi.getState().set({ scope: next })} playback={spicePlayback} />
     </>
   )
 }

@@ -3,6 +3,7 @@ import { grow, withPending, type Bench } from '@/lib/bench'
 import { Playback } from '@/state/playback'
 import { RunFrames } from '@/lib/frames'
 import { symbolKind } from '@/lib/graph'
+import { zoomed } from '@/components/Scope'
 
 const bench = {
   circuit: { components: [{ ref: 'SW1', params: {} }, { ref: 'R1', params: {} }], nets: [], rails: [] },
@@ -39,4 +40,13 @@ test('playback stays at the end, or repeats the settled part', () => {
 test('the library LED is drawn as an LED', () => {
   const part = { component_id: 'kingbright-wp7113id', category: 'semiconductor', pins: [{ id: 'A' }, { id: 'K' }] }
   expect(symbolKind(part as unknown as Parameters<typeof symbolKind>[0])).toBe('led')
+})
+
+test('zooming keeps the point under the mouse and stays inside the run', () => {
+  expect(zoomed(null, 5, 0.5, 10, 0.01)).toEqual([2.5, 7.5])
+  expect(zoomed([2.5, 7.5], 2.5, 0.5, 10, 0.01)).toEqual([2.5, 5])
+  expect(zoomed([0, 5], 1, 4, 10, 0.01)).toBeNull()
+  const [a, b] = zoomed([0, 0.1], 0, 1e-6, 10, 0.01)!
+  expect(a).toBe(0)
+  expect(b).toBeCloseTo(0.08)
 })

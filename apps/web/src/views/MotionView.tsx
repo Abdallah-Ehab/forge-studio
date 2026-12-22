@@ -2,7 +2,8 @@ import { useThree } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
 import { Instances, makeSharedView, Stage3D, type SharedView, type Tone } from '@/components/Scene3D'
-import { Scope } from '@/components/Scope'
+import { GraphStack } from '@/components/Panes'
+import { Scope, useZoom } from '@/components/Scope'
 import { Transport } from '@/components/Transport'
 import { Empty, Icon, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
@@ -91,12 +92,13 @@ function Pane({ r, frames, version, view, fitKey, titled, motor, onMotor }: {
 function MotionScope({ a, assembly, frames, version }: { a: Actuator; assembly: Assembly; frames: RunFrames; version: number }) {
   const linear = assembly.joints.find((j) => j.id === a.joint_id)?.kind === 'prismatic'
   const torque = ['tau_req', 'tau_avail', 'tau'].map((k, slot) => ({ channel: `${k}(${a.id})`, slot })).filter((t) => frames.index.has(t.channel))
+  const [zoom, onZoom] = useZoom(frames)
   const position = [{ channel: `q(${a.joint_id})`, slot: 3 }].filter((t) => frames.index.has(t.channel))
   return (
-    <div className="grid h-60 shrink-0 grid-rows-2">
-      <Scope title={linear ? 'Force' : 'Torque'} unit={linear ? 'N' : 'N·m'} run={frames} version={version} traces={torque} playback={motionPlayback} />
-      <Scope title={linear ? 'Position' : 'Angle'} unit={linear ? 'm' : '°'} scale={linear ? 1 : 180 / Math.PI} run={frames} version={version} traces={position} playback={motionPlayback} />
-    </div>
+    <GraphStack id="motion">
+      <Scope title={linear ? 'Force' : 'Torque'} unit={linear ? 'N' : 'N·m'} run={frames} version={version} traces={torque} playback={motionPlayback} zoom={zoom} onZoom={onZoom} />
+      <Scope title={linear ? 'Position' : 'Angle'} unit={linear ? 'm' : '°'} scale={linear ? 1 : 180 / Math.PI} run={frames} version={version} traces={position} playback={motionPlayback} zoom={zoom} onZoom={onZoom} />
+    </GraphStack>
   )
 }
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { SchematicSurface, type SimLayer } from '@/components/SchematicSurface'
-import { addTrace, Scope, type Trace } from '@/components/Scope'
+import { Divider, usePaneSize } from '@/components/Panes'
+import { addTrace, type Trace } from '@/components/Scope'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
 import { grow, withPending, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
@@ -102,6 +104,7 @@ export function BenchView() {
 
 function LiveBench({ projectId }: { projectId: string }) {
   const { bench, shown, error, busy, operate, setDuration, open } = useBench(projectId)
+  const width = usePaneSize('controls')
   const design = useStudio((s) => s.live.circuit)
   const selection = useUi((s) => s.selection)
   const [traces, setTraces] = useState<{ volts: Trace[]; amps: Trace[] } | null>(null)
@@ -144,22 +147,20 @@ function LiveBench({ projectId }: { projectId: string }) {
   const trouble = error ?? shown?.result.error ?? null
   const problems = error ? [] : (shown?.result.problems ?? [])
   return (
-    <div className="grid h-full grid-cols-[minmax(0,1fr)_260px]" data-testid="bench" data-busy={busy}>
-      <div className="flex min-h-0 min-w-0 flex-col">
+    <div className="flex h-full" data-testid="bench" data-busy={busy}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
           <span>This is a copy. Nothing you do here changes the design.</span>
           {bench.design_changed && <span className="text-warn">The design has changed since.</span>}
           <button className="btn ml-auto" onClick={() => void open(true)}><Icon name="history" />Start over</button>
         </div>
-        <div className="min-h-0 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} /></div>
+        <div className="min-h-24 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} operable={operable} /></div>
         {frames && scope && (
-          <div className="grid h-52 shrink-0 grid-rows-2">
-            <Scope title="Voltage" unit="V" run={frames} version={0} traces={scope.volts} playback={benchPlayback} onRemove={(ch) => setTraces({ ...scope, volts: scope.volts.filter((t) => t.channel !== ch) })} />
-            <Scope title="Current" unit="A" run={frames} version={0} traces={scope.amps} playback={benchPlayback} onRemove={(ch) => setTraces({ ...scope, amps: scope.amps.filter((t) => t.channel !== ch) })} />
-          </div>
+          <CircuitGraphs id="graphs" run={frames} version={0} scope={scope} onScope={setTraces} playback={benchPlayback} />
         )}
       </div>
-      <aside aria-label="Controls" className="flex min-h-0 flex-col overflow-y-auto border-l border-edge bg-panel">
+      <Divider id="controls" label="Width of the controls" axis="x" sizes="after" min={200} rest={260} />
+      <aside aria-label="Controls" style={{ width }} className="flex min-h-0 w-[260px] max-w-[70%] shrink-0 flex-col overflow-y-auto border-l border-edge bg-panel">
         <section aria-label="Problems" className="border-b border-edge p-3 text-sm" aria-live="polite">
           {trouble || problems.length ? (
             <>
