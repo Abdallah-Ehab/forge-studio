@@ -307,11 +307,6 @@ D1 S D dm
 R1 A W {max(R*POS,0.1)}
 R2 W B {max(R*(1-POS),0.1)}
 .ends
-* The _live variants change one setting at T0, from KEY0 to KEY.
-.subckt forge_pot_live A W B R=10k POS=0.5 POS0=0.5 T0=1m
-R1 A W R='max({R}*({POS0}+({POS}-{POS0})*min(max((time-{T0})/10u,0),1)),0.1)'
-R2 W B R='max({R}*(1-{POS0}-({POS}-{POS0})*min(max((time-{T0})/10u,0),1)),0.1)'
-.ends
 .subckt forge_open_drain_sensor VCC OUT GN RON=22 IQ=3m ON=0
 Ro OUT GN {ON > 0.5 ? RON : 10meg}
 Xq VCC GN forge_load IQ={IQ}
@@ -323,14 +318,22 @@ R2 COM NC {ON > 0.5 ? 100meg : RC}
 .subckt forge_spst A B RC=100m ON=0
 R1 A B {ON > 0.5 ? RC : 100meg}
 .ends
-.subckt forge_spdt_live COM NO NC RC=30m ON=0 ON0=0 T0=1m
-R1 COM NO R='1e8*exp(ln({RC}/1e8)*({ON0 > 0.5 ? 1 : 0}+({ON > 0.5 ? 1 : 0}-{ON0 > 0.5 ? 1 : 0})*min(max((time-{T0})/10u,0),1)))'
-R2 COM NC R='1e8*exp(ln({RC}/1e8)*({ON0 > 0.5 ? 0 : 1}+({ON > 0.5 ? 0 : 1}-{ON0 > 0.5 ? 0 : 1})*min(max((time-{T0})/10u,0),1)))'
-.ends
+* The _live variants change one setting at T0, from KEY0 to KEY. V(c) follows the setting: 1 is closed.
+* Keep each condition in braces of its own: ngspice gets arithmetic between several of them wrong.
 .subckt forge_spst_live A B RC=100m ON=0 ON0=0 T0=1m
-R1 A B R='1e8*exp(ln({RC}/1e8)*({ON0 > 0.5 ? 1 : 0}+({ON > 0.5 ? 1 : 0}-{ON0 > 0.5 ? 1 : 0})*min(max((time-{T0})/10u,0),1)))'
+Vc c 0 PWL(0 {ON0 > 0.5 ? 1 : 0} {T0} {ON0 > 0.5 ? 1 : 0} {T0+10u} {ON > 0.5 ? 1 : 0})
+R1 A B R='1e8*exp(ln({RC}/1e8)*V(c))'
+.ends
+.subckt forge_spdt_live COM NO NC RC=30m ON=0 ON0=0 T0=1m
+X1 COM NO forge_spst_live RC={RC} ON={ON} ON0={ON0} T0={T0}
+X2 COM NC forge_spst_live RC={RC} ON={1-ON} ON0={1-ON0} T0={T0}
 .ends
 .subckt forge_open_drain_sensor_live VCC OUT GN RON=22 IQ=3m ON=0 ON0=0 T0=1m
-Ro OUT GN R='1e8*exp(ln({RON}/1e8)*({ON0 > 0.5 ? 1 : 0}+({ON > 0.5 ? 1 : 0}-{ON0 > 0.5 ? 1 : 0})*min(max((time-{T0})/10u,0),1)))'
+Xo OUT GN forge_spst_live RC={RON} ON={ON} ON0={ON0} T0={T0}
 Xq VCC GN forge_load IQ={IQ}
+.ends
+.subckt forge_pot_live A W B R=10k POS=0.5 POS0=0.5 T0=1m
+Vc c 0 PWL(0 {POS0} {T0} {POS0} {T0+10u} {POS})
+R1 A W R='max({R}*V(c),0.1)'
+R2 W B R='max({R}*(1-V(c)),0.1)'
 .ends

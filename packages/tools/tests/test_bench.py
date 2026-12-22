@@ -78,6 +78,60 @@ def test_the_change_happens_during_the_run(store: ProjectStore) -> None:
     assert abs(current[: tenth - 2]).max() < 1e-6 and current[tenth + 5 :].min() > 0.01
 
 
+def live(store: ProjectStore, control: str, value: Any, channel: str) -> tuple[float, float]:
+    """The channel just before the control moves, and at the end."""
+    out = call(store, "bench_simulate", changes=[change(control, value)], frames=True)
+    assert out["error"] is None
+    names = out["frames"][0]["channels"]
+    data = np.concatenate([np.frombuffer(base64.b64decode(b["frames"]), "<f4") for b in out["frames"]])
+    samples = data.reshape(-1, len(names))[:, names.index(channel)]
+    return float(samples[len(samples) // 20]), float(samples[-1])
+
+
+@pytest.mark.parametrize(
+    ("part", "wires", "control", "low", "high", "at_low", "at_high"),
+    [
+        ("pushbutton-generic", "X1.1|X1.2", "X1.active", False, True, 0, 5),
+        ("omron-ss-5gl", "X1.COM|X1.NO", "X1.active", False, True, 0, 5),
+        ("omron-ss-5gl", "X1.COM|X1.NC", "X1.active", False, True, 5, 0),
+        ("potentiometer-generic", "X1.2|X1.W", "X1.position", 0.2, 0.8, 1.0, 4.0),
+        ("drv5023bi", "", "X1.active", False, True, 5, 0),
+        ("", "", "PS1.output_voltage", 1.0, 5.0, 1.0, 5.0),
+    ],
+)
+def test_every_control_works_in_both_directions(
+    store: ProjectStore,
+    part: str,
+    wires: str,
+    control: str,
+    low: Any,
+    high: Any,
+    at_low: float,
+    at_high: float,
+) -> None:
+    c = Circuit()
+    add_component(c, "generic-dc-source", "PS1")
+    add_component(c, "resistor-generic", "R1", q("1 Mohm"))
+    if part:
+        add_component(c, part, "X1")
+    if part == "potentiometer-generic":  # position 0 is at pin 1
+        wire(c, {"5V": "PS1.V+ X1.2", "OUT": "X1.W R1.1", "GND": "PS1.V- X1.1 R1.2"})
+    elif part == "drv5023bi":  # pulls its output down
+        c.components[1].value = q("10 kohm")
+        wire(c, {"5V": "PS1.V+ X1.VCC R1.1", "OUT": "X1.OUT R1.2", "GND": "PS1.V- X1.GND"})
+    elif part:
+        c.components[1].value = q("1 kohm")
+        source, out = wires.split("|")
+        wire(c, {"5V": f"PS1.V+ {source}", "OUT": f"{out} R1.1", "GND": "PS1.V- R1.2"})
+    else:
+        wire(c, {"OUT": "PS1.V+ R1.1", "GND": "PS1.V- R1.2"})
+    fill(store, c)
+    call(store, "bench_open")
+    live(store, control, high, "V(OUT)")
+    for value, before, after in ((low, at_high, at_low), (high, at_low, at_high), (low, at_high, at_low)):
+        assert live(store, control, value, "V(OUT)") == pytest.approx((before, after), abs=0.06)
+
+
 def test_too_much_voltage_is_named(store: ProjectStore) -> None:
     fill(store, button_led())
     call(store, "bench_open")

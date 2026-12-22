@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { grow, withPending, type Bench } from '@/lib/bench'
 import { Playback } from '@/state/playback'
 import { RunFrames } from '@/lib/frames'
+import { symbolKind } from '@/lib/graph'
 
 const bench = {
   circuit: { components: [{ ref: 'SW1', params: {} }, { ref: 'R1', params: {} }], nets: [], rails: [] },
@@ -33,4 +34,9 @@ test('playback stays at the end, or repeats the settled part', () => {
   p.tail = 0.5
   p.seek(0.9); p.advance(0.3)
   expect(p.t).toBeCloseTo(0.7)
+})
+
+test('the library LED is drawn as an LED', () => {
+  const part = { component_id: 'kingbright-wp7113id', category: 'semiconductor', pins: [{ id: 'A' }, { id: 'K' }] }
+  expect(symbolKind(part as unknown as Parameters<typeof symbolKind>[0])).toBe('led')
 })

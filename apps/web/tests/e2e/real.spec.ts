@@ -40,6 +40,16 @@ test('the live circuit reacts to its switch and sliders', async ({ page }) => {
   await expect(page.getByRole('switch', { name: /^SW1/ })).toHaveText('Pressed')
   await expect(bench).toHaveAttribute('data-busy', 'false')
 
+  const current = page.getByTestId('scope-A')
+  await expect(current).toContainText(/SW1\s*1\d\.\d mA/)
+  await page.screenshot({ path: 'test-results/bench-on.png' })
+  await button.click() // opening it cuts the current
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await expect(current).not.toContainText(/\d mA/)
+  await page.screenshot({ path: 'test-results/bench-off.png' })
+  await button.click()
+  await expect(current).toContainText(/SW1\s*1\d\.\d mA/)
+
   const volts = page.getByRole('slider', { name: /^PS1/ })
   await volts.fill('12')
   await expect(problems).toContainText(/D1 current: .* where the limit is/)
@@ -59,6 +69,7 @@ test('the live circuit reacts to its switch and sliders', async ({ page }) => {
   await expect(button).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.up('Space')
   await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await expect(current).not.toContainText(/\d mA/)
 })
 
 test('the live circuit drives a motor from controller pins', async ({ page }) => {

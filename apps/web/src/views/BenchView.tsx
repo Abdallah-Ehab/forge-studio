@@ -124,7 +124,7 @@ function LiveBench({ projectId }: { projectId: string }) {
   const scope = useMemo(() => traces ?? (circuit && frames ? defaults(circuit, frames) : null), [traces, circuit, frames])
   const sim = useMemo((): SimLayer | undefined => (frames && shown?.scales ? {
     run: frames, version: 0, playback: benchPlayback, checks: shown.result.checks.filter((c) => !c.passed),
-    options: { range: shown.scales.volts, fullScale: shown.scales.amps, power: shown.scales.watts },
+    options: { range: shown.scales.volts, fullScale: shown.scales.amps, power: shown.scales.watts, hot: new Set(shown.result.checks.filter((c) => !c.passed).flatMap((c) => c.refs)) },
   } : undefined), [frames, shown])
 
   const switches = useMemo(() => new Map(bench?.controls.filter((c) => c.kind === 'switch' || c.kind === 'button').map((c) => [c.ref, c])), [bench?.controls])

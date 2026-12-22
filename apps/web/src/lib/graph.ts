@@ -18,7 +18,7 @@ export function symbolKind(c: ComponentInstance): SymbolKind {
   const id = `${c.component_id} ${String(typeof c.value === 'string' ? c.value : '')}`.toLowerCase()
   if (c.category === 'motor') return 'motor'
   if (c.category === 'switch') return 'switch'
-  if (c.category === 'semiconductor') return /led/.test(id) ? 'led' : 'diode'
+  if (c.category === 'semiconductor') return /led|^kingbright-/.test(id) ? 'led' : 'diode'
   if (c.category === 'power') return 'source'
   if (c.category === 'passive') {
     const unit = typeof c.value === 'object' && c.value ? c.value.unit : ''
