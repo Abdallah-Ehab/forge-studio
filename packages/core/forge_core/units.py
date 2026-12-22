@@ -9,6 +9,11 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, 
 
 ureg: pint.UnitRegistry = pint.UnitRegistry()
 
+
+class UnitError(ValueError):
+    """An unknown unit, or a conversion between different dimensions."""
+
+
 _NUMBER = re.compile(r"\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(\S.*?)\s*")
 
 
@@ -16,11 +21,11 @@ _NUMBER = re.compile(r"\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(\S.*?)\
 def parse_unit(unit: str) -> Any:
     """Return the pint unit for `unit`, or raise ValueError."""
     if not unit.strip():
-        raise ValueError("unit is empty; use a plain number for dimensionless values")
+        raise UnitError("unit is empty; use a plain number for dimensionless values")
     try:
         return ureg.parse_units(unit)
     except Exception as exc:  # pint raises many unrelated types on malformed input
-        raise ValueError(f"unknown unit {unit!r}") from exc
+        raise UnitError(f"unknown unit {unit!r}") from exc
 
 
 def _check_unit(unit: str) -> str:
@@ -32,7 +37,7 @@ def _factor_convert(value: float, src: str, dst: str) -> float:
     try:
         return float(ureg.Quantity(value, parse_unit(src)).to(parse_unit(dst)).magnitude)
     except pint.DimensionalityError as exc:
-        raise ValueError(f"cannot convert {src!r} to {dst!r}") from exc
+        raise UnitError(f"cannot convert {src!r} to {dst!r}") from exc
 
 
 class Quantity(BaseModel):

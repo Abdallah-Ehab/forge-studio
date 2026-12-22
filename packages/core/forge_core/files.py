@@ -29,11 +29,15 @@ def write_text_atomic(path: Path, text: str) -> None:
 
 
 @contextmanager
-def file_lock(path: Path) -> Iterator[None]:
-    """Exclusive lock between processes and threads. Not re-entrant."""
+def file_lock(path: Path, *, shared: bool = False, wait: bool = True) -> Iterator[None]:
+    """Lock between processes and threads. Not re-entrant.
+
+    With `wait=False`, raises BlockingIOError if someone else holds it.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+        fcntl.flock(handle, mode if wait else mode | fcntl.LOCK_NB)
         try:
             yield
         finally:

@@ -1,0 +1,312 @@
+"""Stages, approval gates and evidence.
+
+`decide` and `reopen` are for the human REST channel only. Never call them from a tool.
+"""
+
+import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Literal
+
+from forge_core.errors import Conflict, GateLocked, ValidationFailed
+from forge_core.event_types import GateAwaiting, StageChanged
+from forge_core.files import file_lock
+from forge_core.schemas import Actor, Decision, Gate, Project, Proposal, SimRun, Stage
+from forge_core.signing import sign, verify
+from forge_core.store import ProjectStore
+
+# Each segment is a run of stages, closed by a gate.
+SEGMENTS: tuple[tuple[tuple[Stage, ...], Gate | None], ...] = (
+    ((Stage.INTAKE, Stage.REQUIREMENTS, Stage.CONCEPT), Gate.G1),
+    ((Stage.ELECTRONICS_DESIGN, Stage.ELECTRONICS_SIM), Gate.G2),
+    ((Stage.ACTUATION_SELECTION,), Gate.G3),
+    ((Stage.MECH_DESIGN, Stage.MECH_SIM), Gate.G4),
+    ((Stage.OUTPUTS,), None),
+)
+
+EvidenceValidator = Callable[[ProjectStore, Proposal], list[str]]
+"""Returns the problems found, in words the agent can act on. An empty list means the evidence is good."""
+
+_validators: dict[Gate, dict[str, EvidenceValidator]] = {gate: {} for gate in Gate}
+
+
+def register_evidence_validator(gate: Gate, fn: EvidenceValidator) -> None:
+    """Add a check that runs when approval of `gate` is requested, and again when it is granted.
+
+    Read persisted runs and compare `SimRun.design_hash` with the current design, so that results from
+    an older design don't count.
+    """
+    _validators[gate][f"{fn.__module__}.{fn.__qualname__}"] = fn
+
+
+def counts_as_evidence(run: SimRun, design_hash: str) -> bool:
+    """A completed, passing run with at least one check, made from the current design."""
+    return (
+        run.status == "completed"
+        and run.verdict == "pass"
+        and bool(run.checks)
+        and run.design_hash == design_hash
+    )
+
+
+def _needs_a_choice(store: ProjectStore, proposal: Proposal) -> list[str]:
+    problems = []
+    if len(proposal.options) < 2:
+        problems.append("the proposal needs at least 2 options")
+    if proposal.recommended_option_id is None:
+        problems.append("the proposal needs a recommended option")
+    return problems
+
+
+register_evidence_validator(Gate.G1, _needs_a_choice)
+register_evidence_validator(Gate.G3, _needs_a_choice)
+
+
+def segment_index(stage: Stage) -> int:
+    for index, (stages, _) in enumerate(SEGMENTS):
+        if stage in stages:
+            return index
+    raise ValueError(f"{stage} belongs to no segment")
+
+
+def _gate_index(gate: Gate) -> int:
+    return next(i for i, (_, g) in enumerate(SEGMENTS) if g is gate)
+
+
+def current_gate(project: Project) -> Gate | None:
+    """The gate that closes the current segment (the pending one while awaiting approval)."""
+    if project.stage is Stage.AWAITING_APPROVAL:
+        return project.pending_gate
+    return SEGMENTS[segment_index(project.stage)][1]
+
+
+def _check_evidence(store: ProjectStore, proposal: Proposal) -> None:
+    validators = _validators[proposal.gate]
+    if not validators:
+        raise ValidationFailed(f"no evidence validator is registered for {proposal.gate}")
+    problems = [problem for fn in validators.values() for problem in fn(store, proposal)]
+    if problems:
+        raise ValidationFailed(f"not enough evidence for {proposal.gate}", {"problems": problems})
+
+
+def _signed_approvals(store: ProjectStore) -> set[Gate]:
+    """Gates that are approved according to the signed log. A reopen cancels its gate and later ones."""
+    approved: set[Gate] = set()
+    for decision in store.list_decisions():
+        if decision.decision == "reopen":
+            approved = {g for g in approved if _gate_index(g) < _gate_index(decision.gate)}
+        elif decision.decision == "approve" and verify(store.id, decision):
+            approved.add(decision.gate)
+    return approved
+
+
+def check_not_awaiting(project: Project) -> None:
+    if project.stage is Stage.AWAITING_APPROVAL:
+        raise GateLocked(
+            f"waiting for the user to decide on {project.pending_gate}",
+            {"gate": project.pending_gate, "proposal_id": project.pending_proposal_id},
+        )
+
+
+def check_window(store: ProjectStore, stage: Stage) -> Project:
+    """Raise GateLocked unless a write tool of `stage` may run now."""
+    project = store.load_project()
+    check_not_awaiting(project)
+    current, wanted = segment_index(project.stage), segment_index(stage)
+    details = {"stage": project.stage, "needs_stage": stage}
+    if wanted > current:
+        gate = SEGMENTS[current][1]
+        raise GateLocked(f"{stage} is locked until the user approves {gate}", {**details, "gate": gate})
+    if wanted < current:
+        gate = SEGMENTS[wanted][1]
+        raise GateLocked(
+            f"{stage} is closed because {gate} is approved; only the user can reopen it",
+            {**details, "gate": gate},
+        )
+    missing = {g for _, g in SEGMENTS[:current] if g} - _signed_approvals(store)
+    if missing:
+        raise GateLocked(
+            "the project is past gates that have no valid signed approval",
+            {**details, "gates": sorted(missing)},
+        )
+    return project
+
+
+@contextmanager
+def stage_window(store: ProjectStore, stage: Stage, actor: Actor) -> Iterator[None]:
+    """Run a write tool of `stage`. Gates can't change while the block runs; on success the project
+    moves to `stage`."""
+    with file_lock(store.root / ".forge" / "workflow.lock", shared=True):
+        check_window(store, stage)
+        yield
+        _enter_stage(store, stage, actor)
+
+
+def note_stage(store: ProjectStore, stage: Stage, actor: Actor) -> None:
+    """After a read-only tool of `stage` (e.g. a simulation): move there if its window is open."""
+    with file_lock(store.root / ".forge" / "workflow.lock", shared=True):
+        try:
+            check_window(store, stage)
+        except GateLocked:
+            return
+        _enter_stage(store, stage, actor)
+
+
+def _enter_stage(store: ProjectStore, stage: Stage, actor: Actor) -> None:
+    if store.load_project().stage is stage and stage is not Stage.OUTPUTS:
+        return
+    with store.edit_project() as project:
+        before = project.stage
+        project.stage = stage
+        if stage is Stage.OUTPUTS:
+            project.stale_stages = [s for s in project.stale_stages if s is not stage]
+        stale = list(project.stale_stages)
+    if before is not stage:
+        _emit_stage(store, before, stage, "", stale, actor)
+
+
+def _emit_stage(
+    store: ProjectStore, before: Stage, after: Stage, reason: str, stale: list[Stage], actor: Actor
+) -> None:
+    data = StageChanged(from_stage=before, to_stage=after, reason=reason, stale_stages=stale)
+    store.events.append("workflow.stage_changed", data, actor)
+
+
+@contextmanager
+def _exclusive(store: ProjectStore) -> Iterator[None]:
+    try:
+        with file_lock(store.root / ".forge" / "workflow.lock", wait=False):
+            yield
+    except BlockingIOError:
+        raise Conflict("a design tool is still running; try again when it has finished") from None
+
+
+def create_proposal(store: ProjectStore, proposal: Proposal, actor: Actor) -> None:
+    """Save a draft for the current gate, replacing earlier drafts for it."""
+    with _exclusive(store):
+        project = check_window(store, proposal.stage)
+        if proposal.gate is not current_gate(project):
+            raise ValidationFailed(f"the current gate is {current_gate(project)}, not {proposal.gate}")
+        for old in store.list_proposals():
+            if old.gate is proposal.gate and old.status == "draft":
+                old.status = "superseded"
+                store.save_proposal(old)
+        store.save_proposal(proposal)
+        store.events.append("proposal.created", proposal, actor)
+        _enter_stage(store, proposal.stage, actor)
+
+
+def request_approval(store: ProjectStore, proposal_id: str, actor: Actor) -> Project:
+    """Validate the evidence and wait for the user. Never approves anything."""
+    with _exclusive(store):
+        proposal = store.load_proposal(proposal_id)
+        check_window(store, proposal.stage)
+        if proposal.status != "draft":
+            raise ValidationFailed(f"proposal {proposal_id!r} is {proposal.status}; create a new one")
+        _check_evidence(store, proposal)
+        proposal.status = "pending"
+        store.save_proposal(proposal)
+        with store.edit_project() as project:
+            before = project.stage
+            project.return_stage = before
+            project.stage = Stage.AWAITING_APPROVAL
+            project.pending_gate = proposal.gate
+            project.pending_proposal_id = proposal.id
+        reason = f"approval of {proposal.gate} requested"
+        _emit_stage(store, before, project.stage, reason, project.stale_stages, actor)
+        store.events.append("gate.awaiting", GateAwaiting(gate=proposal.gate, proposal=proposal), actor)
+        return project
+
+
+def _record(store: ProjectStore, decision: Decision) -> Decision:
+    signed = sign(store.id, decision)
+    store.append_decision(signed)
+    return signed
+
+
+def _clear_pending(project: Project) -> None:
+    project.pending_gate = project.pending_proposal_id = project.return_stage = None
+
+
+def decide(
+    store: ProjectStore,
+    gate: Gate,
+    decision: Literal["approve", "reject"],
+    proposal_id: str,
+    option_id: str | None = None,
+    feedback: str | None = None,
+) -> Decision:
+    """Record the user's decision on the pending proposal. Human REST channel only."""
+    with _exclusive(store):
+        project = store.load_project()
+        if (project.pending_gate, project.pending_proposal_id) != (gate, proposal_id):
+            raise Conflict(
+                "that proposal is not the one waiting for a decision",
+                {"pending_gate": project.pending_gate, "pending_proposal_id": project.pending_proposal_id},
+            )
+        proposal = store.load_proposal(proposal_id)
+        if decision == "reject":
+            if not (feedback and feedback.strip()):
+                raise ValidationFailed("a rejection needs feedback")
+        else:
+            option_id = option_id or proposal.recommended_option_id
+            if option_id is None and len(proposal.options) == 1:
+                option_id = proposal.options[0].id
+            if option_id not in {o.id for o in proposal.options}:
+                raise ValidationFailed("choose one of the proposal's options", {"option_id": option_id})
+            _check_evidence(store, proposal)
+        record = _record(
+            store,
+            Decision(
+                id=f"dec-{uuid.uuid4().hex[:12]}",
+                gate=gate,
+                decision=decision,
+                proposal_id=proposal_id,
+                option_id=option_id,
+                feedback=feedback,
+            ),
+        )
+        proposal.status = "approved" if decision == "approve" else "rejected"
+        store.save_proposal(proposal)
+        with store.edit_project() as project:
+            if decision == "approve":
+                index = _gate_index(gate)
+                project.approved_gates[gate] = record.id
+                project.stale_stages = [s for s in project.stale_stages if s not in SEGMENTS[index][0]]
+                project.stage = SEGMENTS[index + 1][0][0]
+            else:
+                project.stage = project.return_stage or proposal.stage
+            _clear_pending(project)
+        store.events.append("gate.decided", record, "user")
+        reason = f"{gate} {proposal.status}"
+        _emit_stage(store, Stage.AWAITING_APPROVAL, project.stage, reason, project.stale_stages, "user")
+        return record
+
+
+def reopen(store: ProjectStore, gate: Gate, feedback: str | None = None) -> Decision:
+    """Go back to the stages before an approved gate. Later work is marked stale, not deleted.
+    Human REST channel only."""
+    with _exclusive(store):
+        project = store.load_project()
+        if gate not in project.approved_gates:
+            raise Conflict(f"{gate} is not approved, so it can't be reopened")
+        record = _record(
+            store,
+            Decision(id=f"dec-{uuid.uuid4().hex[:12]}", gate=gate, decision="reopen", feedback=feedback),
+        )
+        if project.pending_proposal_id:
+            pending = store.load_proposal(project.pending_proposal_id)
+            pending.status = "superseded"
+            store.save_proposal(pending)
+        index = _gate_index(gate)
+        with store.edit_project() as project:
+            before = project.stage
+            project.stage = SEGMENTS[index][0][-1]
+            project.approved_gates = {
+                g: d for g, d in project.approved_gates.items() if _gate_index(g) < index
+            }
+            project.stale_stages = [s for stages, _ in SEGMENTS[index + 1 :] for s in stages]
+            _clear_pending(project)
+        store.events.append("gate.decided", record, "user")
+        _emit_stage(store, before, project.stage, f"{gate} reopened", project.stale_stages, "user")
+        return record

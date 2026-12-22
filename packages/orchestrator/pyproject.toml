@@ -7,6 +7,13 @@ dependencies = [
     "forge-core",
     "forge-tools",
     "forge-mcp",
+    "anthropic>=2.24",
+    "fastmcp>=3.4,<4",
+    "google-genai>=3.12",
+    "keyring>=25",
+    "openai>=3.74",
+    "pydantic>=2",
+    "pyyaml>=6",
 ]
 
 [build-system]
