@@ -127,19 +127,25 @@ class ScenarioResult:
         def length(value: float) -> Quantity:
             return q(round(q(value, m.unit).m_as(shown), 2) + 0.0, shown)
 
+        rounded = f", to the nearest 0.01 {shown}"
+
         if quantity == "speed":
             value = q(m.peak_speed if most else m.sustained_speed, f"{m.unit}/s").m_as(f"{shown}/s")
             how = "highest speed" if most else f"highest speed kept for {SPEED_WINDOW:g} s under control"
             return q(float(f"{value:.4g}"), f"{shown}/s"), how
         if quantity == "travel":
             if most:
-                return length(m.high - m.low), "whole distance covered, overshoot included"
-            return length(max(m.held_high - m.held_low, 0.0)), "distance between the furthest positions held"
+                return length(m.high - m.low), "whole distance covered, overshoot included" + rounded
+            return length(
+                max(m.held_high - m.held_low, 0.0)
+            ), "distance between the furthest positions held" + rounded
         if quantity == "highest_position":
-            return length(m.high if most else m.held_high), "highest position" + ("" if most else " held")
+            return length(m.high if most else m.held_high), "highest position" + (
+                "" if most else " held"
+            ) + rounded
         if quantity == "lowest_position":
             low = m.low if comparator == "ge" else m.held_low
-            return length(low), "lowest position" + ("" if comparator == "ge" else " held")
+            return length(low), "lowest position" + ("" if comparator == "ge" else " held") + rounded
         if not most and quantity == "settling_time":
             raise ValidationFailed("a settling time can only prove a maximum (comparator `le`)")
         if quantity == "settling_time":
@@ -414,6 +420,12 @@ def run_scenario(
             need[n, k] = torque[j]
             limit_ref[n, k] = _limit(drive, torque[j], v_ref[j, k])
 
+    # The stepping has x[k] = x[k-1] + h * v[k], so the controller follows speeds and accelerations defined
+    # in the same way. With the exact ones it lags by h * a / BANDWIDTH while braking, and dry friction then
+    # keeps that error (0.007 deg in a typical move) for good.
+    v_step = np.diff(x_ref, axis=1, prepend=x_ref[:, :1]) / TIMESTEP
+    a_step = np.diff(v_step, axis=1, append=v_step[:, -1:]) / TIMESTEP
+
     x, v = x_ref[:, 0].copy(), np.zeros(len(plans))
     pos, vel = np.zeros_like(x_ref), np.zeros_like(x_ref)
     tau, tau_max = np.zeros((len(driven), steps)), np.zeros((len(driven), steps))
@@ -423,8 +435,10 @@ def run_scenario(
             on_progress(0.4 + 0.6 * k / steps)
         pos[:, k], vel[:, k] = x, v
         mass, load = dynamics.at(x, v)
-        accel = a_ref[:, k] + 2 * BANDWIDTH * (v_ref[:, k] - v) + BANDWIDTH**2 * (x_ref[:, k] - x)
-        wanted = mass[block] @ accel[driven] + (load + rubbing[:, k])[driven]
+        accel = a_step[:, k] + 2 * BANDWIDTH * (v_step[:, k] - v) + BANDWIDTH**2 * (x_ref[:, k] - x)
+        # The step applies damping at the new speed, so the controller compensates it there too.
+        felt = mass + TIMESTEP * dynamics.damping
+        wanted = felt[block] @ accel[driven] + (load + rubbing[:, k])[driven]
         torque = np.zeros(len(plans))
         for n, (drive, j) in enumerate(zip(mech.drives, driven, strict=True)):
             tau_max[n, k] = _limit(drive, wanted[n], v[j])
@@ -570,12 +584,16 @@ class _Judge:
         unit = "N*m" if _turning(self.joint) else "N"
         speed = self._commanded_speed(k)
         text = f"At {self.time[k]:.2f} s, commanded speed {speed}, at the joint after gearing and losses."
+        needed, given = q(float(size[k]), unit), q(float(top[k]), unit)
+        compared = (
+            f"The motion needs {needed.value:.3g} {unit} (`actual`); the motor can give "
+            f"{given.value:.3g} {unit} (`expected`, the limit). {text}"
+        )
         factor = float(1 / load[k]) if load[k] > 0 else 1e9
         wanted = self.scenario.safety_factor
         return [
             self._check(
-                "required torque within available", q(float(top[k]), unit), q(float(size[k]), unit),
-                bool(load[k] <= 1), text,
+                "required torque within available", given, needed, bool(load[k] <= 1), compared,
             ),
             self._check(
                 "torque safety factor", wanted, round(factor, 3), factor >= wanted, text, severity="warning"

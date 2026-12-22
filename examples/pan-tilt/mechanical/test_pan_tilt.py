@@ -4,7 +4,7 @@ import struct
 import design
 import pytest
 from forge_core.errors import GateLocked, NotFound, SandboxViolation, ValidationFailed
-from forge_core.schemas import Assembly, Part
+from forge_core.schemas import Part
 from forge_core.units import Quantity
 from forge_tools import ToolContext, call_tool
 from forge_tools.mechanical import mechanical_design_hash
@@ -104,7 +104,33 @@ def test_assembly_edits(call, store):
     assert [a.gear_ratio for a in assembly.actuators] == [5]
     assert [j.id for j in assembly.joints] == ["hinge"]  # the refused joint wasn't saved
 
-    left = Assembly.model_validate(call("assembly_remove", kind="instance", id="b")["assembly"])
+    # A joint can be changed without losing its actuator.
+    limits = {"lower": design.deg(-10), "upper": design.deg(20)}
+    origin = {"value": [0, 0, 5], "unit": "mm"}
+    joint = call("assembly_update_joint", id="hinge", limits=limits, origin=origin)["joint"]
+    assert joint["limits"]["upper"] == design.deg(20) and joint["axis"] == [0, 0, 1]
+    call("assembly_update_joint", id="hinge", friction=design.qty(0.02, "N*m"))
+    assembly = store.load_assembly()
+    changed = assembly.joints[0]
+    assert changed.limits and changed.friction and changed.origin.value == [0, 0, 5]
+    assert [a.gear_ratio for a in assembly.actuators] == [5]
+    for bad, message in (
+        ({"limits": {"lower": design.deg(20), "upper": design.deg(-10)}}, "above"),
+        ({"axis": [0, 0, 3]}, "axis"),
+        ({}, "something to change"),
+        ({"limits": limits, "clear": ["limits"]}, "both given and cleared"),
+    ):
+        with pytest.raises(ValidationFailed) as info:
+            call("assembly_update_joint", id="hinge", **bad)
+        assert message in f"{info.value.message} {info.value.details}"
+    assert store.load_assembly() == assembly  # refused changes aren't saved
+    with pytest.raises(NotFound):
+        call("assembly_update_joint", id="nope", efficiency=0.5)
+    assert call("assembly_update_joint", id="hinge", clear=["limits"])["joint"]["limits"] is None
+
+    out = call("assembly_remove", kind="instance", id="b")
+    assert out == {"instances": ["a"], "joints": [], "actuators": [], "loads": []}
+    left = store.load_assembly()
     assert [i.id for i in left.instances] == ["a"]
     assert not left.joints and not left.actuators and not left.loads
 

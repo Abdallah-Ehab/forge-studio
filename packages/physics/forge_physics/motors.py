@@ -13,6 +13,9 @@ Curve = list[tuple[float, float]]  # rad/s, N*m; or m/s, N
 LINEAR = "Assumed: torque falls linearly from stall to no-load speed, as for a permanent-magnet DC motor."
 
 
+FIXED_VOLTAGE = "torque and speed are the library's published values, not scaled to a supply. The part:"
+
+
 class MotorCurve(Model):
     """What a motor can deliver at its output shaft."""
 
@@ -109,9 +112,13 @@ def motor_curve(
         notes.append("Stall torque is a short-term limit; continuous torque is far lower.")
     elif kind in ("hobby_servo", "smart_servo"):
         points = _linear(_need(component, "stall_torque"), _need(component, "speed"), 1)
+        if supply_voltage:
+            notes.insert(0, f"The curve is NOT for {supply_voltage}: {FIXED_VOLTAGE} {component.description}")
         notes += [LINEAR, "Servo torque and speed are the library values at their stated voltage."]
     elif kind == "bldc":
         points = _linear(_need(component, "stall_torque"), _need(component, "no_load_speed"), 1)
+        if supply_voltage:
+            notes.insert(0, f"The curve is NOT for {supply_voltage}: {FIXED_VOLTAGE} {component.description}")
         notes.append(LINEAR)
     else:
         raise ValidationFailed(f"no torque-speed model for motor type {kind!r} ({component.id})")

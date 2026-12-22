@@ -31,9 +31,15 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
    - To see power-up, ramp the supplies with `supply_rise_time`. Checks then skip the first half of the run, unless you
      set `settle_time`.
    - Link a requirement to a measurement with `requirement_ids` if its metric isn't a channel.
-   - Runs of 1 s or more average the PWM, which only some drivers support. Simulate step pulses in shorter runs.
-6. **Read the checks** with `spice_get_results`. Compare them with your hand calculation. If they differ by more than
+   - Runs of 1 s or more average the PWM, which only some drivers support. Simulate step pulses in shorter runs,
+     and also PWM that drives an LED or a MOSFET gate through a resistor, with `averaged` left unset.
+6. **Read the checks** with `spice_get_results`, without `channels`; with `channels` it returns only their statistics
+   and traces. Compare them with your hand calculation. If they differ by more than
    the tolerance you'd expect, find the reason before you trust either.
+   - A switching regulator is simulated as an average, so its waveforms lack ripple and the catch diode's current. The
+     checks estimate those and say how. Use the checks, not the traces.
+   - Lines in the run's `assumptions` that start with "Not checked" are open questions. Compare the values with the
+     datasheet, and tell the user.
 
 ## Easy to forget
 
@@ -43,6 +49,8 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 - A gate resistor, and a pull-down so that a MOSFET stays off while the controller starts.
 - Logic levels: a 3.3 V output may not switch a 5 V part, and 5 V can damage a 3.3 V input.
 - Servos and motors powered from the supply, never from a controller pin or its regulator.
+- The catch diode of a buck converter. It carries most of the load current when the output voltage is low, so rate it
+  for that.
 - Stall current. It's often 5 to 10 times the running current, and the driver has to survive it.
 
 ## Gate G2
@@ -55,5 +63,6 @@ A failed `should` or `could` blocks the gate too. Change the design, or say open
 Requirements are locked at this stage, so the user has to reopen G1 for that: explain why, and let them decide.
 
 In the proposal, state what was simulated and for how long, the worst margin, and what the simulation doesn't cover,
-such as heat, electrical noise, or the real firmware. Export the schematic with `kicad_export` if the
-user wants it. It also runs KiCad's own rules check, which the gate doesn't look at, so report any errors yourself.
+such as heat, electrical noise, the real firmware, and everything the run lists as "Not checked". Export the schematic
+with `kicad_export` if the user wants it. It also runs KiCad's own rules check, which the gate doesn't look at, so
+report any errors yourself.

@@ -29,6 +29,7 @@ from forge_core.schemas import (
     SimMarker,
     SimRun,
     Stage,
+    TorqueSpeedPoint,
     content_hash,
     utcnow,
 )
@@ -75,16 +76,24 @@ class CalcOut(Model):
     verdict: Literal["pass", "fail"] | None = Field(description="None if there was nothing to check")
 
 
-def _record(ctx: ToolContext, title: str, inp: Model, result: CalcResult) -> CalcOut:
+class Titled(Model):
+    title: Annotated[str, Field(max_length=120)] = Field(
+        default="",
+        description="Shown to the user in the evidence list, so say what it is for which joint or part, "
+        "e.g. 'Pan load torque'",
+    )
+
+
+def _record(ctx: ToolContext, kind: str, title: str, inp: Model, result: CalcResult) -> CalcOut:
     verdict = None
     if result.checks:
         verdict = "pass" if all(c.passed for c in result.checks) else "fail"
-    given = {name: getattr(inp, name) for name in type(inp).model_fields}
+    given = {name: getattr(inp, name) for name in type(inp).model_fields if name != "title"}
     run = SimRun(
         id=f"calc-{uuid.uuid4().hex[:10]}",
         kind=SimKind.ENGCALC,
-        title=title,
-        inputs_hash=content_hash([title, inp]),
+        title=title.strip() or kind,
+        inputs_hash=content_hash([kind, inp.model_dump(mode="json", exclude={"title"})]),
         parameters={k: v for k, v in given.items() if isinstance(v, (Quantity, bool, int, float, str))},
         status="completed",
         verdict=verdict,
@@ -98,7 +107,7 @@ def _record(ctx: ToolContext, title: str, inp: Model, result: CalcResult) -> Cal
     return CalcOut(run_id=run.id, result=result, verdict=verdict)
 
 
-class LoadTorqueIn(Model):
+class LoadTorqueIn(Titled):
     load: Annotated[engcalc.RotaryLoadIn | engcalc.LinearLoadIn, Field(discriminator="kind")]
 
 
@@ -107,10 +116,10 @@ def calc_load_torque(ctx: ToolContext, inp: LoadTorqueIn) -> CalcOut:
     """Calculate the peak torque of a rotary load, or the peak force of a linear one, from gravity, friction
     and acceleration, with the speed the move needs. Returns every step with its formula. The result is at
     the joint: gearing and motor choice are separate calculations."""
-    return _record(ctx, f"Load torque ({inp.load.kind})", inp.load, engcalc.load_torque(inp.load))
+    return _record(ctx, f"Load torque ({inp.load.kind})", inp.title, inp.load, engcalc.load_torque(inp.load))
 
 
-class DrivetrainIn(Model):
+class DrivetrainIn(Titled):
     drive: Annotated[engcalc.GearDriveIn | engcalc.LeadScrewIn | engcalc.RackIn, Field(discriminator="kind")]
 
 
@@ -119,42 +128,85 @@ def calc_drivetrain(ctx: ToolContext, inp: DrivetrainIn) -> CalcOut:
     """Calculate a gear, belt, lead screw or rack drive: torque and speed at the motor side, main dimensions,
     tooth or belt load, reflected inertia, and for screws the efficiency and whether they are self-locking.
     It doesn't check tooth strength, wear or shaft bending."""
-    return _record(ctx, f"Drivetrain ({inp.drive.kind})", inp.drive, engcalc.drivetrain(inp.drive))
+    return _record(ctx, f"Drivetrain ({inp.drive.kind})", inp.title, inp.drive, engcalc.drivetrain(inp.drive))
+
+
+class SizeMotorIn(engcalc.MotorSizingIn, Titled):
+    """The motor is a library part, or any other motor by its curve."""
+
+    torque_speed_curve: list[TorqueSpeedPoint] = Field(
+        default_factory=list, description="At the motor shaft; leave out if component_id is given"
+    )
+    component_id: Id | None = Field(
+        default=None, description="Library motor; its curve and rotor inertia are then looked up"
+    )
+    supply_voltage: Voltage | None = Field(
+        default=None, description="With component_id; see calc_motor_curve"
+    )
+    current_limit: Current | None = Field(default=None, description="With component_id; see calc_motor_curve")
+
+    @model_validator(mode="after")
+    def _one_motor(self) -> Self:
+        if (self.component_id is None) == (not self.torque_speed_curve):
+            raise ValueError("give either component_id or torque_speed_curve")
+        if self.component_id is None and (self.supply_voltage or self.current_limit):
+            raise ValueError("supply_voltage and current_limit go with component_id")
+        return self
 
 
 @tool(name="calc_motor_sizing", title="Size motor", read_only=True, destructive=False)
-def calc_motor_sizing(ctx: ToolContext, inp: engcalc.MotorSizingIn) -> CalcOut:
-    """Check a motor's torque-speed curve, through a gear ratio, against a load's torque and speed with a
-    safety factor. Returns the actual safety factor and the range of gear ratios that would work with this
-    motor. It covers one operating point; it doesn't check heating."""
-    return _record(ctx, "Motor sizing", inp, engcalc.motor_sizing(inp))
+def calc_motor_sizing(ctx: ToolContext, inp: SizeMotorIn) -> CalcOut:
+    """Check a library motor, or a given torque-speed curve, through a gear ratio against a load's torque and
+    speed with a safety factor. Returns the actual safety factor and the range of gear ratios that would work
+    with this motor. It covers one operating point; it doesn't check heating."""
+    if inp.component_id is None:
+        return _record(ctx, "Motor sizing", inp.title, inp, engcalc.motor_sizing(inp))
+    curve = motor_curve(get_part(inp.component_id), inp.supply_voltage, inp.current_limit)
+    found = {"torque_speed_curve": curve.points, "rotor_inertia": inp.rotor_inertia or curve.rotor_inertia}
+    result = engcalc.motor_sizing(inp.model_copy(update=found))
+    result.assumptions[:0] = curve.assumptions
+    return _record(ctx, f"Motor sizing ({inp.component_id})", inp.title, inp, result)
+
+
+class PowerBudgetToolIn(engcalc.PowerBudgetIn, Titled):
+    """The calculation's inputs and a title."""
 
 
 @tool(name="calc_power_budget", title="Calculate power budget", read_only=True, destructive=False)
-def calc_power_budget(ctx: ToolContext, inp: engcalc.PowerBudgetIn) -> CalcOut:
+def calc_power_budget(ctx: ToolContext, inp: PowerBudgetToolIn) -> CalcOut:
     """Add up the power of all loads, including converter losses, and compare the peak current with the
     supply's rating and a margin."""
-    return _record(ctx, "Power budget", inp, engcalc.power_budget(inp))
+    return _record(ctx, "Power budget", inp.title, inp, engcalc.power_budget(inp))
+
+
+class WireGaugeIn(engcalc.WireIn, Titled):
+    """The calculation's inputs and a title."""
 
 
 @tool(name="calc_wire_gauge", title="Calculate wire gauge", read_only=True, destructive=False)
-def calc_wire_gauge(ctx: ToolContext, inp: engcalc.WireIn) -> CalcOut:
+def calc_wire_gauge(ctx: ToolContext, inp: WireGaugeIn) -> CalcOut:
     """Find the thinnest AWG copper wire within a voltage drop and a current density, or check a given one.
     Returns its resistance, voltage drop and heat."""
-    return _record(ctx, "Wire gauge", inp, engcalc.wire_gauge(inp))
+    return _record(ctx, "Wire gauge", inp.title, inp, engcalc.wire_gauge(inp))
+
+
+class TemperatureIn(engcalc.HeatIn, Titled):
+    """The calculation's inputs and a title."""
 
 
 @tool(name="calc_heat", title="Calculate temperature", read_only=True, destructive=False)
-def calc_heat(ctx: ToolContext, inp: engcalc.HeatIn) -> CalcOut:
+def calc_heat(ctx: ToolContext, inp: TemperatureIn) -> CalcOut:
     """Calculate the steady temperature of a part from its power loss and thermal resistance, and compare it
     with a limit. It ignores warm-up time and nearby heat sources."""
-    return _record(ctx, "Heat dissipation", inp, engcalc.heat(inp))
+    return _record(ctx, "Heat dissipation", inp.title, inp, engcalc.heat(inp))
 
 
 class MotorCurveIn(Model):
     component_id: Id = Field(description="Motor from parts_search or actuator_list_options")
     supply_voltage: Voltage | None = Field(
-        default=None, description="Needed for steppers: the driver's supply. DC motors: default rated voltage"
+        default=None,
+        description="Needed for steppers: the driver's supply. DC motors: default rated voltage. Servos and "
+        "brushless motors: no effect, their curve is for the voltage of the published data",
     )
     current_limit: Current | None = Field(
         default=None, description="Steppers: peak phase current set on the driver; default is the rated one"
@@ -569,7 +621,9 @@ def mjsim_run_scenario(ctx: ToolContext, inp: RunScenarioIn) -> RunScenarioOut:
         store.save_run(run)
         ctx.emit("sim.completed", run)
     failed = [
-        f"{c.name}: got {c.actual}, wanted {c.expected}. {c.message}" for c in run.checks if not c.passed
+        f"{c.name}: measured {c.actual}, limit or target {c.expected}. {c.message}"
+        for c in run.checks
+        if not c.passed
     ]
     return RunScenarioOut(run=run, failed=failed)
 

@@ -14,6 +14,7 @@ from forge_core.schemas import (
     Id,
     ImageRef,
     Joint,
+    JointLimits,
     Load,
     Model,
     Params,
@@ -23,10 +24,11 @@ from forge_core.schemas import (
     RelPath,
     Stage,
     Transform,
+    Vec3,
     content_hash,
 )
 from forge_core.store import ProjectStore
-from forge_core.units import Length, Mass, Quantity
+from forge_core.units import Length, LengthVec3, Mass, Quantity
 from forge_mechanical.assembly import (
     AssemblyMass,
     InterferenceReport,
@@ -56,7 +58,7 @@ from forge_mechanical.render import Axis, Body, View, render_views
 from forge_mechanical.report import GeometryReport, geometry_report
 from forge_mechanical.sandbox import run_script
 from forge_mechanical.stdlib import GENERATORS
-from pydantic import Field
+from pydantic import Field, FiniteFloat
 
 from forge_tools.registry import ToolContext, tool
 
@@ -413,8 +415,13 @@ def cad_export(ctx: ToolContext, inp: ExportIn) -> ExportOut:
 # --- Assembly -------------------------------------------------------------------------------------
 
 
-class AssemblyOut(Model):
-    assembly: Assembly
+class AssemblyEditOut(Model):
+    """What the assembly holds after an edit. Use assembly_get for the details."""
+
+    instances: list[Id]
+    joints: list[Id]
+    actuators: list[Id]
+    loads: list[Id]
 
 
 class AssemblyInfoOut(Model):
@@ -428,10 +435,15 @@ def _check(assembly: Assembly) -> None:
     validate_joints(Assembly.model_validate(assembly.model_dump()))
 
 
-def _saved(ctx: ToolContext) -> AssemblyOut:
-    assembly = ctx.project.load_assembly()
-    ctx.emit("assembly.changed", assembly)
-    return AssemblyOut(assembly=assembly)
+def _saved(ctx: ToolContext) -> AssemblyEditOut:
+    a = ctx.project.load_assembly()
+    ctx.emit("assembly.changed", a)
+    return AssemblyEditOut(
+        instances=[x.id for x in a.instances],
+        joints=[x.id for x in a.joints],
+        actuators=[x.id for x in a.actuators],
+        loads=[x.id for x in a.loads],
+    )
 
 
 def _find[T: PartInstance | Joint | Actuator | Load](items: list[T], item_id: str, what: str) -> T:
@@ -458,7 +470,7 @@ def assembly_get(ctx: ToolContext, inp: NoArgs) -> AssemblyInfoOut:
     destructive=False,
     stage=Stage.MECH_DESIGN,
 )
-def assembly_add_part(ctx: ToolContext, inp: PartInstance) -> AssemblyOut:
+def assembly_add_part(ctx: ToolContext, inp: PartInstance) -> AssemblyEditOut:
     """Place an instance of a part. The transform is its pose in assembly coordinates (Z up) with every
     joint at 0. The same part can be placed several times under different instance ids."""
     ctx.project.load_part(inp.part_id)
@@ -480,7 +492,7 @@ class MovePartIn(Model):
     destructive=True,
     stage=Stage.MECH_DESIGN,
 )
-def assembly_move_part(ctx: ToolContext, inp: MovePartIn) -> AssemblyOut:
+def assembly_move_part(ctx: ToolContext, inp: MovePartIn) -> AssemblyEditOut:
     """Replace the pose of one instance. Joints keep their own position, and other instances stay."""
     with ctx.project.edit_assembly() as assembly:
         _find(assembly.instances, inp.instance_id, "instance").transform = inp.transform
@@ -495,7 +507,7 @@ def assembly_move_part(ctx: ToolContext, inp: MovePartIn) -> AssemblyOut:
     destructive=False,
     stage=Stage.MECH_DESIGN,
 )
-def assembly_add_joint(ctx: ToolContext, inp: Joint) -> AssemblyOut:
+def assembly_add_joint(ctx: ToolContext, inp: Joint) -> AssemblyEditOut:
     """Connect two instances with a fixed, revolute or prismatic joint, or couple two existing joints with a
     gear, belt or screw. Origin and axis are in assembly coordinates with every joint at 0. The joints must
     form a tree: an instance can be the child of one joint only."""
@@ -505,6 +517,57 @@ def assembly_add_joint(ctx: ToolContext, inp: Joint) -> AssemblyOut:
     return _saved(ctx)
 
 
+class UpdateJointIn(Model):
+    id: Id
+    origin: LengthVec3 | None = Field(
+        default=None, description="Point on the axis, in assembly coordinates with every joint at 0"
+    )
+    axis: Vec3 | None = Field(default=None, description="Unit vector, in the same coordinates")
+    limits: JointLimits | None = None
+    damping: Quantity | None = None
+    friction: Quantity | None = Field(default=None, description="Dry friction torque or force")
+    ratio: FiniteFloat | None = Field(default=None, description="gear, belt")
+    lead: Length | None = Field(default=None, description="screw")
+    backlash: Quantity | None = Field(default=None, description="Couplings")
+    efficiency: Annotated[float, Field(gt=0, le=1)] | None = None
+    clear: list[Literal["limits", "damping", "friction", "backlash"]] = Field(
+        default_factory=list, description="Values to remove, because one that is left out stays as it is"
+    )
+
+
+class UpdateJointOut(Model):
+    joint: Joint
+
+
+@tool(
+    name="assembly_update_joint",
+    title="Change joint",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+)
+def assembly_update_joint(ctx: ToolContext, inp: UpdateJointIn) -> UpdateJointOut:
+    """Change the position, axis, limits, friction or coupling values of a joint, keeping its actuator and
+    everything left out. Returns the whole joint. It moves no parts: use assembly_move_part for those. To
+    connect other instances, remove the joint and add a new one."""
+    changes = {
+        n: v
+        for n in type(inp).model_fields
+        if n not in ("id", "clear") and (v := getattr(inp, n)) is not None
+    }
+    if both := sorted(set(changes) & set(inp.clear)):
+        raise ValidationFailed(f"both given and cleared: {', '.join(both)}")
+    if not changes and not inp.clear:
+        raise ValidationFailed("give something to change")
+    with ctx.project.edit_assembly() as assembly:
+        joint = _find(assembly.joints, inp.id, "joint")
+        for name, value in (changes | dict.fromkeys(inp.clear)).items():
+            setattr(joint, name, value)
+        _check(assembly)
+    _saved(ctx)
+    return UpdateJointOut(joint=joint)
+
+
 @tool(
     name="assembly_set_actuator",
     title="Set actuator",
@@ -512,7 +575,7 @@ def assembly_add_joint(ctx: ToolContext, inp: Joint) -> AssemblyOut:
     destructive=True,
     stage=Stage.MECH_DESIGN,
 )
-def assembly_set_actuator(ctx: ToolContext, inp: Actuator) -> AssemblyOut:
+def assembly_set_actuator(ctx: ToolContext, inp: Actuator) -> AssemblyEditOut:
     """Add an actuator to a joint, or replace the one with the same id, e.g. with another motor or gear
     ratio. Torque and speed are at the motor shaft, before gear_ratio."""
     with ctx.project.edit_assembly() as assembly:
@@ -533,7 +596,7 @@ def assembly_set_actuator(ctx: ToolContext, inp: Actuator) -> AssemblyOut:
     destructive=True,
     stage=Stage.MECH_DESIGN,
 )
-def assembly_set_load(ctx: ToolContext, inp: Load) -> AssemblyOut:
+def assembly_set_load(ctx: ToolContext, inp: Load) -> AssemblyEditOut:
     """Add a payload mass, force or torque to an instance, or replace the load with the same id."""
     with ctx.project.edit_assembly() as assembly:
         assembly.loads = [x for x in assembly.loads if x.id != inp.id] + [inp]
@@ -553,7 +616,7 @@ class RemoveIn(Model):
     destructive=True,
     stage=Stage.MECH_DESIGN,
 )
-def assembly_remove(ctx: ToolContext, inp: RemoveIn) -> AssemblyOut:
+def assembly_remove(ctx: ToolContext, inp: RemoveIn) -> AssemblyEditOut:
     """Remove an instance, joint, actuator or load, along with everything that refers to it. The part itself
     stays in the project."""
     with ctx.project.edit_assembly() as a:

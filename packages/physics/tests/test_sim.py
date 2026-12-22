@@ -493,3 +493,22 @@ def test_a_lowered_safety_factor_is_reported():
     lowered = run(arm(6), LIFT.model_copy(update={"safety_factor": 1.2}))
     assert "safety factor was lowered to 1.2" in lowered.assumptions[0]
     assert not any("lowered" in a for a in run(arm(6)).assumptions)
+
+
+@pytest.mark.parametrize(("speed", "ramp"), [(60, 0.2), (300, 0.1), (90, 0.02)])
+def test_friction_and_damping_leave_no_position_error(speed: float, ramp: float):
+    """Time stepping once stopped joints 0.007 deg short, so it could miss a range equal to its limits."""
+    assembly = arm(6, torque_speed_curve=line(5, 3000))
+    tilt = next(j for j in assembly.joints if j.id == "tilt")
+    tilt.friction, tilt.damping = q("0.05 N*m"), q("0.05 N*m*s/rad")
+    move = Move(joint_id="tilt", to=q("0 deg"), speed=q(speed, "deg/s"), ramp=q(ramp, "s"))
+    result = run(assembly, LIFT.model_copy(update={"moves": [move]}))
+    assert abs(np.degrees(result.measures["tilt"].held_high)) < 1e-6
+
+
+def test_a_real_miss_is_not_rounded_away():
+    move = Move(joint_id="tilt", to=q("-0.02 deg"), speed=q("60 deg/s"))
+    result = run(arm(6), LIFT.model_copy(update={"moves": [move]}))
+    reached, how = result.measure("highest_position", "tilt", "ge")
+    assert reached == q("-0.02 deg")
+    assert "nearest 0.01 deg" in how

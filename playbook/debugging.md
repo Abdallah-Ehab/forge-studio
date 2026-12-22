@@ -25,6 +25,7 @@ After three failed attempts at the same problem, stop. Tell the user what you tr
 | Large spike at switch-off | No flyback path |
 | Part over its power rating | Linear regulator with a large voltage drop, MOSFET not fully on |
 | Motor draws no current | No stimulus on the controller pin, or the driver isn't enabled |
+| Peak or RMS measurement refused | The run simulates only an average there: measure the mean, or use the run's own checks |
 | Motor current over the driver limit | Stall current not considered, current limit not set |
 
 ## Mechanics

@@ -83,6 +83,9 @@ def test_stall_fix_and_g4(pan_tilt):
     assert geared["run"]["verdict"] == "pass", geared["failed"]
     assert not geared["run"]["markers"]
     design.set_tilt_motor(call)
+    # The limits equal the required range, so with friction the joints must still get all the way there.
+    for joint in ("pan", "tilt"):
+        call("assembly_update_joint", id=joint, friction=design.qty(0.02, "N*m"))
     final = call("mjsim_run_scenario", title="Full sweep", scenario=design.SWEEP, measurements=MEASUREMENTS)
     assert final["run"]["verdict"] == "pass", final["failed"]
     proven = {i for c in final["run"]["checks"] for i in c["requirement_ids"]}
@@ -347,12 +350,27 @@ def test_calculations_are_kept_as_evidence(call, store):
     peak = out["result"]["outputs"]["peak_torque"]
     run = store.load_run(out["run_id"])
     assert run.kind == "engcalc" and run.derivation[0].source
+    # A title tells the runs of two joints apart, and changes nothing else.
+    assert run.title == "Load torque (rotary)"
+    named = store.load_run(call("calc_load_torque", title="Tilt load torque", load=load)["run_id"])
+    assert named.title == "Tilt load torque"
+    assert (named.inputs_hash, named.parameters) == (run.inputs_hash, run.parameters)
     curve = call("calc_motor_curve", component_id=design.TILT_SERVO)
     sizing = call(
         "calc_motor_sizing", load_torque=peak, load_speed=design.qty(90, "deg/s"),
         torque_speed_curve=curve["points"], safety_factor=2,
     )  # fmt: skip
     assert sizing["verdict"] == "pass"
+    # The same by part id, without copying the curve.
+    asked = {"load_torque": peak, "load_speed": design.qty(90, "deg/s"), "safety_factor": 2}
+    by_id = call(
+        "calc_motor_sizing", component_id=design.TILT_SERVO, supply_voltage=design.qty(5, "V"), **asked
+    )
+    assert by_id["result"]["outputs"] == sizing["result"]["outputs"]
+    assert "NOT for 5 V" in by_id["result"]["assumptions"][0]
+    assert "4.8 V" in by_id["result"]["assumptions"][0]
+    with pytest.raises(ValidationFailed):
+        call("calc_motor_sizing", **asked)
     screw = {"kind": "lead_screw", "force": design.qty(20, "N"), "speed": design.qty(20, "mm/s"),
              "pitch_diameter": design.mm(7), "lead": design.mm(8), "friction_coefficient": 0.15}  # fmt: skip
     assert call("calc_drivetrain", drive=screw)["result"]["outputs"]["self_locking"] is False
@@ -363,9 +381,10 @@ def test_calculations_are_kept_as_evidence(call, store):
                 supply_voltage=design.qty(12, "V"))  # fmt: skip
     assert wire["result"]["outputs"]["awg"] == 20
     heat = call("calc_heat", power=design.qty(3, "W"), thermal_resistance=design.qty(10, "K/W"),
-                max_temperature=design.qty(50, "degC"))  # fmt: skip
+                max_temperature=design.qty(50, "degC"), title="Driver heat")  # fmt: skip
     assert heat["verdict"] == "fail"
-    assert [e.type for e in store.events.read()].count("calc.completed") == 6
+    assert store.load_run(heat["run_id"]).title == "Driver heat"
+    assert [e.type for e in store.events.read()].count("calc.completed") == 8
 
     steppers = call("actuator_list_options", kind="stepper")["actuators"][0]
     assert design.PAN_MOTOR in {p["id"] for p in steppers["parts"]}
