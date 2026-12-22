@@ -11,6 +11,8 @@ export interface Actuator {
   circuit_ref: string | null;
   control: "position" | "velocity" | "torque";
   gear_ratio: number;
+  /** At the motor shaft */
+  rotor_inertia: Quantity | null;
   gear_efficiency: number;
   /** Available torque against speed, by increasing speed */
   torque_speed_curve: TorqueSpeedPoint[];
@@ -20,11 +22,12 @@ export interface Actuator {
   max_speed: Quantity | null;
 }
 
+/** Append every chunk with the same `message_id`, the final one too. */
 export interface AgentMessage {
   text: string;
   /** Same id on every chunk of a streamed message */
   message_id: string | null;
-  /** False when `text` is a chunk to append */
+  /** False while more chunks follow */
   final: boolean;
 }
 
@@ -210,6 +213,8 @@ export interface Joint {
   ratio: number | null;
   /** screw: travel per driver revolution */
   lead: Quantity | null;
+  /** Couplings: play at the output, an angle for gear and belt, a length for screw */
+  backlash: Quantity | null;
   efficiency: number;
 }
 

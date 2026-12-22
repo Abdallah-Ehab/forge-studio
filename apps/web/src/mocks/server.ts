@@ -1,4 +1,5 @@
 import type { Fetcher } from '@/lib/api'
+import { PHASES } from '@/lib/labels'
 import type { SocketFactory, SocketLike } from '@/lib/socket'
 import type { Actor, Decision, EventType, ForgeEvent, Gate, Project, Proposal, Requirement } from '@/types/forge'
 import { mockGlb } from './parts'
@@ -121,15 +122,30 @@ export class MockServer {
       this.append('agent.tool_result', { ...call, ok: true, duration_s: 0.01, result: {}, error: null, truncated: false }, 'user')
       return json({ requirements })
     }
-    if (rest === 'gates' && path.endsWith('/reopen')) return json({ code: 'NotFound', message: 'The demo can’t go back to an earlier stage.', details: {} }, 404)
+    if (rest === 'gates' && path.endsWith('/reopen')) return this.reopen(name as Gate, body, json)
     if (rest === 'gates') return this.decide(name as Gate, body, json)
     return json({ code: 'NotFound', message: 'Not available in the demo.', details: {} }, 404)
+  }
+
+  private reopen(gate: Gate, b: Record<string, unknown>, json: (x: unknown, s?: number) => Response): Response {
+    const target = this.acts.findIndex((a) => a.gate === gate)
+    if (target < 0 || target >= this.act) return json({ code: 'Conflict', message: `${gate} is not approved, so it can't be reopened`, details: {} }, 409)
+    if (this.queue.length) return json({ code: 'Conflict', message: 'a design tool is still running; try again when it has finished', details: {} }, 409)
+    const stages = PHASES.map((p) => p.stages)
+    const d: Decision = { id: `dec-${this.log.length + 1}`, gate, decision: 'reopen', proposal_id: null, option_id: null, feedback: (b.feedback as string) ?? null, ts: new Date().toISOString(), actor: 'user', signature: 'demo' }
+    this.pending = null
+    this.append('gate.decided', d, 'user')
+    this.append('workflow.stage_changed', { from_stage: stages[this.act]!.at(-1)!, to_stage: stages[target]!.at(-1)!, reason: `${gate} reopened`, stale_stages: stages.slice(target + 1).flat() }, 'user')
+    // The demo has one script, so the agent builds the same stage again.
+    this.act = target
+    this.run(this.acts[target]!.steps.filter((s) => s.type !== 'project.created' && s.type !== 'user.message' && s.type !== 'workflow.stage_changed'))
+    return json(d)
   }
 
   private decide(gate: Gate, b: Record<string, unknown>, json: (x: unknown, s?: number) => Response): Response {
     const p = this.pending
     if (!p || p.gate !== gate || p.proposal.id !== b.proposal_id) {
-      return json({ code: 'ValidationFailed', message: 'This proposal is no longer the one waiting for approval.', details: {} }, 409)
+      return json({ code: 'Conflict', message: 'that proposal is not the one waiting for a decision', details: { pending_gate: p?.gate ?? null, pending_proposal_id: p?.proposal.id ?? null } }, 409)
     }
     const approve = b.decision === 'approve'
     if (!approve && !b.feedback) return json({ code: 'ValidationFailed', message: 'Feedback is required.', details: {} }, 422)

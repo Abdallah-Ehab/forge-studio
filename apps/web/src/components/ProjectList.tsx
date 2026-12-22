@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { errorText } from '@/lib/api'
 import { STAGE } from '@/lib/labels'
 import { api, openProject } from '@/state/studio'
 import type { Project } from '@/types/forge'
@@ -6,19 +7,25 @@ import type { Project } from '@/types/forge'
 export function ProjectList() {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [createError, setCreateError] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [idea, setIdea] = useState('')
   const load = useCallback(() => {
     api.projects().then((p) => { setProjects(p); setError(null) }, (e: Error) => setError(e.message))
   }, [])
-  useEffect(load, [load])
+  useEffect(() => {
+    load()
+    // Agents in other processes create projects too, and there's no event stream until one is open.
+    const timer = setInterval(() => { if (!document.hidden) load() }, 2000)
+    return () => clearInterval(timer)
+  }, [load])
   const open = (id: string) => { history.replaceState(null, '', `/?project=${encodeURIComponent(id)}`); openProject(id) }
   const create = async () => {
     try {
       const p = await api.createProject(name.trim(), idea.trim())
       open(p.id)
       if (idea.trim()) await api.sendMessage(p.id, idea.trim())
-    } catch (e) { setError(e instanceof Error ? e.message : 'The project wasn’t created.') }
+    } catch (e) { setCreateError(errorText(e, 'The project wasn’t created.')) }
   }
   return (
     <div className="graticule h-full overflow-y-auto">
@@ -31,6 +38,7 @@ export function ProjectList() {
             <input aria-label="Project name" className="field" placeholder="Project name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={100} />
             <button className="btn btn-main shrink-0" disabled={!name.trim()}>Create project</button>
           </div>
+          {createError && <p role="alert" className="mt-3 text-bad">{createError}</p>}
           <p className="mt-3 text-soft">Forge designs and simulates it with you, and stops for your approval at each stage.</p>
         </form>
         <section className="bg-screen">

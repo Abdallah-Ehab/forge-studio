@@ -53,7 +53,7 @@ const inst = (id: string, part_id: string, at: P3, rotation: [number, number, nu
   ({ id, part_id, transform: { translation: mm(at), rotation } })
 const joint = (id: string, kind: Joint['kind'], parent: string | null, child: string | null, at: P3, axis: P3, extra: Partial<Joint> = {}): Joint => ({
   id, kind, parent, child, origin: mm(at), axis, limits: null, damping: null,
-  friction: null, driver_joint_id: null, driven_joint_id: null, ratio: null, lead: null, efficiency: 1, ...extra,
+  friction: null, driver_joint_id: null, driven_joint_id: null, ratio: null, lead: null, backlash: null, efficiency: 1, ...extra,
 })
 const limit = (d: number) => ({ limits: { lower: Q(-d, 'degree'), upper: Q(d, 'degree') } })
 
@@ -88,7 +88,7 @@ export function mockAssembly(geared: boolean, n = 99): Assembly {
     ] : []),
   ].filter((j) => (!j.child || has.has(j.child)) && (!j.parent || has.has(j.parent)))
   const act = (id: string, joint_id: string, circuit_ref: string, gear_ratio: number): Assembly['actuators'][number] => ({
-    id, joint_id, kind: 'dc_brushed', component_id: 'demo-gearmotor', circuit_ref, control: 'position', gear_ratio,
+    id, joint_id, kind: 'dc_brushed', component_id: 'demo-gearmotor', circuit_ref, control: 'position', gear_ratio, rotor_inertia: null,
     gear_efficiency: gear_ratio > 1 ? 0.9 : 1, torque_speed_curve: [], max_force: null, max_speed: null,
   })
   const full = has.has('tilt_motor')

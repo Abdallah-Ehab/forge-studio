@@ -3,6 +3,7 @@ import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { assemblyBounds, explodeOffsets, partBox, transformMatrix } from '@/lib/kinematics'
+import { humanize } from '@/lib/labels'
 import { fmtQuantity, sig } from '@/lib/units'
 import { useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
@@ -71,7 +72,12 @@ export default function CadView() {
     return (i && partBox(view.parts[i.part_id])?.applyMatrix4(place(id))) ?? null
   }
   const dimBox = dims ? (selected ? boxOf(selected) : explode === 0 ? bounds : null) : null
-  const nameOf = (id: string) => view.parts[assembly.instances.find((i) => i.id === id)?.part_id ?? '']?.name ?? id
+  /** The part's name, plus the instance when the same part is used more than once. */
+  const nameOf = (id: string) => {
+    const part = assembly.instances.find((i) => i.id === id)?.part_id
+    const name = view.parts[part ?? '']?.name ?? id
+    return assembly.instances.filter((i) => i.part_id === part).length > 1 ? `${name} (${humanize(id).toLowerCase()})` : name
+  }
 
   if (!view.partOrder.length) return <Empty title="No parts yet">Each part will appear here as the agent makes it, after you approve a mechanism.</Empty>
   return (
@@ -107,7 +113,7 @@ export default function CadView() {
           {assembly.instances.map((i) => (
             <li key={i.id}><button onClick={() => useUi.getState().select({ kind: 'instance', id: i.id })}
               className={`flex items-center gap-1.5 rounded px-1.5 py-0.5 text-left ${selected === i.id ? 'bg-ink text-screen' : 'text-soft hover:text-ink'}`}>
-              {tones.get(i.id) === 'clash' && <Icon name="warn" size={13} className="text-bad" />}{view.parts[i.part_id]?.name ?? i.part_id}
+              {tones.get(i.id) === 'clash' && <Icon name="warn" size={13} className="text-bad" />}{nameOf(i.id)}
             </button></li>
           ))}
         </ul>

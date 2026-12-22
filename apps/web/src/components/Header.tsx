@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { errorText } from '@/lib/api'
 import { GATE, PHASES } from '@/lib/labels'
 import { api, closeProject, seekReplay, startReplay, stopReplay, toggleReplay, useStudio } from '@/state/studio'
 import type { Gate } from '@/types/forge'
@@ -32,6 +33,7 @@ export function Header({ mock }: { mock: boolean }) {
 function Phases() {
   const project = useStudio((s) => s.view.project)
   const pending = useStudio((s) => s.view.pending)
+  const replaying = useStudio((s) => s.replay !== null)
   const [reopening, setReopening] = useState<Gate | null>(null)
   if (!project) return null
   const current = pending ? PHASES.findIndex((p) => p.gate === pending.gate) : PHASES.findIndex((p) => p.stages.includes(project.stage))
@@ -45,8 +47,8 @@ function Phases() {
           return (
             <li key={p.label} aria-current={now ? 'step' : undefined} className="flex items-center text-sm whitespace-nowrap">
               {i > 0 && <span className={`mx-2 h-px w-5 ${done || now ? 'bg-ink' : 'bg-edge2'}`} />}
-              <button disabled={!done} onClick={() => setReopening(p.gate)} title={done ? 'Approved. Select to go back to this stage.' : undefined}
-                className={`flex items-center gap-1.5 disabled:cursor-default ${now ? 'font-semibold' : done ? 'enabled:hover:underline' : 'text-dim'}`}>
+              <button disabled={!done || replaying} onClick={() => setReopening(p.gate)} title={done && !replaying ? 'Approved. Select to reopen this stage.' : undefined}
+                className={`flex items-center gap-1.5 disabled:cursor-default ${now ? 'font-semibold' : done ? 'enabled:underline enabled:decoration-edge2 enabled:decoration-dotted enabled:underline-offset-4 enabled:hover:decoration-ink' : 'text-dim'}`}>
                 {done && <Icon name="check" size={14} className="text-good" />}
                 {now && pending && <span className="busy size-2 rounded-full bg-live" />}
                 {p.label}{now && pending && <span className="font-normal text-live">needs you</span>}
@@ -65,21 +67,23 @@ function Reopen({ gate, onClose }: { gate: Gate; onClose: () => void }) {
   const projectId = useStudio((s) => s.projectId)
   const [text, setText] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const opened = useRef(false)
   const submit = async () => {
+    setBusy(true)
     try { await api.reopen(projectId!, gate, text.trim()); onClose() }
-    catch (e) { setError(e instanceof Error ? e.message : 'The stage wasn’t reopened.') }
+    catch (e) { setError(errorText(e, 'The stage wasn’t reopened.')); setBusy(false) }
   }
   return (
     <dialog ref={(d) => { if (d && !opened.current) { opened.current = true; d.showModal() } }} onClose={onClose} aria-labelledby="reopen-title"
       className="m-auto w-full max-w-md rounded border border-edge2 bg-panel p-5 text-ink backdrop:bg-black/60">
       <form onSubmit={(e) => { e.preventDefault(); void submit() }}>
-        <h2 id="reopen-title" className="text-lg font-semibold">Go back to {GATE[gate].toLowerCase()}?</h2>
+        <h2 id="reopen-title" className="text-lg font-semibold">Reopen {GATE[gate].toLowerCase()}?</h2>
         <p className="mt-1 text-sm text-soft">You’ll need to approve this stage again. Everything made after it is kept, but marked out of date.</p>
         <label className="mt-3 block text-sm" htmlFor="reopen-why">What should change? (optional)</label>
         <textarea id="reopen-why" rows={2} className="field mt-1" value={text} onChange={(e) => setText(e.target.value)} />
         {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
-        <div className="mt-3 flex gap-2"><button className="btn btn-main">Reopen {GATE[gate].toLowerCase()}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+        <div className="mt-3 flex gap-2"><button className="btn btn-main" disabled={busy}>Reopen {GATE[gate].toLowerCase()}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
       </form>
     </dialog>
   )

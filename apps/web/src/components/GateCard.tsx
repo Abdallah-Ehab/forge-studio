@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApiError } from '@/lib/api'
+import { ApiError, errorText } from '@/lib/api'
 import { GATE } from '@/lib/labels'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
@@ -11,11 +11,27 @@ export function GateCard() {
   const pending = useStudio((s) => s.view.pending)
   const proposal = useStudio((s) => (pending ? s.view.proposals[pending.proposalId] : undefined))
   const replaying = useStudio((s) => s.replay !== null)
-  if (!pending || !proposal) return null
-  return <Card key={proposal.id} p={proposal} readOnly={replaying} />
+  // Kept outside the card, because the card it concerns closes as soon as the newer state arrives.
+  const [stale, setStale] = useState<string | null>(null)
+  return (
+    <>
+      {stale && !replaying && (
+        <div role="alert" data-testid="stale-notice" className="flex shrink-0 items-start gap-2 border-t border-bad bg-panel px-4 py-2.5 text-sm">
+          <Icon name="warn" className="mt-0.5 text-bad" />
+          <p className="flex-1">{stale}</p>
+          <button aria-label="Dismiss" className="text-soft hover:text-ink" onClick={() => setStale(null)}><Icon name="cross" size={14} /></button>
+        </div>
+      )}
+      {pending && proposal && <Card key={proposal.id} p={proposal} readOnly={replaying} onSend={() => setStale(null)} onStale={setStale} />}
+    </>
+  )
 }
 
-function Card({ p, readOnly }: { p: Proposal; readOnly: boolean }) {
+/** The server names the proposal that is really pending when it refuses a stale one. */
+const isStale = (e: unknown): boolean =>
+  e instanceof ApiError && e.status === 409 && typeof e.details === 'object' && e.details !== null && 'pending_proposal_id' in e.details
+
+function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean; onSend: () => void; onStale: (text: string) => void }) {
   const projectId = useStudio((s) => s.projectId)
   const runs = useStudio((s) => s.view.runs)
   const [option, setOption] = useState(p.recommended_option_id ?? p.options[0]!.id)
@@ -28,6 +44,7 @@ function Card({ p, readOnly }: { p: Proposal; readOnly: boolean }) {
     if (!projectId) return
     setBusy(true)
     setError(null)
+    onSend()
     try {
       await api.decide(projectId, p.gate, decision === 'approve'
         ? { decision, proposal_id: p.id, option_id: option }
@@ -35,9 +52,8 @@ function Card({ p, readOnly }: { p: Proposal; readOnly: boolean }) {
       // The card closes when the gate.decided event arrives, so it never shows a decision the server didn't record.
     } catch (e) {
       setBusy(false)
-      setError(e instanceof ApiError && e.status === 409
-        ? 'This proposal was replaced or already decided. Nothing was approved. Wait for the latest version to appear here.'
-        : e instanceof Error ? e.message : 'The decision wasn’t saved.')
+      if (isStale(e)) onStale(`Your decision on “${p.title}” wasn’t saved, because that proposal had already been decided or replaced.`)
+      else setError(errorText(e, 'The decision wasn’t saved.'))
     }
   }
   const view = () => {

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { ParamTable } from '@/components/Inspector'
 import { Empty, Icon, Reading } from '@/components/ui'
+import { errorText } from '@/lib/api'
 import { fmtScalar, parseQuantity } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
@@ -43,6 +44,8 @@ function Table({ requirements }: { requirements: Requirement[] }) {
   const projectId = useStudio((s) => s.projectId)
   const lock = useLock()
   const [draft, setDraft] = useState<Requirement[] | null>(null)
+  /** The list the draft was made from, to notice when the agent changes it meanwhile. */
+  const [from, setFrom] = useState(requirements)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   useEffect(() => { if (lock) setDraft(null) }, [lock])
@@ -54,7 +57,7 @@ function Table({ requirements }: { requirements: Requirement[] }) {
       await api.callTool(projectId!, 'requirements_set', { requirements: rows })
       setDraft(null)
       setError(null)
-    } catch (e) { setError(e instanceof Error ? e.message : 'The requirements weren’t saved.') }
+    } catch (e) { setError(errorText(e, 'The requirements weren’t saved.')) }
     setBusy(false)
   }
   const add = () => {
@@ -71,10 +74,11 @@ function Table({ requirements }: { requirements: Requirement[] }) {
             <button className="btn btn-main" disabled={busy || rows.some((r) => !r.text.trim())} onClick={() => void save()}>Save requirements</button>
             <button className="btn" disabled={busy} onClick={() => { setDraft(null); setError(null) }}>Discard edits</button>
           </>
-        ) : !lock && <button className="btn" onClick={() => setDraft(requirements)}>Edit</button>}
+        ) : !lock && <button className="btn" onClick={() => { setFrom(requirements); setDraft(requirements) }}>Edit</button>}
         {lock && <p className="text-sm text-soft">{lock}</p>}
       </div>
       {error && <p role="alert" className="mt-2 text-sm text-bad">{error}</p>}
+      {draft && !busy && from !== requirements && <p role="status" className="mt-2 text-sm text-warn">The agent changed the requirements while you were editing. Saving replaces its version with yours.</p>}
       <table className="mt-3 w-full border-collapse text-sm">
         <thead className="text-left text-soft">
           <tr className="border-b border-edge2"><th className="py-1.5 pr-3 font-medium">Requirement</th><th className="w-52 pr-3 font-medium">Target</th><th className="w-28 pr-3 font-medium">Priority</th><th className="w-28 font-medium">From</th>{draft && <th className="w-8"><span className="sr-only">Remove</span></th>}</tr>

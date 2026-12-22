@@ -16,7 +16,7 @@ export default defineConfig({
   webServer: {
     command: 'pnpm exec vite build && pnpm exec vite preview --host 127.0.0.1 --port 5183 --strictPort',
     url: 'http://127.0.0.1:5183',
-    reuseExistingServer: true,
+    reuseExistingServer: false, // never test a stale build
     timeout: 120_000,
   },
 })

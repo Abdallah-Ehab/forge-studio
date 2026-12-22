@@ -25,7 +25,7 @@ function Fitted({ object }: { object: Object3D }) {
   useEffect(() => {
     const b = new Box3().setFromObject(copy)
     const c = b.getCenter(new Vector3())
-    camera.position.copy(c).add(new Vector3(0.9, 0.5, 1).normalize().multiplyScalar(b.getSize(new Vector3()).length() * 2))
+    camera.position.copy(c).add(new Vector3(0.9, 0.5, 1).normalize().multiplyScalar(b.getSize(new Vector3()).length() * 1.75))
     camera.lookAt(c)
     invalidate()
   }, [copy, camera, invalidate])

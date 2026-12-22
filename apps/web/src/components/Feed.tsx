@@ -24,6 +24,7 @@ const Row = memo(function Row({ item, run }: { item: FeedItem; run?: RunView }) 
               : item.status === 'ok' ? <Icon name="check" className="text-dim" /> : <Icon name="cross" className="text-bad" />}
             <span className={item.status === 'running' ? 'text-live' : 'text-soft'}>{item.title}</span>
             <span className="truncate text-dim">{detail}</span>
+            {item.by === 'user' && <span className="ml-auto shrink-0 text-dim">You</span>}
             {item.status === 'running' && item.progress !== undefined && <span className="ml-auto font-read text-xs">{Math.round(item.progress * 100)}%</span>}
           </summary>
           {item.error && <p className="ml-7 text-bad">{item.error.message}</p>}

@@ -36,8 +36,9 @@ export function ParamTable({ params }: { params: Params }) {
 
 /** The circuit run whose values the inspector shows: the one open in the circuit view. */
 function useSpiceRun(): RunView | undefined {
+  const open = useUi((s) => s.spiceRun)
   return useStudio((s) => {
-    const id = useUi.getState().spiceRun ?? s.view.runOrder.findLast((r) => isSpice(s.view.runs[r]!.run))
+    const id = open ?? s.view.runOrder.findLast((r) => isSpice(s.view.runs[r]!.run))
     return id ? s.view.runs[id] : undefined
   })
 }

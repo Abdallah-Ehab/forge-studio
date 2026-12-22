@@ -164,7 +164,12 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         if (p && d.decision !== 'reopen') {
           s.proposals[p.id] = { ...p, status: d.decision === 'approve' ? 'approved' : 'rejected' }
         }
-        if (s.pending?.gate === d.gate) s.pending = null
+        if (s.pending && (d.decision === 'reopen' ? s.pending.gate >= d.gate : s.pending.gate === d.gate)) {
+          // Reopening an earlier gate also withdraws a later proposal that was waiting.
+          const open = s.proposals[s.pending.proposalId]
+          if (open?.status === 'pending') s.proposals[open.id] = { ...open, status: 'superseded' }
+          s.pending = null
+        }
         if (s.project && d.decision !== 'reject') {
           const approved = { ...s.project.approved_gates }
           if (d.decision === 'approve') approved[d.gate] = d.id

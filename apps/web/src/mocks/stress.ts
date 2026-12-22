@@ -47,7 +47,7 @@ export function stressSteps(): Step[] {
     instances.push({ id: `p${i}`, part_id: kinds[i % kinds.length]!, transform: { translation: at, rotation: [1, 0, 0, 0] } })
     joints.push({
       id: `j${i}`, kind: 'revolute', parent: null, child: `p${i}`, origin: at, axis: [0, 0, 1], limits: null, damping: null, friction: null,
-      driver_joint_id: null, driven_joint_id: null, ratio: null, lead: null, efficiency: 1,
+      driver_joint_id: null, driven_joint_id: null, ratio: null, lead: null, backlash: null, efficiency: 1,
     })
   }
   return [

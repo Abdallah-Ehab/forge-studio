@@ -6,6 +6,19 @@ export class ApiError extends Error {
   }
 }
 
+/** What went wrong, including the list of problems the server found, if any. */
+export function errorText(e: unknown, fallback: string): string {
+  if (!(e instanceof Error) || !e.message) return fallback
+  const d = e instanceof ApiError ? (e.details as { problems?: unknown; errors?: unknown } | null | undefined) : null
+  const list = Array.isArray(d?.problems) ? d.problems : Array.isArray(d?.errors) ? d.errors : []
+  const lines = list.flatMap((x: unknown) => {
+    if (typeof x === 'string') return [x]
+    const { loc, msg } = (x ?? {}) as { loc?: unknown[]; msg?: string }
+    return msg ? [loc?.length ? `${loc.join('.')}: ${msg}` : msg] : []
+  })
+  return lines.length ? `${e.message}: ${lines.join('; ')}` : e.message
+}
+
 export type Fetcher = (path: string, init?: RequestInit) => Promise<Response>
 
 export interface DecisionBody {
