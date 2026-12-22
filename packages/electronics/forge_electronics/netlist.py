@@ -134,7 +134,6 @@ class Netlist:
     """(ref, pin) to the channel with its current, and the sign to apply. Covers every connected pin."""
     ground: str
     assumptions: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
 
 
 def _num(value: float) -> str:
@@ -169,7 +168,6 @@ class _Builder:
         self.models: dict[str, str] = {}
         self.libraries: set[str] = set()
         self.assumptions: list[str] = []
-        self.warnings: list[str] = []
         self.pin_channels: dict[tuple[str, str], tuple[str, float]] = {}
         self.currents: dict[str, str | None] = {}
         words = _Names()
@@ -273,7 +271,6 @@ class _Builder:
             pin_channels=self.pin_channels,
             ground=self.ground,
             assumptions=self.assumptions,
-            warnings=self.warnings,
         )
 
     def _component(self, instance: ComponentInstance) -> None:

@@ -193,7 +193,7 @@ def test_dc_driver_runs_a_motor_both_ways(run: Run, driver: str) -> None:
         current = waves.channels["I(M1)"] * (1 if forward else -1)
         # Once up to speed the motor takes its no-load current, 0.1 A.
         assert float(current[-1]) == pytest.approx(0.1, rel=0.05)
-        assert last(waves, "V(A)") - last(waves, "V(B)") > 4 if forward else True
+        assert (last(waves, "V(A)") - last(waves, "V(B)")) * (1 if forward else -1) > 4
 
 
 def test_motor_starts_at_stall_current(run: Run) -> None:
@@ -225,11 +225,15 @@ def test_averaged_and_switching_models_agree(run: Run) -> None:
 
 
 @pytest.mark.parametrize(
-    ("driver", "modes", "steps"),
-    [("pololu-a4988-carrier", "", 1), ("pololu-a4988-carrier", "MS1 MS2", 8)]
-    + [("pololu-drv8825-carrier", "", 1), ("pololu-drv8825-carrier", "MODE0 MODE1", 8)],
+    ("driver", "modes", "steps", "motor_id"),
+    [
+        ("pololu-a4988-carrier", "", 1, "pololu-1200"),
+        ("pololu-a4988-carrier", "MS1 MS2", 8, "pololu-1209"),
+        ("pololu-drv8825-carrier", "", 1, "pololu-1474"),
+        ("pololu-drv8825-carrier", "MODE0 MODE1", 8, "pololu-1200"),
+    ],
 )
-def test_stepper_driver_steps(run: Run, driver: str, modes: str, steps: int) -> None:
+def test_stepper_driver_steps(run: Run, driver: str, modes: str, steps: int, motor_id: str) -> None:
     """After 2 full steps the phase currents have turned half a cycle, whatever the microstepping."""
     a4988 = "a4988" in driver
     motor = {"A+": "1A", "A-": "1B", "B+": "2A", "B-": "2B"}
@@ -242,7 +246,7 @@ def test_stepper_driver_steps(run: Run, driver: str, modes: str, steps: int) -> 
             "PS2": supply("3.3 V"),
             "U1": ("esp32-devkitc-32e", {}),
             "U2": (driver, {"current_limit": q("1 A")}),
-            "M1": ("pololu-1200", {}),
+            "M1": (motor_id, {}),
         },
         {
             "GND": f"PS1.V- PS2.V- U1.GND U2.GND U2.{'ENABLE' if a4988 else 'ENBL'}",
@@ -305,6 +309,9 @@ def test_parts_without_data_say_what_is_missing() -> None:
         {"PS1": supply("12 V"), "U1": ("tmc2209-stepstick", {})},
         {"VM": "PS1.V+ U1.VM", "GND": "PS1.V- U1.GND"},
     )
+    for motor in ("robotis-xl430-w250-t", "iflight-gm4108h-120t", "actuonix-l16-100-63-12-p"):
+        with pytest.raises(ValidationFailed, match=f"{motor}.*no simulation model"):
+            build_netlist(build({"PS1": supply("12 V"), "M1": (motor, {})}, {"GND": "PS1.V-"}), op)
     with pytest.raises(ValidationFailed, match="tmc2209-stepstick.*no simulation model"):
         build_netlist(c, op)
 

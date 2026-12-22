@@ -88,7 +88,7 @@ def pan_tilt() -> Circuit:
     add_component(c, "capacitor-ceramic-generic", "C3", q("100 nF"))
     add_component(c, "pololu-drv8825-carrier", "U3", params={"current_limit": q("1 A")})
     add_component(c, "capacitor-electrolytic-generic", "C4", q("100 uF"))
-    add_component(c, "pololu-1200", "M1")
+    add_component(c, "stepperonline-17hs19-2004s1", "M1")
     add_component(c, "towerpro-mg996r", "M2")
     add_component(c, "capacitor-electrolytic-generic", "C5", q("470 uF"))
     wire(

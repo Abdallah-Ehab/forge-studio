@@ -4,10 +4,12 @@ The model's tool calls go through MCP. The user acts through REST only: that is 
 """
 
 import asyncio
+import importlib.util
 import json
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import httpx
@@ -17,7 +19,19 @@ from forge_core.store import ProjectStore, Workspace
 from forge_orchestrator import Limits, serve
 from forge_orchestrator.fake import ScriptedProvider, Step, say
 from forge_orchestrator.llm import Message
-from forge_tools import all_tools
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "pan-tilt"
+
+
+def load(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+circuit_design = load(EXAMPLE / "electronics" / "circuit_design.py")
 
 PROMPT = "Design a pan-tilt mount for a 300 g camera, at least 60 deg/s, 12 V, with an ESP32."
 
@@ -31,15 +45,7 @@ REQUIREMENTS = [
         "comparator": "ge",
         "source": "user",
     },
-    {
-        "id": "rail-5v",
-        "text": "The 5 V rail stays within 5 %",
-        "category": "constraint",
-        "metric": "5 V rail",
-        "target": {"value": 5, "unit": "V"},
-        "tolerance": {"value": 5, "unit": "%"},
-        "tags": ["electrical"],
-    },
+    *circuit_design.REQUIREMENTS,
 ]
 
 
@@ -50,9 +56,37 @@ def concept(title: str) -> dict[str, Any]:
             {"id": "servo", "title": "Two servos", "pros": ["cheap"], "cons": ["pan range is limited"]},
             {"id": "mixed", "title": "Stepper pan, servo tilt", "pros": ["full pan"], "cons": ["heavier"]},
         ],
-        "recommended_option_id": "mixed",
+        "recommended_option_id": "servo",
         "assumptions": ["The camera's centre of mass is within 10 mm of the tilt axis"],
     }
+
+
+def circuit(run_ids: list[str]) -> dict[str, Any]:
+    return {
+        "title": "Circuit",
+        "options": [{"id": "circuit", "title": "12 V supply, DRV8825 for pan, MG996R for tilt"}],
+        "recommended_option_id": "circuit",
+        "evidence_run_ids": run_ids,
+        "assumptions": ["Heat and electrical noise aren't simulated"],
+    }
+
+
+def calls_of(build: Callable[[Any], Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The tool calls an example design makes, for the model to make instead."""
+    calls: list[tuple[str, dict[str, Any]]] = []
+    build(lambda name, /, **args: calls.append((name, args)) or {})
+    return calls
+
+
+def results(messages: Sequence[Message]) -> list[dict[str, Any]]:
+    assert not [r.text for r in messages[-1].tool_results if r.is_error]
+    return [json.loads(r.text) for r in messages[-1].tool_results]
+
+
+def propose_with_run(messages: Sequence[Message]) -> Any:
+    run = results(messages)[-1]["run"]
+    assert run["verdict"] == "pass"
+    return say("Every check passes.", ("proposal_create", circuit([run["id"]])))
 
 
 def submit(messages: Sequence[Message]) -> Any:
@@ -73,7 +107,7 @@ class User:
                 "idle"
             )
 
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(60):
             while not idle():
                 await asyncio.sleep(0.02)
             before = idle()
@@ -108,8 +142,8 @@ async def studio(tmp_path: Path, model: ScriptedProvider) -> AsyncIterator[User]
             await asyncio.gather(agent, return_exceptions=True)
 
 
-async def test_concept_gate(tmp_path: Path) -> None:
-    """G1: propose, get rejected with feedback, revise, get approved, and only then move on."""
+async def test_concept_and_circuit_gates(tmp_path: Path) -> None:
+    """G1: propose, get rejected with feedback, revise. G2: refused without evidence, then simulate."""
     too_early = ("cad_create_part", {"part_id": "base", "name": "Base", "generator": "plate"})
     steps: list[Step] = [
         say("First the requirements.", ("requirements_set", {"requirements": REQUIREMENTS})),
@@ -118,7 +152,13 @@ async def test_concept_gate(tmp_path: Path) -> None:
         submit,
         say("I'll compare the noise too.", ("proposal_create", concept("Concepts, with noise"))),
         submit,
-        say("Next, the circuit."),
+        say("Next, the circuit.", *calls_of(circuit_design.build), ("circuit_validate", {})),
+        say("", ("proposal_create", circuit([]))),
+        submit,
+        say("It needs a simulation.", *calls_of(circuit_design.simulate)),
+        propose_with_run,
+        submit,
+        say("Next, the motors."),
     ]
     model = ScriptedProvider(steps)
     async with studio(tmp_path, model) as user:
@@ -128,35 +168,29 @@ async def test_concept_gate(tmp_path: Path) -> None:
 
         await user.decide("G1", "reject", feedback="Which one is quieter?")
         assert "Which one is quieter?" in model.seen[4][-1].text
-        await user.decide("G1", "approve", option_id="servo")
-        assert "Chosen option: servo" in model.seen[6][-1].text
+        await user.decide("G1", "approve", option_id="mixed")  # not the recommended one
+        assert "Chosen option: mixed" in model.seen[6][-1].text
 
+        built = results(model.seen[7])
+        assert built[-1]["ok"], built[-1]["issues"]
+        refused = model.seen[9][-1].tool_results[0]
+        assert refused.is_error and "not enough evidence for G2" in refused.text
+
+        await user.decide("G2", "approve")
+        assert len(model.seen) == len(steps)
         project = (await user.http.get(f"/api/projects/{user.store.id}")).json()
-        assert project["stage"] == "ELECTRONICS_DESIGN" and list(project["approved_gates"]) == ["G1"]
+        assert project["stage"] == "ACTUATION_SELECTION"
+        assert set(project["approved_gates"]) == {"G1", "G2"}
 
         events = list(user.store.events.read())
-        decided = [e for e in events if e.type == "gate.decided"]
-        assert [(e.actor, e.data["decision"]) for e in decided] == [("user", "reject"), ("user", "approve")]
-        assert {
-            e.actor for e in events if e.type == "agent.tool_call" and e.data["name"] != "project_create"
-        } == {"agent"}
+        decided = [(e.actor, e.data["gate"], e.data["decision"]) for e in events if e.type == "gate.decided"]
+        assert decided == [("user", "G1", "reject"), ("user", "G1", "approve"), ("user", "G2", "approve")]
+        by_agent = [e for e in events if e.type == "agent.tool_call" and e.data["name"] != "project_create"]
+        assert {e.actor for e in by_agent} == {"agent"}
         assert [e.data["code"] for e in events if e.type == "error"] == []
 
 
-# What the rest of the run needs: G2 (circuit), G3 (actuation), G4 (a stall, a gearbox, a passing run).
-STILL_NEEDED = {
-    "circuit_add_component",
-    "circuit_connect",
-    "circuit_validate",
-    "spice_run",
-    "calc_load_torque",
-    "calc_motor_sizing",
-    "mjsim_build_model",
-    "mjsim_run_scenario",
-}
-
-
-@pytest.mark.xfail(strict=True, reason="G2-G4 can't be driven before the tools of E8 and X7 exist")
-def test_the_tools_for_the_remaining_gates_exist() -> None:
-    """A reminder, not the A6 acceptance test: once this passes, script G2 to G4 here."""
-    assert STILL_NEEDED <= {spec.name for spec in all_tools()}
+@pytest.mark.xfail(strict=True, reason="G3 and G4 aren't scripted: they wait for X7")
+def test_all_four_gates() -> None:
+    """Replace this with the rest of the run: motor choice, a stall, a gearbox, a passing simulation."""
+    pytest.fail("not written yet")

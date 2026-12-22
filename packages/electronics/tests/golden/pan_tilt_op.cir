@@ -61,12 +61,12 @@ x_u3_model x_u3_vmot x_u3_gnd x_u3_b2 x_u3_b1 x_u3_a1 x_u3_a2 x_u3_fault x_u3_en
 vs_c4_p n_12v x_c4_p 0
 c_c4 x_c4_p x_c4_esr 0.0001
 r_c4_esr x_c4_esr 0 0.1
-* M1 pololu-1200
+* M1 stepperonline-17hs19-2004s1
 vs_m1_ap n_pan_a1 x_m1_ap 0
 vs_m1_an n_pan_a2 x_m1_an 0
 vs_m1_bp n_pan_b1 x_m1_bp 0
 vs_m1_bn n_pan_b2 x_m1_bn 0
-x_m1_model x_m1_ap x_m1_an x_m1_bp x_m1_bn forge_stepper RW=3.3 LW=0.0028
+x_m1_model x_m1_ap x_m1_an x_m1_bp x_m1_bn forge_stepper RW=1.6 LW=0.003
 * M2 towerpro-mg996r
 vs_m2_sig n_tilt_sig x_m2_sig 0
 vs_m2_vcc n_5v x_m2_vcc 0
