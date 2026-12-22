@@ -3,11 +3,11 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, openTab, painted, test } from './helpers'
-import { BASE, BIN, ForgeServer } from './server'
+import { BASE, BIN, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
 test.beforeAll(async () => {
-  test.setTimeout(150_000)
+  test.setTimeout(START_MS + 150_000)
   server = await ForgeServer.create()
   await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed.py')], { env: server.env })
   await server.start()

@@ -8,6 +8,9 @@ export const PORT = Number(process.env.FORGE_E2E_LIVE_PORT ?? 5185)
 export const BASE = `http://127.0.0.1:${PORT}`
 export const BIN = join(import.meta.dirname, '../../../../.venv/bin')
 
+/** How long `forge serve` may take to answer. It needs a few seconds, but over 30 on a very busy machine. */
+export const START_MS = 90_000
+
 const exited = (p: ChildProcess) => new Promise<void>((done) => { if (p.exitCode !== null || p.signalCode) done(); else p.once('exit', () => done()) })
 
 /** A real `forge serve` on temporary folders. The signing key is there too, so tests never touch the user's. */
@@ -28,7 +31,7 @@ export class ForgeServer {
       ? [join(BIN, 'python'), [join(import.meta.dirname, 'serve.py')], { ...this.env, FORGE_E2E_DIST: resolve(import.meta.dirname, '../..', dist) }]
       : [join(BIN, 'forge'), [], this.env]
     this.proc = spawn(cmd, [...args, 'serve', '--port', String(PORT)], { env, stdio: 'ignore' })
-    await expect.poll(() => fetch(`${BASE}/api/projects`).then((r) => r.status, () => 0), { timeout: 30_000 }).toBe(200)
+    await expect.poll(() => fetch(`${BASE}/api/projects`).then((r) => r.status, () => 0), { timeout: START_MS }).toBe(200)
   }
   async stop(): Promise<void> {
     if (!this.proc) return

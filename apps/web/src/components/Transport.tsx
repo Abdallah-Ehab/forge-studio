@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { markerTime } from '@/lib/markers'
 import { si } from '@/lib/units'
 import type { Playback } from '@/state/playback'
 import type { SimMarker } from '@/types/forge'
@@ -6,7 +7,8 @@ import { Icon } from './ui'
 
 const SPEEDS = [0.05, 0.1, 0.25, 0.5, 1, 2, 4]
 
-export function Transport({ playback, markers = [] }: { playback: Playback; markers?: SimMarker[] }) {
+/** `jumpTo` gives the time to open for a marker, when that isn't the marker's own time. */
+export function Transport({ playback, markers = [], jumpTo = markerTime }: { playback: Playback; markers?: SimMarker[]; jumpTo?: (m: SimMarker) => number }) {
   const s = playback.use()
   const slider = useRef<HTMLInputElement>(null)
   const time = useRef<HTMLSpanElement>(null)
@@ -38,9 +40,9 @@ export function Transport({ playback, markers = [] }: { playback: Playback; mark
         <input ref={slider} type="range" aria-label="Time" min={0} step="any" defaultValue={0} className="block w-full accent-ink"
           onChange={(e) => { playback.pause(); playback.seek(Number(e.target.value)) }} />
         {markers.map((m) => {
-          const t = m.t.unit === 'ms' ? m.t.value / 1000 : m.t.value
+          const t = markerTime(m)
           return (
-            <button key={`${m.kind}${t}`} data-testid="marker" title={`${m.message}, ${si(t, 's')}`} onClick={() => { playback.pause(); playback.seek(t) }}
+            <button key={`${m.kind}${t}`} data-testid="marker" title={`${m.message}, ${si(t, 's')}`} onClick={() => { playback.pause(); playback.seek(jumpTo(m)) }}
               className="absolute -top-3.5 -translate-x-1/2 text-bad" style={{ left: `calc(8px + (100% - 16px) * ${Math.min(1, t / d)})` }}>
               <Icon name="warn" size={14} /><span className="sr-only">{m.message}</span>
             </button>

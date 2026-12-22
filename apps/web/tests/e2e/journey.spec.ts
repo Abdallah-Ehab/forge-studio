@@ -2,11 +2,11 @@
 // and a user who approves every gate in the browser. The agent waits after each call, so the page is checked as it goes.
 import { Agent, type Step } from './agent'
 import { expect, openTab, painted, test } from './helpers'
-import { BASE, ForgeServer } from './server'
+import { BASE, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
 let agent: Agent | undefined
-test.beforeAll(async () => { server = await ForgeServer.create(); await server.start() })
+test.beforeAll(async () => { test.setTimeout(START_MS + 60_000); server = await ForgeServer.create(); await server.start() })
 test.afterAll(async () => { agent?.stop(); await server?.remove() })
 
 test('a design goes from requirements through G4, live', async ({ page }) => {

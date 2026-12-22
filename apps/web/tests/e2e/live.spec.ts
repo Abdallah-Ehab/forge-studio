@@ -10,12 +10,13 @@ import { applyEvents, initialState } from '../../src/state/reducer'
 import type { ForgeEvent } from '../../src/types/forge'
 import { Agent } from './agent'
 import { expect, lastSeq, openTab, test } from './helpers'
-import { BASE, BIN, ForgeServer } from './server'
+import { BASE, BIN, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
 let agent: Agent
 
 test.beforeAll(async () => {
+  test.setTimeout(START_MS + 60_000)
   server = await ForgeServer.create()
   await server.start()
   agent = await Agent.start(server)
@@ -186,6 +187,7 @@ test('M1: after G1 the reference circuit appears part by part, and its real curr
 test.describe('server restart', () => {
   test.use({ allowErrors: [/WebSocket connection to|Failed to load resource/] })
   test('the page catches up after the server restarts', async ({ page }) => {
+    test.setTimeout(START_MS + 60_000)
     const id = await newProject('Restart')
     await page.goto(`${BASE}/?project=${id}`)
     await expect(page.getByTestId('connection')).toHaveText('Live')

@@ -8,6 +8,7 @@ import { Empty, Icon, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
 import { assemblyBounds, jointPositions, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
+import { shownFrom } from '@/lib/markers'
 import { si } from '@/lib/units'
 import { motionPlayback } from '@/state/playback'
 import type { RunView } from '@/state/reducer'
@@ -56,7 +57,7 @@ export default function MotionView() {
           <Pane key={r.run.id} r={r} frames={frameStore.get(r.run.id)} version={version} view={shared} fitKey={fitKey} titled={!!b} motor={motor} onMotor={setMotor} />
         ))}
       </div>
-      <Transport playback={motionPlayback} markers={[...(b?.run.markers ?? []), ...a.run.markers]} />
+      <Transport playback={motionPlayback} markers={[...(b?.run.markers ?? []), ...a.run.markers]} jumpTo={(m) => shownFrom(m, b?.run.markers.includes(m) ? fb : fa)} />
     </div>
   )
 }
@@ -78,7 +79,7 @@ function Pane({ r, frames, version, view, fitKey, titled, motor, onMotor }: {
         <MotionScene assembly={assembly} r={r} frames={frames} view={view} fitKey={fitKey} />
         {titled && <p className="absolute top-3 left-3 flex items-center gap-2 rounded bg-panel px-2.5 py-1 text-sm font-semibold"><VerdictMark run={run} />{run.title}<span className="font-normal text-soft">{verdictText(run)}</span></p>}
         {!titled && <div className="absolute right-3 bottom-3 max-h-[80%] w-64 space-y-2 overflow-y-auto">{gauges}</div>}
-        <Marker r={r} />
+        <Marker r={r} frames={frames} version={version} />
       </div>
       {/* Two scenes side by side are too narrow to put the gauges over them. */}
       {titled && <div className="grid max-h-44 shrink-0 grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2 overflow-y-auto border-t border-edge p-2">{gauges}</div>}
@@ -141,15 +142,16 @@ export function TorqueGauge({ a, frames, version, active, onPick }: { a: Actuato
   )
 }
 
-function Marker({ r }: { r: RunView }) {
+function Marker({ r, frames, version }: { r: RunView; frames: RunFrames; version: number }) {
   const el = useRef<HTMLParagraphElement>(null)
   const { markers } = r.run
+  const shown = useMemo(() => markers.map((m) => ({ m, from: shownFrom(m, frames) })), [markers, frames, version]) // eslint-disable-line
   useEffect(() => motionPlayback.onTick((t) => {
-    const hit = markers.findLast((m) => t >= (m.t.unit === 'ms' ? m.t.value / 1000 : m.t.value))
+    const hit = shown.findLast((x) => t >= x.from)?.m
     if (!el.current) return
     el.current.hidden = !hit
     el.current.textContent = hit?.message ?? ''
-  }), [markers])
+  }), [shown])
   return <p ref={el} hidden data-testid="stall-note" className="absolute bottom-3 left-3 max-w-60 rounded bg-bad px-3 py-1.5 text-sm font-semibold text-screen" />
 }
 
