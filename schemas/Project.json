@@ -57,6 +57,16 @@
       "title": "Id",
       "type": "string"
     },
+    "kind": {
+      "default": "full",
+      "description": "Approved with the concept, at G1",
+      "enum": [
+        "full",
+        "circuit"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
     "llm_config": {
       "anyOf": [
         {
@@ -133,6 +143,7 @@
     "id",
     "name",
     "description",
+    "kind",
     "stage",
     "created_at",
     "updated_at",

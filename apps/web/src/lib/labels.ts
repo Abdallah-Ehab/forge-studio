@@ -1,5 +1,7 @@
-import type { Gate, Stage } from '@/types/forge'
+import type { Gate, Project, Stage } from '@/types/forge'
 import { fmtQuantity, isQuantity } from './units'
+
+export type ProjectKind = Project['kind']
 
 export const STAGE: Record<Stage, string> = {
   INTAKE: 'Intake', REQUIREMENTS: 'Requirements', CONCEPT: 'Concept', ELECTRONICS_DESIGN: 'Circuit design',
@@ -16,6 +18,9 @@ export const PHASES: { label: string; stages: Stage[]; gate: Gate | null }[] = [
   { label: 'Final design', stages: ['MECH_DESIGN', 'MECH_SIM'], gate: 'G4' },
   { label: 'Build files', stages: ['OUTPUTS'], gate: null },
 ]
+
+/** The phases of this project. A circuit project ends after the circuit. */
+export const phasesOf = (kind: ProjectKind | undefined) => PHASES.filter((p) => kind !== 'circuit' || (p.gate !== 'G3' && p.gate !== 'G4'))
 
 /** A short plain summary of a tool call's inputs: "C1, demo-capacitor". */
 export function describeArgs(args: Record<string, unknown>): string {

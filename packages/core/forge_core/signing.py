@@ -37,7 +37,10 @@ def _key() -> bytes:
 
 
 def _signature(project_id: str, decision: Decision) -> str:
-    data = {"project_id": project_id, "decision": decision.model_dump(mode="json", exclude={"signature"})}
+    fields = decision.model_dump(mode="json", exclude={"signature"})
+    if decision.kind is None:
+        del fields["kind"]  # decisions from before this field existed stay valid
+    data = {"project_id": project_id, "decision": fields}
     return hmac.new(_key(), json.dumps(data, sort_keys=True).encode(), hashlib.sha256).hexdigest()
 
 

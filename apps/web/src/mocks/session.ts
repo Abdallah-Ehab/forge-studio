@@ -61,7 +61,7 @@ export const requirements: Requirement[] = [
 const option = (id: string, title: string, summary: string, params: Params, pros: string[], cons: string[], metrics: Params = {}, scores: Record<string, number> = {}, preview_path: string | null = null): ProposalOption =>
   ({ id, title, summary, params, metrics, scores, pros, cons, preview_path })
 const proposal = (id: string, gate: Gate, stage: Stage, title: string, summary: string, options: ProposalOption[], recommended: string, evidence_run_ids: string[] = [], assumptions: string[] = []): Proposal =>
-  ({ id, gate, stage, title, summary, options, recommended_option_id: recommended, evidence_run_ids, assumptions, status: 'draft', created_at: TS })
+  ({ id, gate, stage, title, summary, options, recommended_option_id: recommended, evidence_run_ids, assumptions, kind: null, status: 'draft', created_at: TS })
 
 function submit(s: Script, p: Proposal): void {
   s.tool('proposal_create', 'Create proposal', { title: p.title }, (x) => x.push('proposal.created', p, 200))
@@ -201,7 +201,7 @@ export function buildActs(): Act[] {
   a1.push('project.created', {
     id: PROJECT_ID, name: 'Pan-tilt camera mount', description: 'A motorized pan-tilt mount for a small camera.', stage: 'INTAKE',
     created_at: TS, updated_at: TS, llm_config: null, pending_gate: null, pending_proposal_id: null, return_stage: null,
-    approved_gates: {}, stale_stages: [],
+    kind: 'full', approved_gates: {}, stale_stages: [],
   }, 100, 'user')
     .push('user.message', { text: 'I want a motorized pan-tilt mount for my 300 g camera. It should turn 90° each way, tilt 45° up and down, and run from USB-C.' }, 400, 'user')
     .stage('INTAKE', 'REQUIREMENTS')

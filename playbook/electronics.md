@@ -4,7 +4,7 @@ Design the circuit, prove it in simulation, and submit it.
 
 Start from the approved concept: `decision_get_latest` gives the chosen option.
 
-The final motor choice comes later, at G3, but the circuit needs a driver and a supply now. Do a rough torque estimate
+In a full project, the final motor choice comes later, at G3, but the circuit needs a driver and a supply now. Do a rough torque estimate
 with `calc_load_torque`, pick a likely motor, and choose a driver and supply that would also suit the alternatives.
 Say in the proposal which motors the circuit can drive. That avoids reopening this gate later.
 

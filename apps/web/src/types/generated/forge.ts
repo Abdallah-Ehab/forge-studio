@@ -139,6 +139,8 @@ export interface Decision {
   proposal_id: string | null;
   option_id: string | null;
   feedback: string | null;
+  /** The project kind approved at G1 */
+  kind: "full" | "circuit" | null;
   ts: string;
   actor: "user";
   /** HMAC over the other fields */
@@ -316,6 +318,8 @@ export interface Project {
   id: string;
   name: string;
   description: string;
+  /** Approved with the concept, at G1 */
+  kind: "full" | "circuit";
   stage: Stage;
   created_at: string;
   updated_at: string;
@@ -342,6 +346,8 @@ export interface Proposal {
   /** SimRun ids, calcs included */
   evidence_run_ids: string[];
   assumptions: string[];
+  /** G1 only: what the project makes */
+  kind: "full" | "circuit" | null;
   status: "draft" | "pending" | "approved" | "rejected" | "superseded";
   created_at: string;
 }

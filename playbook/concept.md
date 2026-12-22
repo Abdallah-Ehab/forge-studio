@@ -48,6 +48,18 @@ Versions of one idea with different sizes aren't separate concepts.
 - Score the options on the same axes, so they can be compared.
 - Recommend one and say why, in terms of this user's requirements.
 
+## Kind of project
+
+Set `kind` in the G1 proposal, and say in the summary what the project will and won't include:
+
+- `circuit`: only electronics, such as a sensor board, a lamp or a power supply. No mechanism, 3D parts or motion simulation. Choose
+  it when the user asks for a circuit, and don't add a case or a mechanism that they didn't ask for. It can't have requirements
+  tagged `motion`.
+- `full` (the default): a circuit, a motor and moving 3D parts.
+
+Forge can't yet check a case without motors, or a project without a circuit. If that is what the user wants, tell them so
+before you start. Adding a mechanism to a circuit later means that the user reopens G1.
+
 ## Gate G1
 
 Needs at least 2 options and a recommended one. Create it with `proposal_create`, including your assumptions and

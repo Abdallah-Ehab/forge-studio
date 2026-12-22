@@ -11,7 +11,17 @@ from typing import Literal
 from forge_core.errors import Conflict, GateLocked, ValidationFailed
 from forge_core.event_types import GateAwaiting, StageChanged
 from forge_core.files import file_lock
-from forge_core.schemas import Actor, Decision, Gate, Project, Proposal, SimKind, SimRun, Stage
+from forge_core.schemas import (
+    Actor,
+    Decision,
+    Gate,
+    Project,
+    ProjectKind,
+    Proposal,
+    SimKind,
+    SimRun,
+    Stage,
+)
 from forge_core.signing import sign, verify
 from forge_core.store import ProjectStore
 
@@ -23,6 +33,10 @@ SEGMENTS: tuple[tuple[tuple[Stage, ...], Gate | None], ...] = (
     ((Stage.MECH_DESIGN, Stage.MECH_SIM), Gate.G4),
     ((Stage.OUTPUTS,), None),
 )
+_LEFT_OUT: dict[ProjectKind, frozenset[Gate]] = {
+    "full": frozenset(),
+    "circuit": frozenset({Gate.G3, Gate.G4}),
+}
 
 EvidenceValidator = Callable[[ProjectStore, Proposal, list[SimRun]], list[str]]
 """`fn(store, proposal, runs)` returns the problems found, in words the agent can act on.
@@ -63,6 +77,20 @@ def _needs_a_choice(store: ProjectStore, proposal: Proposal, runs: list[SimRun])
     return problems
 
 
+def _kind_fits(store: ProjectStore, proposal: Proposal, runs: list[SimRun]) -> list[str]:
+    """A requirement that only a left out stage can prove would never be checked."""
+    if Gate.G4 not in _LEFT_OUT[proposal.kind or "full"]:
+        return []
+    moving = [r.id for r in store.load_requirements() if "motion" in {t.lower() for t in r.tags}]
+    if not moving:
+        return []
+    return [
+        f"a {proposal.kind} project has no motion simulation, so nothing would check {', '.join(moving)}; "
+        "propose kind 'full', or agree with the user to change those requirements"
+    ]
+
+
+register_evidence_validator(Gate.G1, _kind_fits)
 register_evidence_validator(Gate.G1, _needs_a_choice)
 register_evidence_validator(Gate.G3, _needs_a_choice)
 
@@ -102,15 +130,21 @@ def _check_evidence(store: ProjectStore, proposal: Proposal) -> None:
         raise ValidationFailed(f"not enough evidence for {proposal.gate}", {"problems": problems})
 
 
-def _signed_approvals(store: ProjectStore) -> set[Gate]:
-    """Gates that are approved according to the signed log. A reopen cancels its gate and later ones."""
-    approved: set[Gate] = set()
+def _signed_approvals(store: ProjectStore) -> dict[Gate, Decision]:
+    """The approvals that stand according to the signed log. A reopen cancels its gate and later ones."""
+    approved: dict[Gate, Decision] = {}
     for decision in store.list_decisions():
         if decision.decision == "reopen":
-            approved = {g for g in approved if _gate_index(g) < _gate_index(decision.gate)}
+            approved = {g: d for g, d in approved.items() if _gate_index(g) < _gate_index(decision.gate)}
         elif decision.decision == "approve" and verify(store.id, decision):
-            approved.add(decision.gate)
+            approved[decision.gate] = decision
     return approved
+
+
+def _left_out(approved: dict[Gate, Decision]) -> frozenset[Gate]:
+    """The gates this project doesn't have. From the signed log, as an agent could edit the project file."""
+    concept = approved.get(Gate.G1)
+    return _LEFT_OUT[(concept.kind if concept else None) or "full"]
 
 
 def check_not_awaiting(project: Project) -> None:
@@ -127,6 +161,14 @@ def check_window(store: ProjectStore, stage: Stage) -> Project:
     check_not_awaiting(project)
     current, wanted = segment_index(project.stage), segment_index(stage)
     details = {"stage": project.stage, "needs_stage": stage}
+    approved = _signed_approvals(store)
+    left_out = _left_out(approved)
+    if SEGMENTS[wanted][1] in left_out:
+        raise GateLocked(
+            f"{stage} isn't part of this project, because the user approved a "
+            f"{approved[Gate.G1].kind} project; to add it, ask the user to reopen G1, then propose it",
+            {**details, "gate": Gate.G1},
+        )
     if wanted > current:
         gate = SEGMENTS[current][1]
         raise GateLocked(f"{stage} is locked until the user approves {gate}", {**details, "gate": gate})
@@ -136,7 +178,7 @@ def check_window(store: ProjectStore, stage: Stage) -> Project:
             f"{stage} is closed because {gate} is approved; only the user can reopen it",
             {**details, "gate": gate},
         )
-    missing = {g for _, g in SEGMENTS[:current] if g} - _signed_approvals(store)
+    missing = {g for _, g in SEGMENTS[:current] if g} - approved.keys() - left_out
     if missing:
         raise GateLocked(
             "the project is past gates that have no valid signed approval",
@@ -283,6 +325,7 @@ def decide(
                 proposal_id=proposal_id,
                 option_id=option_id,
                 feedback=feedback,
+                kind=(proposal.kind or "full") if (gate, decision) == (Gate.G1, "approve") else None,
             ),
         )
         proposal.status = "approved" if decision == "approve" else "rejected"
@@ -292,7 +335,12 @@ def decide(
                 index = _gate_index(gate)
                 project.approved_gates[gate] = record.id
                 project.stale_stages = [s for s in project.stale_stages if s not in SEGMENTS[index][0]]
-                project.stage = SEGMENTS[index + 1][0][0]
+                if record.kind:
+                    project.kind = record.kind
+                left_out = _left_out(_signed_approvals(store))
+                gone = {s for stages, g in SEGMENTS if g in left_out for s in stages}
+                project.stale_stages = [s for s in project.stale_stages if s not in gone]
+                project.stage = next(stages[0] for stages, g in SEGMENTS[index + 1 :] if g not in left_out)
             else:
                 project.stage = project.return_stage or proposal.stage
             _clear_pending(project)
@@ -324,7 +372,10 @@ def reopen(store: ProjectStore, gate: Gate, feedback: str | None = None) -> Deci
             project.approved_gates = {
                 g: d for g, d in project.approved_gates.items() if _gate_index(g) < index
             }
-            project.stale_stages = [s for stages, _ in SEGMENTS[index + 1 :] for s in stages]
+            left_out = _LEFT_OUT[project.kind]
+            project.stale_stages = [
+                s for stages, g in SEGMENTS[index + 1 :] if g not in left_out for s in stages
+            ]
             _clear_pending(project)
         store.events.append("gate.decided", record, "user")
         _emit_stage(store, before, project.stage, f"{gate} reopened", project.stale_stages, "user")

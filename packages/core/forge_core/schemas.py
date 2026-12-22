@@ -98,12 +98,15 @@ class Gate(StrEnum):
 
 
 Actor = Literal["agent", "user", "system"]
+ProjectKind = Literal["full", "circuit"]
+"""What a project makes: everything, or only a circuit. It decides which gates the project has."""
 
 
 class Project(Model):
     id: Id
     name: Annotated[str, Field(min_length=1)]
     description: str = ""
+    kind: ProjectKind = Field(default="full", description="Approved with the concept, at G1")
     stage: Stage = Stage.INTAKE
     created_at: AwareDatetime = Field(default_factory=utcnow)
     updated_at: AwareDatetime = Field(default_factory=utcnow)
@@ -161,6 +164,7 @@ class Proposal(Model):
     recommended_option_id: Id | None = None
     evidence_run_ids: list[Id] = Field(default_factory=list, description="SimRun ids, calcs included")
     assumptions: list[str] = Field(default_factory=list)
+    kind: ProjectKind | None = Field(default=None, description="G1 only: what the project makes")
     status: Literal["draft", "pending", "approved", "rejected", "superseded"] = "draft"
     created_at: AwareDatetime = Field(default_factory=utcnow)
 
@@ -178,6 +182,7 @@ class Decision(Model):
     proposal_id: Id | None = None
     option_id: Id | None = None
     feedback: str | None = None
+    kind: ProjectKind | None = Field(default=None, description="The project kind approved at G1")
     ts: AwareDatetime = Field(default_factory=utcnow)
     actor: Literal["user"] = "user"
     signature: str = Field(default="", description="HMAC over the other fields")

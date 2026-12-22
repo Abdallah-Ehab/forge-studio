@@ -31,6 +31,21 @@ export function GateCard() {
 const isStale = (e: unknown): boolean =>
   e instanceof ApiError && e.status === 409 && typeof e.details === 'object' && e.details !== null && 'pending_proposal_id' in e.details
 
+/** What a circuit project leaves out, before the user approves that. */
+function Scope({ p }: { p: Proposal }) {
+  const kind = useStudio((s) => s.view.project?.kind)
+  const requirements = useStudio((s) => s.view.requirements)
+  if (p.gate === 'G1' ? p.kind !== 'circuit' : kind !== 'circuit') return null
+  const open = requirements.filter((r) => !r.tags.some((t) => t.toLowerCase() === 'electrical'))
+  return (
+    <div data-testid="scope-note" className="mt-2.5 rounded border border-edge2 px-2.5 py-1.5 text-sm">
+      {p.gate === 'G1' && <p><b className="font-semibold">Only a circuit.</b> This project will have no mechanism, 3D parts or motion simulation. You can add them later by reopening Concept.</p>}
+      {open.length > 0 && <details className="text-soft"><summary>{open.length === 1 ? '1 requirement that Forge won’t check' : `${open.length} requirements that Forge won’t check`}</summary>
+        <ul className="list-disc pl-5">{open.map((r) => <li key={r.id}>{r.text}</li>)}</ul></details>}
+    </div>
+  )
+}
+
 function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean; onSend: () => void; onStale: (text: string) => void }) {
   const projectId = useStudio((s) => s.projectId)
   const runs = useStudio((s) => s.view.runs)
@@ -70,6 +85,7 @@ function Card({ p, readOnly, onSend, onStale }: { p: Proposal; readOnly: boolean
         <button onClick={view} className="shrink-0 text-sm text-soft underline underline-offset-3 hover:text-ink">Open</button>
       </div>
       <p className="mt-1 text-sm text-soft">{p.summary}</p>
+      <Scope p={p} />
       {p.options.length > 1 && (
         <fieldset className="mt-2.5">
           <legend className="sr-only">Option to approve</legend>

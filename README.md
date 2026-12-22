@@ -116,6 +116,12 @@ With this, you chat in the browser itself. A provider charges you for its use; a
 The built-in agent has been tested with scripted answers, but not yet with real models. The model must support tool calls,
 and stronger models make better designs.
 
+## Only a circuit
+
+A project doesn't need moving parts. Ask for "only a circuit", and the agent proposes that with the concept. The card says so before
+you approve it. The project then has two approvals instead of four, and no 3D tabs. To add a mechanism later, reopen **Concept**
+at the top. Projects with only 3D parts, or a case without motors, aren't supported yet.
+
 ## What you see
 
 | Tab | Shows |

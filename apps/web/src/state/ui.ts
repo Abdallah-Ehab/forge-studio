@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Trace } from '@/components/Scope'
+import type { StudioState } from './reducer'
 import type { Circuit, ForgeEvent, SimRun } from '@/types/forge'
 
 export const TABS = [
@@ -10,6 +11,8 @@ export const TABS = [
   { id: 'cad', label: '3D model' },
   { id: 'motion', label: 'Motion sim' },
 ] as const
+/** A circuit project has no 3D tabs, unless there is 3D work from before. */
+export const tabsOf = (s: StudioState) => TABS.filter((t) => s.project?.kind !== 'circuit' || s.partOrder.length > 0 || !['mechanism', 'cad', 'motion'].includes(t.id))
 export type Tab = (typeof TABS)[number]['id']
 
 export type Selection =

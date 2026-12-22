@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { errorText } from '@/lib/api'
-import { GATE, PHASES } from '@/lib/labels'
+import { GATE, phasesOf } from '@/lib/labels'
 import { setEffects, useEffects, useMoment, type Effects } from '@/lib/effects'
 import { api, closeProject, seekReplay, startReplay, stopReplay, toggleReplay, useStudio } from '@/state/studio'
 import type { Gate } from '@/types/forge'
@@ -50,11 +50,12 @@ function Phases() {
   const [reopening, setReopening] = useState<Gate | null>(null)
   const lit = useMoment(useApproved())
   if (!project) return null
-  const current = pending ? PHASES.findIndex((p) => p.gate === pending.gate) : PHASES.findIndex((p) => p.stages.includes(project.stage))
+  const phases = phasesOf(project.kind)
+  const current = pending ? phases.findIndex((p) => p.gate === pending.gate) : phases.findIndex((p) => p.stages.includes(project.stage))
   return (
     <>
       <ol aria-label="Progress" className="hidden min-w-0 items-center lg:flex">
-        {PHASES.map((p, i) => {
+        {phases.map((p, i) => {
           const done = !!p.gate && !!project.approved_gates[p.gate]
           const stale = p.stages.some((s) => project.stale_stages.includes(s))
           const now = i === current

@@ -49,7 +49,7 @@ export class MockServer {
   }
 
   private decision(decision: Decision['decision'], gate: Gate, p: Proposal, option_id: string | null, feedback: string | null = null): Decision {
-    return { id: `dec-${this.log.length + 1}`, gate, decision, proposal_id: p.id, option_id, feedback, ts: new Date().toISOString(), actor: 'user', signature: 'demo' }
+    return { id: `dec-${this.log.length + 1}`, gate, decision, proposal_id: p.id, option_id, feedback, ts: new Date().toISOString(), kind: null, actor: 'user', signature: 'demo' }
   }
 
   append(type: EventType, data: unknown, actor: Actor = 'agent', at = Date.now()): void {
@@ -132,7 +132,7 @@ export class MockServer {
     if (target < 0 || target >= this.act) return json({ code: 'Conflict', message: `${gate} is not approved, so it can't be reopened`, details: {} }, 409)
     if (this.queue.length) return json({ code: 'Conflict', message: 'a design tool is still running; try again when it has finished', details: {} }, 409)
     const stages = PHASES.map((p) => p.stages)
-    const d: Decision = { id: `dec-${this.log.length + 1}`, gate, decision: 'reopen', proposal_id: null, option_id: null, feedback: (b.feedback as string) ?? null, ts: new Date().toISOString(), actor: 'user', signature: 'demo' }
+    const d: Decision = { id: `dec-${this.log.length + 1}`, gate, decision: 'reopen', proposal_id: null, option_id: null, feedback: (b.feedback as string) ?? null, ts: new Date().toISOString(), kind: null, actor: 'user', signature: 'demo' }
     this.pending = null
     this.append('gate.decided', d, 'user')
     this.append('workflow.stage_changed', { from_stage: stages[this.act]!.at(-1)!, to_stage: stages[target]!.at(-1)!, reason: `${gate} reopened`, stale_stages: stages.slice(target + 1).flat() }, 'user')

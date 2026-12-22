@@ -11,6 +11,7 @@ from forge_core.schemas import (
     Id,
     Model,
     Project,
+    ProjectKind,
     Proposal,
     ProposalOption,
     Requirement,
@@ -143,6 +144,11 @@ class ProposalCreateIn(Model):
         default_factory=list, description="Ids of the calculation and simulation runs that support it"
     )
     assumptions: list[str] = Field(default_factory=list)
+    kind: ProjectKind | None = Field(
+        default=None,
+        description="Only at G1: 'circuit' for a project that is only electronics, without gates G3 and G4. "
+        "Default 'full': circuit, mechanism and 3D parts",
+    )
 
 
 class ProposalOut(Model):
@@ -159,6 +165,8 @@ def proposal_create(ctx: ToolContext, inp: ProposalCreateIn) -> ProposalOut:
     stages, gate = SEGMENTS[segment_index(project.stage)]
     if gate is None:
         raise ValidationFailed("every gate is already approved, so there is nothing to propose")
+    if inp.kind and gate is not Gate.G1:
+        raise ValidationFailed("the kind of project is decided at G1; ask the user to reopen it")
     for run_id in inp.evidence_run_ids:
         store.load_run(run_id)
     proposal = Proposal(
@@ -171,6 +179,7 @@ def proposal_create(ctx: ToolContext, inp: ProposalCreateIn) -> ProposalOut:
         recommended_option_id=inp.recommended_option_id,
         evidence_run_ids=inp.evidence_run_ids,
         assumptions=inp.assumptions,
+        kind=(inp.kind or "full") if gate is Gate.G1 else None,
     )
     create_proposal(store, proposal, ctx.actor)
     return ProposalOut(proposal=proposal)

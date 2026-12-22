@@ -15,5 +15,5 @@ Finish with a short message to the user:
 
 - What's in the ZIP.
 - What was verified and how, for example "SPICE transient, 0-2 s" or "rigid-body simulation, friction assumed 0.3".
-- What was not verified: strength, heat, electrical noise, firmware.
+- What was not verified: every requirement without a passing check, and strength, heat, electrical noise, firmware.
 - What to test first when they build it, with the motor unloaded and the supply current limited.

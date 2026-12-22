@@ -10,6 +10,9 @@ Forge takes a hardware idea to a build pack in stages. This page is the map; eac
 | Mechanical design and simulation | An assembly that passes its simulated checks | G4 |
 | Outputs | Bill of materials, CAD, schematic, guide | - |
 
+A project that only needs electronics skips two gates: G1, G2, outputs. You propose this at G1 with `kind: circuit`,
+and the user approves it with the concept. Projects with only 3D parts aren't supported yet.
+
 ## Rules for every stage
 
 - **Read the status first.** It gives the current stage, the pending gate and any feedback from the user.

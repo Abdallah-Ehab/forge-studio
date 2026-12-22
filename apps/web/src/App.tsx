@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { AiPanel } from './components/AiPanel'
 import { Header, useApproved } from './components/Header'
 import { Inspector } from './components/Inspector'
@@ -8,7 +9,7 @@ import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
 import { useMoment } from './lib/effects'
 import { openProject, useStudio } from './state/studio'
-import { TABS, useUi, type Tab } from './state/ui'
+import { tabsOf, useUi, type Tab } from './state/ui'
 import { CircuitView } from './views/CircuitView'
 import { MechanismView } from './views/MechanismView'
 import { RequirementsView } from './views/RequirementsView'
@@ -49,7 +50,9 @@ const VIEWS: Record<Tab, () => React.ReactNode> = {
 }
 
 function Workspace() {
-  const tab = useUi((s) => s.tab)
+  const tabs = useStudio(useShallow((s) => tabsOf(s.view)))
+  const chosen = useUi((s) => s.tab)
+  const tab = tabs.some((t) => t.id === chosen) ? chosen : 'requirements'
   const setTab = useUi((s) => s.setTab)
   const follow = useUi((s) => s.follow)
   const setFollow = useUi((s) => s.setFollow)
@@ -62,11 +65,11 @@ function Workspace() {
           onKeyDown={(e) => {
             const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
             if (!d) return
-            const next = TABS[(TABS.findIndex((t) => t.id === tab) + d + TABS.length) % TABS.length]!
+            const next = tabs[(tabs.findIndex((t) => t.id === tab) + d + tabs.length) % tabs.length]!
             setTab(next.id)
             document.getElementById(`tab-${next.id}`)?.focus()
           }}>
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === tab} aria-controls="view" tabIndex={t.id === tab ? 0 : -1} onClick={() => setTab(t.id)}
               className={`relative px-2.5 py-2 whitespace-nowrap @3xl:px-4 ${t.id === tab ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>
               {t.label}

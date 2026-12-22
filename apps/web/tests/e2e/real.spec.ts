@@ -275,6 +275,25 @@ test('a draft waits until the concept is approved', async ({ page }) => {
   await expect(draft).toHaveCount(0)
 })
 
+test('a project that is only a circuit has two approvals and no 3D tabs', async ({ page }) => {
+  await page.goto(`${BASE}/?project=only-a-circuit`)
+  const steps = page.getByRole('list', { name: 'Progress' })
+  const card = page.getByTestId('gate-card')
+  await expect(steps.getByRole('listitem')).toHaveCount(5)
+  await expect(card).toContainText('no mechanism, 3D parts or motion simulation')
+  await card.getByText('1 requirement that Forge won’t check').click()
+  await expect(card).toContainText('It costs little')
+  await page.screenshot({ path: 'test-results/circuit-only-card.png' })
+  await page.getByRole('tab', { name: '3D model' }).click()
+  await card.getByRole('button', { name: 'Approve concept' }).click()
+  await expect(steps.getByRole('listitem')).toHaveText(['Concept', 'Circuit', 'Build files'])
+  await expect(page.getByRole('tab', { name: '3D model' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { selected: true })).toHaveCount(1)
+  await page.screenshot({ path: 'test-results/circuit-only.png' })
+  await page.reload()
+  await expect(steps.getByRole('listitem')).toHaveCount(3)
+})
+
 test('a circuit is built, cut and mended with the mouse', async ({ page }) => {
   await page.goto(`${BASE}/?project=blank-bench`)
   await openCircuit(page)

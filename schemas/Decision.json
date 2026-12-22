@@ -49,6 +49,23 @@
       "title": "Id",
       "type": "string"
     },
+    "kind": {
+      "anyOf": [
+        {
+          "enum": [
+            "full",
+            "circuit"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The project kind approved at G1",
+      "title": "Kind"
+    },
     "option_id": {
       "anyOf": [
         {
@@ -94,6 +111,7 @@
     "proposal_id",
     "option_id",
     "feedback",
+    "kind",
     "ts",
     "actor",
     "signature"

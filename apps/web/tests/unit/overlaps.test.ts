@@ -23,7 +23,7 @@ it('withdraws a waiting proposal when an earlier gate is reopened', () => {
   expect(waiting.pending?.gate).toBe('G3')
   const s = applyEvents(waiting, [{
     seq: waiting.lastSeq + 1, ts: '', project_id: 'p', type: 'gate.decided', actor: 'user',
-    data: { id: 'd', gate: 'G1', decision: 'reopen', proposal_id: null, option_id: null, feedback: null, ts: '', actor: 'user', signature: '' },
+    data: { id: 'd', gate: 'G1', decision: 'reopen', proposal_id: null, option_id: null, feedback: null, ts: '', kind: null, actor: 'user', signature: '' },
   }])
   expect(s.pending).toBeNull()
   expect(s.proposals['prop-mech']!.status).toBe('superseded')

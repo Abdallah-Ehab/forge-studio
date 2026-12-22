@@ -42,6 +42,23 @@
           "title": "Id",
           "type": "string"
         },
+        "kind": {
+          "anyOf": [
+            {
+              "enum": [
+                "full",
+                "circuit"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "G1 only: what the project makes",
+          "title": "Kind"
+        },
         "options": {
           "items": {
             "$ref": "#/$defs/ProposalOption"
@@ -98,6 +115,7 @@
         "recommended_option_id",
         "evidence_run_ids",
         "assumptions",
+        "kind",
         "status",
         "created_at"
       ],

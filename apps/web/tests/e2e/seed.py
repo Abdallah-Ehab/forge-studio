@@ -87,6 +87,17 @@ def main() -> None:
     approve_concept(draft := workspace.create("Draft bench"))
     add_design(draft, button_led())
 
+    lamp = workspace.create("Only a circuit")
+    needs = [
+        {"id": "R1", "text": "The LED gets 10 mA", "category": "performance", "tags": ["electrical"]},
+        {"id": "R2", "text": "It costs little", "category": "constraint", "tags": []},
+    ]
+    run_function(workspace, lamp, "requirements_set", {"requirements": needs})
+    options = [{"id": "a", "title": "Resistor"}, {"id": "b", "title": "Driver"}]
+    proposal = {"title": "Lamp", "options": options, "recommended_option_id": "a", "kind": "circuit"}
+    made = run_function(workspace, lamp, "proposal_create", proposal)["proposal"]
+    run_function(workspace, lamp, "workflow_request_approval", {"proposal_id": made["id"]})
+
     circuit = dc_motor()
     add_design(store, circuit)
     analysis = Analysis(kind="tran", stop_time=q("60 ms"), stimuli=STIMULI)

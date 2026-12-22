@@ -1,10 +1,23 @@
+import hmac
+import json
 import stat
 from pathlib import Path
+from typing import Any
 
 import pytest
 from forge_core import workflow as wf
 from forge_core.errors import Conflict, ForgeError, GateLocked, ValidationFailed
-from forge_core.schemas import Decision, Gate, Proposal, ProposalOption, SimCheck, SimKind, SimRun, Stage
+from forge_core.schemas import (
+    Decision,
+    Gate,
+    Proposal,
+    ProposalOption,
+    Requirement,
+    SimCheck,
+    SimKind,
+    SimRun,
+    Stage,
+)
 from forge_core.signing import config_dir, sign, verify
 from forge_core.store import ProjectStore, Workspace
 
@@ -33,7 +46,9 @@ def _run(store: ProjectStore, gate: Gate) -> SimRun:
     return run
 
 
-def _propose(store: ProjectStore, gate: Gate, name: str = "", runs: list[str] | None = None) -> str:
+def _propose(
+    store: ProjectStore, gate: Gate, name: str = "", runs: list[str] | None = None, kind: Any = None
+) -> str:
     options = [ProposalOption(id=i, title=i) for i in "ab"]
     proposal = Proposal(
         id=f"p-{gate}{name}",
@@ -43,6 +58,7 @@ def _propose(store: ProjectStore, gate: Gate, name: str = "", runs: list[str] | 
         options=options,
         recommended_option_id="a",
         evidence_run_ids=[_run(store, gate).id] if runs is None else runs,
+        kind=kind,
     )
     wf.create_proposal(store, proposal, "agent")
     return proposal.id
@@ -252,3 +268,69 @@ def test_empty_or_failing_runs_are_never_evidence(
     seen.clear()
     wf.request_approval(store, _propose(store, gate, "ok", ["empty", good.id]), "agent")
     assert seen == [[good.id]]
+
+
+def _circuit_only(store: ProjectStore) -> None:
+    proposal_id = _propose(store, Gate.G1, "circuit", kind="circuit")
+    wf.request_approval(store, proposal_id, "agent")
+    wf.decide(store, Gate.G1, "approve", proposal_id)
+
+
+def test_a_circuit_project_goes_from_g2_to_the_outputs(store: ProjectStore) -> None:
+    _circuit_only(store)
+    assert store.load_project().kind == "circuit"
+    for stage in (Stage.ACTUATION_SELECTION, Stage.MECH_DESIGN):
+        with pytest.raises(GateLocked, match="isn't part of this project"):
+            wf.check_window(store, stage)
+    _pass(store, Gate.G2)
+    assert store.load_project().stage is Stage.OUTPUTS
+    wf.check_window(store, Stage.OUTPUTS)
+    with pytest.raises(GateLocked, match="isn't part of this project"):
+        wf.check_window(store, Stage.MECH_DESIGN)
+
+
+def test_the_kind_comes_from_the_signed_approval(store: ProjectStore) -> None:
+    _pass(store, Gate.G1, Gate.G2)
+    with store.edit_project() as project:  # an agent that edits the file to skip two gates
+        project.kind, project.stage = "circuit", Stage.OUTPUTS
+    with pytest.raises(GateLocked, match="no valid signed approval"):
+        wf.check_window(store, Stage.OUTPUTS)
+    record = store.list_decisions()[0]
+    assert verify(store.id, record)
+    assert not verify(store.id, record.model_copy(update={"kind": "circuit"}))
+    assert not verify(store.id, record.model_copy(update={"kind": None}))
+
+
+def test_approvals_from_before_kinds_stay_valid(store: ProjectStore) -> None:
+    old = Decision(id="d", gate=Gate.G1, decision="approve")
+    fields = old.model_dump(mode="json", exclude={"signature", "kind"})
+    data = json.dumps({"project_id": store.id, "decision": fields}, sort_keys=True).encode()
+    key = (config_dir() / "decision.key").read_bytes() if sign(store.id, old) else b""
+    assert verify(store.id, old.model_copy(update={"signature": hmac.new(key, data, "sha256").hexdigest()}))
+
+
+def test_reopening_g1_can_change_the_kind(store: ProjectStore) -> None:
+    _circuit_only(store)
+    _pass(store, Gate.G2)
+    wf.reopen(store, Gate.G1)
+    assert Stage.MECH_DESIGN not in store.load_project().stale_stages
+    _pass(store, Gate.G1, Gate.G2)
+    assert store.load_project().kind == "full"
+    assert store.load_project().stage is Stage.ACTUATION_SELECTION
+    wf.reopen(store, Gate.G1)
+    _circuit_only(store)
+    assert store.load_project().stale_stages == [
+        Stage.ELECTRONICS_DESIGN,
+        Stage.ELECTRONICS_SIM,
+        Stage.OUTPUTS,
+    ]
+
+
+def test_a_circuit_project_cannot_promise_motion(store: ProjectStore) -> None:
+    store.save_requirements(
+        [Requirement(id="R1", text="Turns fast", category="performance", tags=["motion"])]
+    )
+    proposal_id = _propose(store, Gate.G1, kind="circuit")
+    with pytest.raises(ValidationFailed) as error:
+        wf.request_approval(store, proposal_id, "agent")
+    assert "nothing would check R1" in str(error.value.details)

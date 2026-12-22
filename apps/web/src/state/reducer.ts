@@ -186,7 +186,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
           const approved = { ...s.project.approved_gates }
           if (d.decision === 'approve') approved[d.gate] = d.id
           else for (const g of ['G1', 'G2', 'G3', 'G4'] as const) if (g >= d.gate) delete approved[g]
-          s.project = { ...s.project, approved_gates: approved }
+          s.project = { ...s.project, approved_gates: approved, kind: (d.decision === 'approve' && d.kind) || s.project.kind }
         }
         s.feed.push({ ...base, kind: 'decision', decision: d, title: p?.title ?? '' })
         break
