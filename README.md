@@ -1,0 +1,178 @@
+# Forge
+
+Forge is a design studio where an AI agent designs hardware and you watch and decide. The agent works out the
+requirements, draws and simulates the circuit, picks the motors, builds the 3D parts and simulates the motion. At four
+approval gates it has to stop and show its evidence, and only you can let it continue, in the browser.
+
+It works with the AI you choose: a coding agent you already use, a model provider with your own API key, or a model that
+runs on your own computer.
+
+## 1. Install
+
+Forge runs on Linux. It has been tested on Arch only; reports from other distributions are welcome.
+
+| Program | Used for |
+|---|---|
+| [uv](https://docs.astral.sh/uv/) | Python 3.12 and the Python packages |
+| Node.js and [pnpm](https://pnpm.io/) | building the web page |
+| ngspice, with its shared library | circuit simulation |
+| bubblewrap | running the agent's 3D scripts safely |
+| KiCad (optional) | checking exported schematics |
+
+On Arch Linux:
+
+```bash
+sudo pacman -S uv nodejs pnpm ngspice bubblewrap kicad
+```
+
+On other distributions, install the same programs with your package manager or from their websites. Some package the
+ngspice library separately, for example as `libngspice0` on Debian and Ubuntu.
+
+Then download Forge and build it:
+
+```bash
+git clone https://github.com/Abdallah-Ehab/forge-studio.git
+cd forge-studio
+uv sync --all-packages
+(cd apps/web && pnpm install && pnpm build)
+uv run forge doctor      # says what is missing
+```
+
+## 2. Start
+
+In the `forge-studio` folder:
+
+```bash
+uv run forge serve
+```
+
+Open <http://127.0.0.1:8765>. Stop Forge with `Ctrl+C`. The first start can take about 15 seconds.
+
+If another program uses port 8765, choose a different one, such as `uv run forge serve --port 8770`, and use that number
+in the addresses below.
+
+## 3. Connect an agent
+
+You need one of these. Leave Forge running while you use it.
+
+### A coding agent that supports MCP
+
+Forge is an MCP server, so any MCP client can use it. Run the command for yours once, in another terminal:
+
+| Client | Command |
+|---|---|
+| Claude Code | `claude mcp add --scope user --transport http forge http://127.0.0.1:8765/mcp` |
+| Gemini CLI | `gemini mcp add --scope user --transport http forge http://127.0.0.1:8765/mcp` |
+| Codex CLI | add the lines below to `~/.codex/config.toml` |
+
+```toml
+[mcp_servers.forge]
+url = "http://127.0.0.1:8765/mcp"
+tool_timeout_sec = 600
+```
+
+For another client, give it the address `http://127.0.0.1:8765/mcp` (streamable HTTP). If it can only start programs itself,
+use the command `uv --directory /path/to/forge-studio run --no-sync forge mcp`.
+
+Then describe what you want to build:
+
+> Read the overview page with Forge's playbook_read tool, then design a pan-tilt mount for a 300 g camera, 60 deg/s, 12 V,
+> with an ESP32.
+
+Your project appears in the browser, and you see each step as it happens. When the agent asks for approval, read the card on
+the left and click **Approve** or **Request changes**. If the agent has stopped waiting, tell it to continue.
+
+### The built-in agent
+
+With this, you chat in the browser itself. A provider charges you for its use; a local model is free.
+
+1. Create `~/.config/forge/models.yaml` and name a model that your provider offers:
+
+   ```yaml
+   default: main
+   models:
+     main: {provider: openai, model: your-model-name}
+   ```
+
+   The provider can be `anthropic`, `openai`, `gemini` or `openai_compatible`. The last one is for local models and other
+   services, and also needs their address:
+
+   ```yaml
+   default: local
+   models:
+     local: {provider: openai_compatible, model: your-model-name, base_url: "http://localhost:11434/v1"}
+   ```
+
+2. Store the key in your system's keyring. The command asks for it, so it doesn't end up in a file or your shell history:
+
+   ```bash
+   uv run keyring set forge OPENAI_API_KEY     # or ANTHROPIC_API_KEY, GEMINI_API_KEY
+   ```
+
+   An environment variable with the same name works too. Never put a key in the project folder.
+
+3. Restart `forge serve`, open a project and write a message.
+
+The built-in agent has been tested with scripted answers, but not yet with real models. The model must support tool calls,
+and stronger models make better designs.
+
+## What you see
+
+| Tab | Shows |
+|---|---|
+| Requirements | what the design has to achieve, and what has been proven |
+| Schematic | the circuit, as it is drawn |
+| Circuit sim | current moving through the wires, with voltage and current graphs |
+| Mechanism | the motor and drive options compared |
+| 3D model | the parts and the assembly, with overlaps in red |
+| Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
+
+**Replay session** steps through everything that happened.
+
+## Get your files
+
+Click **Download files** at the top. Forge makes these itself, so it doesn't matter which AI you use:
+
+| Choice | You get |
+|---|---|
+| 3D printing | one STL file for each printed part, in millimetres |
+| CAD | STEP files of every part, and the whole assembly as GLB |
+| Circuit | a KiCad project with the schematic |
+| Parts list | a spreadsheet of what to buy and what to make |
+
+Everything is also in the project's folder, in `~/ForgeProjects`. To use another place, set `FORGE_PROJECTS_DIR` before you
+start Forge. To back up a project, copy its folder.
+
+## If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| "The web UI isn't built" | `cd apps/web && pnpm install && pnpm build`, then restart Forge |
+| The port is already in use | start with another `--port`, and use the same number everywhere |
+| A program is missing | `uv run forge doctor` names it |
+| "installed but can't create a sandbox" | your system forbids user namespaces, which bubblewrap needs; allow them for `bwrap` |
+| "No built-in agent is running" | connect an MCP client, or set up a model as above |
+| Your agent doesn't see Forge | check that `forge serve` is running and that the port is the same |
+
+## Good to know
+
+- **Simulations are simplified.** Each run lists what it assumes and what it didn't check. Read that list, and check a
+  design yourself before you build it or connect it to power.
+- **Parts marked "unverified"** have data that nobody has confirmed against a datasheet.
+- **Printed parts aren't checked for printability**, such as overhangs or your printer's size.
+- **Made for designs with electronics and motors.** You can design, simulate and download a circuit on its own, but a project
+  without motors can't pass the last gate, and one without a circuit can't pass the second.
+- **Forge only listens on your own computer.** The gates stop an agent's mistakes and shortcuts. An agent that can also run
+  shell commands on your computer could go around them, so review the commands it asks to run.
+
+## For developers
+
+```bash
+uv run pytest packages/core                  # one package; the full suite takes several minutes
+uv run ruff check . && uv run pyright
+cd apps/web && pnpm test && pnpm exec playwright test
+```
+
+Every ability is one tool in `packages/tools`, and the browser, MCP clients and the built-in agent all use the same ones.
+`packages/core` holds the data models, the event log and the gates. The files in `playbook/` are the instructions that
+agents read while they work.
