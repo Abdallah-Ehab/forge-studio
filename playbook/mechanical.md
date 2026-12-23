@@ -64,6 +64,26 @@ In a `mechanical` or `case` project, steps 5 and 7 don't exist. Do these instead
 - **Bought parts**, such as a watch movement, get a simple shape with the outside dimensions from the supplier's drawing. Name the
   source in an assumption. If there is none, ask the user to measure the part.
 
+## Joining parts
+
+The user chooses how parts are joined, because it depends on what they have at home. Ask with `question_ask`, with honest trade-offs:
+
+| Way | Good | Less good |
+|---|---|---|
+| Screw into plastic | only screws needed | wears out after some openings; needs a thick post |
+| Screw and heat-set insert | strong, opens often | needs inserts and a soldering iron |
+| Screw and nut | strong, cheap | both sides must be reachable |
+| Blind rivet | quick, flat | permanent; needs a rivet tool |
+| Glue | no hardware | permanent; Forge can only check that the parts touch |
+
+1. Place the parts in the assembly so that they touch.
+2. `fasten_parts`: name the parts from the head to the tip, and a point on the first part for every fastener. It cuts the holes and
+   places the hardware. If it refuses, it says why, and which length fits. For inserts and rivets, ask for the numbers on the package.
+3. Don't draw the same holes in your own scripts, except pilot holes that are smaller or equal.
+4. After the last change to the parts, run `fasten_check`. G4 needs it when there are joints.
+
+Forge doesn't check how strong a joint is, and it can't design snap-fits yet. Say so if the user wants them.
+
 ## Rules of thumb for 3D-printed parts
 
 Starting points only. State the ones you use as assumptions. If the user has chosen a printer and material,
@@ -86,6 +106,7 @@ All of this has to be made with the current design, because any later change mak
 - Passing `mjsim_run_scenario` runs that together move every actuated joint through its whole range.
 - In those runs, a passing measurement of every requirement tagged `motion`, as the requirement stands now.
 - A passing `assembly_check_interference`.
+- A passing `fasten_check`, if parts are joined with `fasten_parts`.
 - A passing `cad_check_requirements` for every requirement tagged `geometry`, if there are any.
 
 Cite only current runs: one outdated motion run in the proposal is enough for a refusal. A `warn` verdict doesn't count

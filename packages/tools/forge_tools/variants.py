@@ -118,6 +118,7 @@ def cad_offer_variants(ctx: ToolContext, inp: OfferIn) -> VariantsOut:
                 parameters=v.parameters,
                 material=v.material or part.material,
                 mass=v.mass,
+                holes=part.holes,
             )
         else:
             change = UpdatePartIn(part_id=part.id, parameters=v.parameters, material=v.material, mass=v.mass)
@@ -247,7 +248,9 @@ def cad_pick_variant(ctx: ToolContext, inp: PickIn) -> VariantsOut:
                         "Picking one undoes the newer changes.",
                         {"part_changed": True},
                     )
-                rebuild(ctx, part, saved.sources[inp.variant_id])
+                # The holes of the joints as they are now, not as they were when the versions were made.
+                source = saved.sources[inp.variant_id].model_copy(update={"holes": part.holes})
+                rebuild(ctx, part, source)
                 offer.status, offer.picked_id = "picked", inp.variant_id
                 _save(ctx, saved)
         except GateLocked as exc:

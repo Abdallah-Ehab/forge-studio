@@ -3,8 +3,7 @@
 import json
 import uuid
 
-from forge_core.errors import Cancelled, ForgeError, NotFound, ValidationFailed
-from forge_core.event_types import SimStarted
+from forge_core.errors import NotFound, ValidationFailed
 from forge_core.files import write_text_atomic
 from forge_core.schemas import (
     Gate,
@@ -16,7 +15,6 @@ from forge_core.schemas import (
     Stage,
     Transform,
     content_hash,
-    utcnow,
 )
 from forge_core.store import ProjectStore
 from forge_core.units import QuantityVec3
@@ -27,6 +25,7 @@ from forge_mechanical.geometry import placed
 from forge_parts import get_part
 from pydantic import Field
 
+from forge_tools.fastenings import FastenRemoveIn, fasten_remove, load_fastenings
 from forge_tools.mechanical import (
     CreatePartIn,
     UpdatePartIn,
@@ -36,6 +35,7 @@ from forge_tools.mechanical import (
     part_shape,
 )
 from forge_tools.registry import ToolContext, tool
+from forge_tools.runs import recorded
 
 CONTENTS_FILE = ("mechanical", "case.json")
 _CONTENTS_KEY = "case_contents"
@@ -126,6 +126,10 @@ def case_create(ctx: ToolContext, inp: CaseCreateIn) -> CaseCreateOut:
     ours = {b.id for b in before.boards} if before else set()
     if clash := sorted((plan.scripts.keys() & known) - ours - {BASE, LID}):
         raise ValidationFailed(f"parts with these ids exist already; use other board ids: {', '.join(clash)}")
+    # Joints of the old case don't fit the new one.
+    undone = [f.id for f in load_fastenings(store) if set(f.instances) & (ours | {BASE, LID})]
+    for joint in undone:
+        fasten_remove(ctx, FastenRemoveIn(id=joint))
     for n, (part_id, script) in enumerate(plan.scripts.items()):
         ctx.check_cancelled()
         ctx.progress(n / len(plan.scripts), f"building {names[part_id]}")
@@ -156,6 +160,8 @@ def case_create(ctx: ToolContext, inp: CaseCreateIn) -> CaseCreateOut:
     ctx.emit("assembly.changed", store.load_assembly())
     write_text_atomic(store.artifact_path(*CONTENTS_FILE), inp.contents.model_dump_json(indent=2) + "\n")
     x, y, z = plan.outside_size
+    if undone:
+        remarks.append(f"The joints {', '.join(undone)} were removed with the old case; make them again.")
     notes = [*remarks, "The mass of the boards is a rough guess, as if every part on them were solid board."]
     return CaseCreateOut(parts=list(plan.scripts), outside_size=QuantityVec3.of(x, y, z, "mm"), notes=notes)
 
@@ -209,9 +215,7 @@ def case_check(ctx: ToolContext, inp: CaseCheckIn) -> CaseCheckOut:
         status="running",
         parameters={_CONTENTS_KEY: content_hash(contents)},
     )
-    store.save_run(run)
-    ctx.emit("sim.started", SimStarted(run_id=run.id, kind=run.kind, title=run.title))
-    try:
+    with recorded(ctx, run):
         poses = pose(assembly)
         solids = {i: placed(part_shape(store, part_of[i]), poses[i]) for i in (BASE, LID)}
         run.checks = check_case(contents, solids, poses)
@@ -221,16 +225,6 @@ def case_check(ctx: ToolContext, inp: CaseCheckIn) -> CaseCheckOut:
             *remarks,
             "Not checked: heat, strength, water, dust, and room for cables inside.",
         ]
-        run.status = "completed"
-        run.verdict = "pass" if all(c.passed for c in run.checks) else "fail"
-    except BaseException as exc:
-        run.status = "cancelled" if isinstance(exc, Cancelled) else "failed"
-        run.error = exc.message if isinstance(exc, ForgeError) else f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        run.completed_at = utcnow()
-        store.save_run(run)
-        ctx.emit("sim.completed", run)
     return CaseCheckOut(run=run, failed=[f"{c.name}: {c.message}" for c in run.checks if not c.passed])
 
 

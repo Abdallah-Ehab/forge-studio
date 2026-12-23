@@ -215,6 +215,7 @@ start Forge. To back up a project, copy its folder.
 - **Parts marked "unverified"** have data that nobody has confirmed against a datasheet.
 - **Print checks are estimates.** They look only at the shape of a part, not at strength, warping or your slicer's settings. A part that
   is too large for your printer is reported, but Forge can't split it for you yet.
+- **Joints between parts** get matching holes and the right length of screw, but Forge doesn't check how strong they are.
 - **Not every kind of project works yet.** See [Smaller projects](#smaller-projects).
 - **Forge only listens on your own computer.** The gates stop an agent's mistakes and shortcuts. An agent that can also run
   shell commands on your computer could go around them, so review the commands it asks to run.

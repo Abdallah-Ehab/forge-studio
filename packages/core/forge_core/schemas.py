@@ -469,6 +469,15 @@ class PartExports(Model):
     glb: RelPath | None = None
 
 
+class PartHole(Model):
+    """A round hole that a fastening needs, in the coordinates of the part."""
+
+    fastening: Id
+    diameter: Length
+    start: LengthVec3
+    end: LengthVec3
+
+
 class Part(Model):
     id: Id
     name: str
@@ -481,6 +490,7 @@ class Part(Model):
     center_of_mass: LengthVec3 | None = None
     inertia: Inertia | None = None
     bounding_box: BoundingBox | None = None
+    holes: list[PartHole] = Field(default_factory=list, description="Cut after the part is built")
     exports: PartExports = Field(default_factory=PartExports)
 
 

@@ -3,9 +3,8 @@
 import uuid
 from typing import Annotated
 
-from forge_core.errors import Cancelled, ForgeError, NotFound, ValidationFailed
-from forge_core.event_types import SimStarted
-from forge_core.schemas import Id, Model, SimCheck, SimKind, SimRun, Stage, content_hash, utcnow
+from forge_core.errors import NotFound, ValidationFailed
+from forge_core.schemas import Id, Model, SimCheck, SimKind, SimRun, Stage, content_hash
 from forge_core.units import Quantity
 from forge_electronics.checks import compare
 from forge_mechanical.measure import SWEEP_STEPS, Measure, Measurer
@@ -14,6 +13,7 @@ from pydantic import Field
 from forge_tools.electronics import requirement_hash, requirement_key
 from forge_tools.mechanical import assembly_parts, mechanical_design_hash, part_shape
 from forge_tools.registry import ToolContext, tool
+from forge_tools.runs import recorded
 
 
 class RequirementMeasurement(Model):
@@ -65,9 +65,7 @@ def cad_check_requirements(ctx: ToolContext, inp: CheckRequirementsIn) -> CheckR
         status="running",
         parameters={requirement_key(r.id): requirement_hash(r) for r in used.values()},
     )
-    store.save_run(run)
-    ctx.emit("sim.started", SimStarted(run_id=run.id, kind=run.kind, title=run.title))
-    try:
+    with recorded(ctx, run):
         shapes = {p: part_shape(store, p) for p in {i.part_id for i in assembly.instances}}
         measurer = Measurer(assembly, assembly_parts(store, assembly), shapes)
         for n, m in enumerate(inp.measurements):
@@ -100,18 +98,6 @@ def cad_check_requirements(ctx: ToolContext, inp: CheckRequirementsIn) -> CheckR
             run.assumptions.append(
                 "Masses use nominal densities and solid parts, unless a part's mass is known."
             )
-        bad = [c for c in run.checks if not c.passed]
-        run.status = "completed"
-        run.verdict = "fail" if any(c.severity == "error" for c in bad) else "warn" if bad else "pass"
-        ctx.progress(1.0, "done")
-    except BaseException as exc:
-        run.status = "cancelled" if isinstance(exc, Cancelled) else "failed"
-        run.error = exc.message if isinstance(exc, ForgeError) else f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        run.completed_at = utcnow()
-        store.save_run(run)
-        ctx.emit("sim.completed", run)
     return CheckRequirementsOut(
         run=run, failed=[f"{c.name}: {c.actual}. {c.message}" for c in run.checks if not c.passed]
     )

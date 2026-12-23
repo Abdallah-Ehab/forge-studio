@@ -20,6 +20,7 @@ from forge_core.schemas import (
     Params,
     Part,
     PartExports,
+    PartHole,
     PartInstance,
     RelPath,
     Stage,
@@ -39,6 +40,7 @@ from forge_mechanical.assembly import (
     sweep_positions,
     validate_joints,
 )
+from forge_mechanical.fastening import cut_holes
 from forge_mechanical.geometry import (
     GlbNode,
     MassProperties,
@@ -91,6 +93,8 @@ def assembly_parts(store: ProjectStore, assembly: Assembly) -> dict[str, Part]:
 def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
     """Everything that defines a part."""
     data = part.model_dump(mode="json", exclude={"exports", "name"})
+    if not part.holes:  # as before parts could have them, so that older evidence stays valid
+        del data["holes"]
     if part.script_path:
         data["script"] = hashlib.sha256(store.resolve(part.script_path).read_bytes()).hexdigest()
     return data
@@ -129,6 +133,7 @@ class PartSource(Model):
     parameters: Params = Field(default_factory=dict)
     material: str | None = None
     mass: Mass | None = None
+    holes: list[PartHole] = Field(default_factory=list)
 
 
 class Built(NamedTuple):
@@ -155,6 +160,7 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     else:
         shape = run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
         material = material or "pla"
+    shape = cut_holes(shape, source.holes)
     density = density_of(material)
     properties = mass_properties(shape, density, mass)
     if mass:
@@ -170,7 +176,7 @@ def write_part_glb(shape: Shape, part_id: str, path: Path) -> None:
     write_glb({part_id: tessellate(shape)}, [GlbNode(part_id, identity)], path)
 
 
-def _build(
+def build_part(
     ctx: ToolContext, part_id: str, name: str, source: PartSource, component_id: str | None
 ) -> PartOut:
     """Build, measure and save a part."""
@@ -197,6 +203,7 @@ def _build(
         center_of_mass=properties.center_of_mass,
         inertia=properties.inertia,
         bounding_box=bounding_box(shape),
+        holes=source.holes,
         exports=PartExports(glb=store.relative(glb)),
     )
     store.save_part(part)
@@ -248,7 +255,7 @@ def cad_create_part(ctx: ToolContext, inp: CreatePartIn) -> PartOut:
         pass
     else:
         raise ValidationFailed(f"part {inp.part_id!r} already exists; use cad_update_part")
-    out = _build(
+    out = build_part(
         ctx,
         inp.part_id,
         inp.name,
@@ -296,7 +303,7 @@ def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
 
 def rebuild(ctx: ToolContext, old: Part, source: PartSource, name: str | None = None) -> PartOut:
     """Make an existing part anew from `source`. The caller holds the lock "parts"."""
-    out = _build(ctx, old.id, name or old.name, source, old.component_id)
+    out = build_part(ctx, old.id, name or old.name, source, old.component_id)
     ctx.emit("cad.part_updated", out.part)
     return out
 
@@ -320,6 +327,7 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
         parameters={**keep, **inp.parameters},
         material=inp.material or old.material,
         mass=inp.mass or _given_mass(store, old),
+        holes=old.holes,
     )
 
 

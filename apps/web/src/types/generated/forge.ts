@@ -310,6 +310,8 @@ export interface Part {
   center_of_mass: QuantityVec3 | null;
   inertia: Inertia | null;
   bounding_box: BoundingBox | null;
+  /** Cut after the part is built */
+  holes: PartHole[];
   exports: PartExports;
 }
 
@@ -317,6 +319,14 @@ export interface PartExports {
   step: string | null;
   stl: string | null;
   glb: string | null;
+}
+
+/** A round hole that a fastening needs, in the coordinates of the part. */
+export interface PartHole {
+  fastening: string;
+  diameter: Quantity;
+  start: QuantityVec3;
+  end: QuantityVec3;
 }
 
 export interface PartInstance {

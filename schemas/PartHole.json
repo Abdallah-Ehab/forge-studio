@@ -1,0 +1,77 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A round hole that a fastening needs, in the coordinates of the part.",
+  "properties": {
+    "diameter": {
+      "$ref": "#/$defs/Quantity"
+    },
+    "end": {
+      "$ref": "#/$defs/QuantityVec3"
+    },
+    "fastening": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Fastening",
+      "type": "string"
+    },
+    "start": {
+      "$ref": "#/$defs/QuantityVec3"
+    }
+  },
+  "required": [
+    "fastening",
+    "diameter",
+    "start",
+    "end"
+  ],
+  "title": "PartHole",
+  "type": "object"
+}

@@ -117,6 +117,34 @@
       "title": "PartExports",
       "type": "object"
     },
+    "PartHole": {
+      "additionalProperties": false,
+      "description": "A round hole that a fastening needs, in the coordinates of the part.",
+      "properties": {
+        "diameter": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "end": {
+          "$ref": "#/$defs/QuantityVec3"
+        },
+        "fastening": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Fastening",
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/QuantityVec3"
+        }
+      },
+      "required": [
+        "fastening",
+        "diameter",
+        "start",
+        "end"
+      ],
+      "title": "PartHole",
+      "type": "object"
+    },
     "Quantity": {
       "additionalProperties": false,
       "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
@@ -219,6 +247,14 @@
       "description": "Standard-library generator, if one made it",
       "title": "Generator"
     },
+    "holes": {
+      "description": "Cut after the part is built",
+      "items": {
+        "$ref": "#/$defs/PartHole"
+      },
+      "title": "Holes",
+      "type": "array"
+    },
     "id": {
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
       "title": "Id",
@@ -311,6 +347,7 @@
     "center_of_mass",
     "inertia",
     "bounding_box",
+    "holes",
     "exports"
   ],
   "title": "Part",

@@ -6,7 +6,7 @@ call by name; ``forge_mechanical.library`` adds units and validation.
 """
 
 from forge_mechanical.stdlib._base import GENERATORS, Deg, Generator, Mm
-from forge_mechanical.stdlib.fasteners import cap_screw, hex_nut, washer
+from forge_mechanical.stdlib.fasteners import blind_rivet, cap_screw, heat_set_insert, hex_nut, washer
 from forge_mechanical.stdlib.motion import (
     belt_loop,
     gear_centre_distance,
@@ -40,6 +40,8 @@ __all__ = [
     "Mm",
     "bearing_block",
     "belt_loop",
+    "blind_rivet",
+    "heat_set_insert",
     "gear_mesh_angle",
     "box",
     "cap_screw",

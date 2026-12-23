@@ -30,6 +30,7 @@ TOOL_MODULES = (
     "electronics",
     "mechanical",
     "geometry",
+    "fastenings",
     "cases",
     "physics",
     "outputs",

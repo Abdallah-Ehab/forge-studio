@@ -62,8 +62,8 @@ def test_fasteners():
     socket = 3**2 * 3**0.5 / 2 * 2
     assert cap_screw("M4", 12).volume == pytest.approx(pi * (3.5**2 * 4 + 2**2 * 12) - socket)
     assert hex_nut("M5").volume == pytest.approx((8**2 * 3**0.5 / 2 - pi * 2.5**2) * 4.7)
-    with pytest.raises(ValueError, match="M3, M4, M5"):
-        cap_screw("M6", 10)
+    with pytest.raises(ValueError, match="M5, M6, M8"):
+        cap_screw("M7", 10)
 
 
 @pytest.mark.parametrize("frame", ["NEMA14", "NEMA17", "NEMA23"])
