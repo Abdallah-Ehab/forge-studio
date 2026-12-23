@@ -118,6 +118,7 @@ export function TorqueGauge({ a, frames, version, active, onPick }: { a: Actuato
   const state = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     const off = motionPlayback.onReadout((t) => {
+      if (!root.current) return // leaving the tab: the meter is gone just before this listener is
       const v = Math.abs(frames.value(need, t))
       const lim = frames.value(`tau_avail(${a.id})`, t)
       const over = Number.isFinite(lim) && v > lim
