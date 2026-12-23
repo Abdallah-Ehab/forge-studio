@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PrintProfiles } from '@/components/PrintProfiles'
+import { SplitPart } from '@/components/SplitPart'
 import { Empty, Icon, Reading } from '@/components/ui'
 import { errorText } from '@/lib/api'
 import { CHECK, download, oneAtATime, totalWeight, type PartPrint, type PrintCheck, type PrintProfiles as Profiles, type PrintReport } from '@/lib/print'
@@ -120,6 +121,7 @@ function Printed({ p, profiles, on, busy, onToggle, onSet, onDownload }: {
         <button className="btn" aria-label={`Download ${p.name} as STL`} disabled={busy} onClick={onDownload}><Icon name="download" />STL</button>
       </div>
       <ul className="mt-2 space-y-1 text-sm">{p.checks.map((c) => <Check key={c.id} c={c} />)}</ul>
+      <SplitPart p={p} busy={busy} />
       {p.orientation && (
         <div className="mt-2 flex gap-2 text-sm"><Icon name="turn" className="mt-0.5 text-beam" />
           <p><b className="font-semibold">{p.orientation.text}</b> <span className="text-soft">{p.orientation.reason}</span></p></div>

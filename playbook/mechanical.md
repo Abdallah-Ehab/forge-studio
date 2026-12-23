@@ -96,6 +96,10 @@ Starting points only. State the ones you use as assumptions. If the user has cho
 `print_check_parts` gives their own limits and checks each part against them, at any stage. Use it before gate G4, because a
 part that is too large or too thin is easy to change now and needs a reopened gate later.
 
+A part that is too large can be split into glued pieces with `print_split_part`, if the user agrees. See the page `outputs`. Split
+before you join the part to others with `fasten_parts`. A split part keeps its script and dimensions: change the whole with
+`cad_update_part`, and its pieces follow. In `fasten_parts`, name the piece that lies there.
+
 - Walls of at least 2 mm, and 3-4 mm where a screw pulls on them.
 - About 0.2 mm clearance per side for a sliding fit. Printed holes come out small.
 - Support a loaded shaft with bearings at two points. Don't let the motor's own bearing carry the load.

@@ -184,6 +184,9 @@ Forge then checks every printed part: does it fit the bed, is a wall too thin, w
 suggests which side to lay on the bed, and why. These are estimates from the shape, so still look at the preview in your slicer. If Forge
 guessed wrong what is printed and what is bought, correct it there. Tick the parts you want and download them as STL files.
 
+If a part is too large for your printer, **Split it into pieces** shows where Forge would cut it. The pieces are glued,
+and pins line them up. If you change the part later, its pieces change too. You can also put it back together.
+
 The numbers of the presets come with links to their sources, or are marked "unverified".
 
 When the agent needs to know something only you can decide, a card with its question appears on the left. Choose an option or answer in

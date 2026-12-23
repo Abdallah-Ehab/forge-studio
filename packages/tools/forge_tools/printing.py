@@ -84,6 +84,20 @@ def is_printed(plan: PrintPlan, part: Part) -> bool:
     return choice.make == "print" if choice and choice.make else is_printable(part)
 
 
+def current_parts(store: ProjectStore) -> list[Part]:
+    """Every part, without wholes that are split and pieces that were put back together. Their files stay, but
+    nobody has to print them."""
+    parts = store.list_parts()
+    used = {i.part_id for i in store.load_assembly().instances}
+
+    def live(part: Part) -> bool:
+        return part.id in used or any(live(p) for p in parts if p.piece and p.piece.of == part.id)
+
+    split = {p.piece.of for p in parts if p.piece and live(p)}
+    left = {p.id for p in parts if p.piece} | {f"{p.piece.of}-pin" for p in parts if p.piece}
+    return [p for p in parts if p.id not in split and (p.id in used or p.id not in left)]
+
+
 def quantities(store: ProjectStore, parts: list[Part]) -> Counter[Id]:
     """How often the assembly uses each part. Before anything is assembled, each part counts once."""
     counts = Counter(i.part_id for i in store.load_assembly().instances)
@@ -269,6 +283,7 @@ class PrintOrientation(Model):
 class PartPrint(Model):
     part_id: Id
     name: str
+    piece_of: str | None = Field(description="Name of the whole part, if this is a piece of it")
     make: Literal["print", "buy"]
     guessed: bool = Field(description="True if nobody decided this yet")
     quantity: int = Field(description="How many the assembly needs")
@@ -443,7 +458,7 @@ def check_prints(
     store: ProjectStore, part_ids: list[Id] | None = None, step: Callable[[float, str], None] | None = None
 ) -> PrintCheckOut:
     plan = store.load_print_plan()
-    every = store.list_parts()
+    every = current_parts(store)
     counts = quantities(store, every)
     if part_ids is not None and (missing := sorted(set(part_ids) - {p.id for p in every})):
         raise NotFound(f"no part {missing[0]!r}", {"known": [p.id for p in every]})
@@ -468,6 +483,7 @@ def check_prints(
             PartPrint(
                 part_id=part.id,
                 name=part.name,
+                piece_of=store.load_part(part.piece.of).name if part.piece else None,
                 make="print" if printed else "buy",
                 guessed=choice.make is None,
                 quantity=counts[part.id],
@@ -495,7 +511,8 @@ def print_check_parts(ctx: ToolContext, inp: PrintCheckIn) -> PrintCheckOut:
     position, its thinnest wall, what needs support, whether its surface is closed, and which way to lay it,
     with the reason. Also says for every part whether it's printed or bought, how many are needed, and its
     weight. These are estimates, not a slicer result: say so. What needs a printer or material that isn't
-    chosen yet is `not_checked`. For a part that is too large, ask the user what to do with question_ask."""
+    chosen yet is `not_checked`. For a part that is too large, ask the user what to do with question_ask:
+    split it with print_split_part, change the design, or use a larger printer."""
 
     def step(fraction: float, message: str) -> None:
         ctx.check_cancelled()

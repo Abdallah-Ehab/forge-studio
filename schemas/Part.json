@@ -145,6 +145,83 @@
       "title": "PartHole",
       "type": "object"
     },
+    "Piece": {
+      "additionalProperties": false,
+      "description": "Which slice of another part this part is. Both have the same coordinates.",
+      "properties": {
+        "axis": {
+          "enum": [
+            "x",
+            "y",
+            "z"
+          ],
+          "title": "Axis",
+          "type": "string"
+        },
+        "count": {
+          "minimum": 2,
+          "title": "Count",
+          "type": "integer"
+        },
+        "high": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "low": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where it begins; none at the end of the part"
+        },
+        "number": {
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "of": {
+          "description": "The whole part, which is no longer in the assembly itself",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Of",
+          "type": "string"
+        },
+        "pin_diameter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Of the pins that line the pieces up"
+        }
+      },
+      "required": [
+        "of",
+        "number",
+        "count",
+        "axis",
+        "low",
+        "high",
+        "pin_diameter"
+      ],
+      "title": "Piece",
+      "type": "object"
+    },
     "Quantity": {
       "additionalProperties": false,
       "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
@@ -321,6 +398,18 @@
       "title": "Parameters",
       "type": "object"
     },
+    "piece": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Piece"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if it is cut from another part"
+    },
     "script_path": {
       "anyOf": [
         {
@@ -348,6 +437,7 @@
     "inertia",
     "bounding_box",
     "holes",
+    "piece",
     "exports"
   ],
   "title": "Part",

@@ -348,11 +348,11 @@ def check_fastening(
             wall = _rod(BOSS * sizes.d, top - 0.05, max(tip, bottom)) - _rod(
                 PLASTIC_LOOSEST * sizes.d, top, tip - 1
             )
-            thin, about = _missing(wall, local[last]), f"{BOSS * sizes.d:g} mm across"
+            thin, about = missing(wall, local[last]), f"{BOSS * sizes.d:g} mm across"
         elif f.insert and f.insert.boss_diameter:
             boss, deep = f.insert.boss_diameter.m_as("mm"), f.insert.length.m_as("mm")
             wall = _rod(boss, top - 0.05, top - deep) - _rod(sizes.held + 0.1, top, top - deep - 1)
-            thin, about = _missing(wall, local[last]), f"{boss:g} mm across"
+            thin, about = missing(wall, local[last]), f"{boss:g} mm across"
         else:
             thin, about = 0.0, ""
         if about:
@@ -360,7 +360,7 @@ def check_fastening(
             add(f"enough material around the thread{where}", thin <= 0.01, text)
         # The flat ring under the head is what presses the parts together.
         ring = _rod(sizes.head, seat - 0.05, seat - 0.25) - _rod(sizes.through + 0.02, seat, seat - 1)
-        bare = _missing(ring, local[f.instances[0]])
+        bare = missing(ring, local[f.instances[0]])
         add(f"the head is fully supported{where}", bare <= 0.02, f"The head is {sizes.head:g} mm wide.")
         tool = _rod(sizes.head + 0.5, seat + DRIVER_REACH, seat + 0.02)
         blocked = [name for name, s in others.items() if _shared(tool, placed(s, at)) > 0.01]
@@ -373,7 +373,12 @@ def check_fastening(
     return checks
 
 
-def _missing(wanted: Shape, shape: Shape) -> float:
+def rod_between(start: np.ndarray, end: np.ndarray, diameter: float) -> Shape:
+    length = float(np.linalg.norm(end - start))
+    return placed(_rod(diameter, 0, -length), frame(mm_vector(start), ((end - start) / length).tolist()))
+
+
+def missing(wanted: Shape, shape: Shape) -> float:
     """The part of `wanted` that isn't filled, 0 to 1."""
     whole = float(sum(s.volume for s in wanted.solids()))
     return 1 - _shared(wanted, shape) / whole if whole else 0.0

@@ -51,6 +51,13 @@ def cap_screw(size: str = "M3", length: Mm = 10, core_diameter: Mm = 0, core_len
     return as_part(head + shank)
 
 
+@generator("Straight pin", "fastener", material="steel")
+def straight_pin(diameter: Mm = 4, length: Mm = 20) -> Part:
+    """Plain pin around the origin, along Z. It lines up two parts that are glued."""
+    positive(diameter=diameter, length=length)
+    return as_part(cyl(diameter, length, z=-length / 2))
+
+
 @generator("Hex nut", "fastener", simplified="plain bore, no thread", material="steel")
 def hex_nut(size: str = "M3") -> Part:
     """ISO 4032 nut standing on z=0."""

@@ -4,7 +4,7 @@ import type { MaterialProfile, PrinterProfile, PrintPlan, Quantity, QuantityVec3
 export interface PrintProfiles { printers: PrinterProfile[]; materials: MaterialProfile[] }
 export interface PrintCheck { id: 'bed' | 'wall' | 'overhang' | 'mesh' | 'material'; status: 'ok' | 'warning' | 'problem' | 'not_checked'; text: string }
 export interface PartPrint {
-  part_id: string; name: string; make: 'print' | 'buy'; guessed: boolean; quantity: number; size: QuantityVec3 | null
+  part_id: string; name: string; piece_of: string | null; make: 'print' | 'buy'; guessed: boolean; quantity: number; size: QuantityVec3 | null
   material: MaterialProfile | null; own_material: boolean; weight: Quantity | null
   orientation: { down: [number, number, number]; as_drawn: boolean; text: string; reason: string } | null
   checks: PrintCheck[]

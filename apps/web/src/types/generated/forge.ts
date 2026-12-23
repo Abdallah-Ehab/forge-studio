@@ -312,6 +312,8 @@ export interface Part {
   bounding_box: BoundingBox | null;
   /** Cut after the part is built */
   holes: PartHole[];
+  /** Set if it is cut from another part */
+  piece: Piece | null;
   exports: PartExports;
 }
 
@@ -369,6 +371,20 @@ export interface PartVariants {
   /** What the user said when choosing */
   comment: string | null;
   created_at: string;
+}
+
+/** Which slice of another part this part is. Both have the same coordinates. */
+export interface Piece {
+  /** The whole part, which is no longer in the assembly itself */
+  of: string;
+  number: number;
+  count: number;
+  axis: "x" | "y" | "z";
+  /** Where it begins; none at the end of the part */
+  low: Quantity | null;
+  high: Quantity | null;
+  /** Of the pins that line the pieces up */
+  pin_diameter: Quantity | null;
 }
 
 export interface Pin {

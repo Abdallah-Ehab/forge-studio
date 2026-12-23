@@ -478,6 +478,18 @@ class PartHole(Model):
     end: LengthVec3
 
 
+class Piece(Model):
+    """Which slice of another part this part is. Both have the same coordinates."""
+
+    of: Id = Field(description="The whole part, which is no longer in the assembly itself")
+    number: Annotated[int, Field(ge=1)]
+    count: Annotated[int, Field(ge=2)]
+    axis: Literal["x", "y", "z"]
+    low: Length | None = Field(default=None, description="Where it begins; none at the end of the part")
+    high: Length | None = None
+    pin_diameter: Length | None = Field(default=None, description="Of the pins that line the pieces up")
+
+
 class Spot(Model):
     """A place on the surface of a part, such as one that the user pointed at. In the part's coordinates."""
 
@@ -506,6 +518,7 @@ class Part(Model):
     inertia: Inertia | None = None
     bounding_box: BoundingBox | None = None
     holes: list[PartHole] = Field(default_factory=list, description="Cut after the part is built")
+    piece: Piece | None = Field(default=None, description="Set if it is cut from another part")
     exports: PartExports = Field(default_factory=PartExports)
 
 

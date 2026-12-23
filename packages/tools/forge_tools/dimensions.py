@@ -10,7 +10,7 @@ from forge_mechanical.dimensions import Dimension, checked, generator_dimensions
 from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field
 
-from forge_tools.mechanical import UpdatePartIn, cad_update_part
+from forge_tools.mechanical import UpdatePartIn, cad_update_part, whole_of
 from forge_tools.registry import ToolContext, tool
 
 _GATE_NAMES = {Gate.G1: "Concept", Gate.G2: "Circuit", Gate.G3: "Mechanism", Gate.G4: "Final design"}
@@ -105,10 +105,14 @@ def _read(store: ProjectStore, part: Part) -> tuple[list[Dimension], str | None,
 )
 def cad_get_dimensions(ctx: ToolContext, inp: DimensionsIn) -> DimensionsOut:
     """Return a part's named dimensions with their units and known limits, and in plain words why they can't
-    be changed: bought parts and scripts without parameters are fixed, and a gate can lock all parts."""
+    be changed. For a piece of a split part, these are the dimensions of the whole. Bought parts and scripts
+    without parameters are fixed, and a gate can lock all parts."""
     store = ctx.project
-    part = store.load_part(inp.part_id)
+    asked = store.load_part(inp.part_id)
+    part = whole_of(store, asked)
     found, fixed, notes = _read(store, part)
+    if asked.piece:
+        notes.insert(0, f"These are the sizes of the whole {part.name}. All its pieces are made again.")
     return DimensionsOut(
         part_id=part.id,
         name=part.name,
@@ -116,7 +120,7 @@ def cad_get_dimensions(ctx: ToolContext, inp: DimensionsIn) -> DimensionsOut:
         locked=parts_lock(store),
         dimensions=found,
         notes=notes,
-        used=sum(i.part_id == part.id for i in store.load_assembly().instances),
+        used=sum(i.part_id == asked.id for i in store.load_assembly().instances),
     )
 
 
@@ -140,7 +144,7 @@ def cad_set_dimensions(ctx: ToolContext, inp: SetDimensionsIn) -> DimensionsOut:
     instance changes, other parts don't move, and earlier checks and simulations no longer count. If the part
     can't be built with the new values, it stays as it was."""
     store = ctx.project
-    part = store.load_part(inp.part_id)
+    part = whole_of(store, store.load_part(inp.part_id))
     found, fixed, _ = _read(store, part)
     if fixed:
         raise ValidationFailed(fixed)
@@ -155,4 +159,4 @@ def cad_set_dimensions(ctx: ToolContext, inp: SetDimensionsIn) -> DimensionsOut:
             why = exc.message.removeprefix(f"{part.generator}: ")
             text = f"{part.name} can't be made with these values, so it stays as it was. Reason: {why}"
             raise type(exc)(text, exc.details) from exc
-    return cad_get_dimensions(ctx, DimensionsIn(part_id=part.id))
+    return cad_get_dimensions(ctx, DimensionsIn(part_id=inp.part_id))

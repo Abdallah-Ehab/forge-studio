@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
@@ -22,6 +23,7 @@ from forge_core.schemas import (
     PartExports,
     PartHole,
     PartInstance,
+    Piece,
     RelPath,
     Stage,
     Transform,
@@ -60,6 +62,7 @@ from forge_mechanical.library import GeneratorInfo, generate, list_generators
 from forge_mechanical.render import Axis, Body, View, render_views
 from forge_mechanical.report import GeometryReport, geometry_report
 from forge_mechanical.sandbox import run_script
+from forge_mechanical.splitting import slab
 from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field, FiniteFloat
 
@@ -95,6 +98,10 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
     data = part.model_dump(mode="json", exclude={"exports", "name"})
     if not part.holes:  # as before parts could have them, so that older evidence stays valid
         del data["holes"]
+    if part.piece:
+        data["whole"] = part_data(store, store.load_part(part.piece.of))
+    else:
+        del data["piece"]
     if part.script_path:
         data["script"] = hashlib.sha256(store.resolve(part.script_path).read_bytes()).hexdigest()
     return data
@@ -134,6 +141,7 @@ class PartSource(Model):
     material: str | None = None
     mass: Mass | None = None
     holes: list[PartHole] = Field(default_factory=list)
+    piece: Piece | None = Field(default=None, description="Cut from another part, instead of made")
 
 
 class Built(NamedTuple):
@@ -148,10 +156,14 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     """Build and measure a part without saving anything."""
     generator, script, parameters = source.generator, source.script, source.parameters
     material, mass = source.material, source.mass
-    if (generator is None) == (script is None):
+    if [generator, script, source.piece].count(None) != 2:
         raise ValidationFailed("give exactly one of generator and script")
     notes: list[str] = []
-    if generator:
+    if piece := source.piece:
+        low, high = (v.m_as("mm") if v else None for v in (piece.low, piece.high))
+        shape = slab(part_shape(ctx.project, piece.of), piece.axis, low, high)
+        material = material or "pla"
+    elif generator:
         shape, parameters = generate(generator, parameters)
         entry = GENERATORS[generator]
         material = material or entry.default_material
@@ -204,6 +216,7 @@ def build_part(
         inertia=properties.inertia,
         bounding_box=bounding_box(shape),
         holes=source.holes,
+        piece=source.piece,
         exports=PartExports(glb=store.relative(glb)),
     )
     store.save_part(part)
@@ -298,13 +311,38 @@ def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
     # The user and an agent can change the same part, and neither may undo what the other just did.
     with store.lock("parts"):
         old = store.load_part(inp.part_id)
+        refuse_piece(store, old)
         return rebuild(ctx, old, changed_source(store, old, inp), inp.name)
+
+
+def refuse_piece(store: ProjectStore, part: Part) -> None:
+    if part.piece:
+        whole = whole_of(store, part)
+        raise ValidationFailed(
+            f"{part.name} is cut from {whole.name}, so change the part {whole.id!r}: its pieces follow"
+        )
+
+
+def whole_of(store: ProjectStore, part: Part) -> Part:
+    """The part that a piece was cut from, also through several splits. Any other part is its own whole."""
+    while part.piece:
+        part = store.load_part(part.piece.of)
+    return part
+
+
+# Looks at a part that is about to be made anew, may refuse, and returns what to do after it was saved.
+Follow = Callable[[ToolContext, Part, PartSource], Callable[[], None] | None]
+followers: list[Follow] = []
 
 
 def rebuild(ctx: ToolContext, old: Part, source: PartSource, name: str | None = None) -> PartOut:
     """Make an existing part anew from `source`. The caller holds the lock "parts"."""
+    after = [follow(ctx, old, source) for follow in followers]
     out = build_part(ctx, old.id, name or old.name, source, old.component_id)
     ctx.emit("cad.part_updated", out.part)
+    for job in after:
+        if job:
+            job()
     return out
 
 
@@ -326,12 +364,13 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
         script=script,
         parameters={**keep, **inp.parameters},
         material=inp.material or old.material,
-        mass=inp.mass or _given_mass(store, old),
+        mass=inp.mass or given_mass(store, old),
         holes=old.holes,
+        piece=None if generator or script else old.piece,
     )
 
 
-def _given_mass(store: ProjectStore, part: Part) -> Quantity | None:
+def given_mass(store: ProjectStore, part: Part) -> Quantity | None:
     """The part's mass if it was given rather than computed from its material."""
     if part.mass is None or part.material is None:
         return part.mass

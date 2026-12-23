@@ -50,6 +50,8 @@ from forge_tools.runs import recorded
 
 FILE = ("mechanical", "fastenings.json")
 _KEY = "fastenings"
+SPLIT_ENDING = "-split"
+"""Of the glued joints between the pieces of a part, which print_split_part makes."""
 
 
 class Fastenings(Model):
@@ -61,7 +63,7 @@ def load_fastenings(store: ProjectStore) -> list[Fastening]:
     return Fastenings.model_validate_json(path.read_text()).items if path.exists() else []
 
 
-def _save(store: ProjectStore, items: list[Fastening]) -> None:
+def save_fastenings(store: ProjectStore, items: list[Fastening]) -> None:
     text = Fastenings(items=items).model_dump_json(indent=2) + "\n"
     write_text_atomic(store.artifact_path(*FILE), text)
 
@@ -113,6 +115,8 @@ def fasten_parts(ctx: ToolContext, inp: Fastening) -> FastenOut:
     rivets differ between makers, so ask for the numbers on the package. To change a joint, remove it with
     fasten_remove first."""
     store = ctx.project
+    if inp.id.endswith(SPLIT_ENDING):
+        raise ValidationFailed(f"ids that end in {SPLIT_ENDING} are for split parts; use another one")
     with store.lock("parts"):
         items = load_fastenings(store)
         if any(f.id == inp.id for f in items):
@@ -152,7 +156,7 @@ def fasten_parts(ctx: ToolContext, inp: Fastening) -> FastenOut:
                 Joint(id=f"{i.id}-fixed", kind="fixed", parent=inp.instances[0], child=i.id)
                 for i in placed_parts
             ]
-        _save(store, [*items, inp])
+        save_fastenings(store, [*items, inp])
     ctx.emit("assembly.changed", store.load_assembly())
     return FastenOut(fastening=inp, added=[i.id for i in placed_parts], not_checked=NOT_CHECKED)
 
@@ -200,6 +204,8 @@ def fasten_remove(ctx: ToolContext, inp: FastenRemoveIn) -> FastenOut:
         found = next((f for f in items if f.id == inp.id), None)
         if found is None:
             raise NotFound(f"no joint {inp.id!r}", {"known": [f.id for f in items]})
+        if found.id.endswith(SPLIT_ENDING):
+            raise ValidationFailed("this holds the pieces of a split part; use print_join_part")
         for part in store.list_parts():
             kept = [h for h in part.holes if h.fastening != inp.id]
             if len(kept) < len(part.holes):
@@ -207,7 +213,7 @@ def fasten_remove(ctx: ToolContext, inp: FastenRemoveIn) -> FastenOut:
         with store.edit_assembly() as edited:
             edited.instances = [i for i in edited.instances if not _is_hardware(found, i.id)]
             edited.joints = [j for j in edited.joints if not (j.child and _is_hardware(found, j.child))]
-        _save(store, [f for f in items if f.id != inp.id])
+        save_fastenings(store, [f for f in items if f.id != inp.id])
     ctx.emit("assembly.changed", store.load_assembly())
     return FastenOut(fastening=found, not_checked=[])
 

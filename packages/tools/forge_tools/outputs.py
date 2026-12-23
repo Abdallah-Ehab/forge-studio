@@ -21,7 +21,7 @@ from pydantic import Field
 
 from forge_tools.firmware import sketches
 from forge_tools.mechanical import part_shape
-from forge_tools.printing import is_printed, quantities
+from forge_tools.printing import current_parts, is_printed, quantities
 from forge_tools.registry import ToolContext, tool
 
 Content = Literal["print", "cad", "circuit", "code", "parts_list"]
@@ -114,7 +114,7 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
     print_check_parts."""
     store = ctx.project
     wanted = set(inp.contents)
-    circuit, assembly, parts = store.load_circuit(), store.load_assembly(), store.list_parts()
+    circuit, assembly, parts = store.load_circuit(), store.load_assembly(), current_parts(store)
     counts, plan = quantities(store, parts), store.load_print_plan()
     if inp.part_ids and (unknown := sorted(set(inp.part_ids) - {p.id for p in parts})):
         raise NotFound(f"no part {unknown[0]!r}", {"known": [p.id for p in parts]})

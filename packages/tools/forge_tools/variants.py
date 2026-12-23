@@ -23,6 +23,7 @@ from forge_tools.mechanical import (
     changed_source,
     part_data,
     rebuild,
+    refuse_piece,
     write_part_glb,
 )
 from forge_tools.registry import ToolContext, tool
@@ -100,6 +101,7 @@ def cad_offer_variants(ctx: ToolContext, inp: OfferIn) -> VariantsOut:
     part = store.load_part(inp.part_id)
     if part.component_id:
         raise ValidationFailed(f"{part.name} is a bought part, so it has no versions to make")
+    refuse_piece(store, part)
     based_on = _hash(store, part)
     offer_id = f"offer-{uuid.uuid4().hex[:12]}"
     variants: list[PartVariant] = []
