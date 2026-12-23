@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, useStudio } from '@/state/studio'
 import { Feed } from './Feed'
 import { GateCard } from './GateCard'
+import { QuestionCard } from './QuestionCard'
 import { Icon } from './ui'
 import { VariantCard } from './VariantCard'
 
@@ -10,6 +11,7 @@ export function AiPanel() {
     <aside aria-label="Agent" className="flex min-h-0 flex-col">
       <Feed />
       <VariantCard />
+      <QuestionCard />
       <GateCard />
       <Composer />
     </aside>

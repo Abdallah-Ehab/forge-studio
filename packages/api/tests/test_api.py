@@ -98,6 +98,24 @@ def test_gate_decisions(client: TestClient, url: str) -> None:
     assert client.post(f"{url}/gates/G1/reopen", json={"feedback": "x"}).status_code == 409
 
 
+def _ask(client: TestClient, url: str) -> str:
+    body = {"text": "Which one?", "options": OPTIONS}
+    return client.post(f"{url}/tools/question_ask", json=body).json()["question"]["id"]
+
+
+def test_answers(client: TestClient, url: str) -> None:
+    answer = f"{url}/questions/{_ask(client, url)}/answer"
+    for body in ({}, {"text": " "}, {"option_id": "z"}, {"option_id": "a", "actor": "agent"}):
+        assert client.post(answer, json=body).status_code == 422
+    given = client.post(answer, json={"option_id": "b", "text": "the red one"}).json()
+    assert given["status"] == "answered"
+    assert (given["answer"]["option_id"], given["answer"]["actor"]) == ("b", "user")
+    assert client.post(answer, json={"option_id": "a"}).status_code == 409
+    assert client.post(f"{url}/questions/nope/answer", json={"option_id": "a"}).status_code == 404
+    project = client.get(url).json()
+    assert project["approved_gates"] == {} and project["stage"] == "INTAKE"
+
+
 def test_files(client: TestClient, url: str, workspace: Workspace, tmp_path: Path) -> None:
     store = workspace.open("demo")
     store.artifact_path("mechanical", "exports", "a.glb").write_bytes(b"glTF")
@@ -195,6 +213,13 @@ def test_cross_origin_page_cannot_touch_gates(client: TestClient, url: str, orig
     assert client.post(f"{url}/gates/G1/decision", json=body, headers={"origin": BASE}).status_code == 200
     refused = client.post(f"{url}/gates/G1/reopen", headers={"origin": origin})
     assert (refused.status_code, list(client.get(url).json()["approved_gates"])) == (403, ["G1"])
+
+
+def test_cross_origin_page_cannot_answer(client: TestClient, url: str) -> None:
+    answer = f"{url}/questions/{_ask(client, url)}/answer"
+    refused = client.post(answer, json={"option_id": "a"}, headers={"origin": "https://evil.example"})
+    assert refused.status_code == 403
+    assert client.post(answer, json={"option_id": "a"}, headers={"origin": BASE}).status_code == 200
 
 
 @pytest.mark.parametrize("origin", ["https://evil.example", "http://localhost:9999"])

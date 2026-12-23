@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import mcp.types as mt
 from fastmcp import Client, FastMCP
 from forge_core.event_types import AgentMessage, AgentThinkingSummary, ErrorInfo
-from forge_core.schemas import Decision, PartVariants, Stage
+from forge_core.schemas import Decision, PartVariants, Question, Stage
 from forge_core.store import ProjectStore
 from pydantic import BaseModel
 
@@ -43,6 +43,7 @@ HIDDEN_TOOLS = {
     "project_create",  # this agent works on one existing project
     "project_list",
     "decision_wait",  # the service wakes it after a decision
+    "question_wait",  # and after an answer
 }
 MAX_RESULT_CHARS = 60_000
 CHUNK_INTERVAL_S = 0.15
@@ -67,8 +68,9 @@ BUILT_IN_NOTES = """
 You are the built-in agent of the Forge app, working on one project. Tools already know the project, so they
 take no project_id. The user sees your messages, every tool call and the live design next to this chat.
 Write to them briefly and in plain language. To ask a question, ask it and end your turn; the answer arrives
-as the next message. Your turn ends by itself once an approval request succeeds, and the decision
-arrives as the next message. So skip the steps for waiting above: you have no decision_wait tool.
+as the next message. For a choice between options, ask with question_ask, then also end your turn. Your turn
+ends by itself once an approval request succeeds, and the decision arrives as the next message. So skip the
+steps for waiting above: you have no decision_wait or question_wait tool.
 """
 
 
@@ -140,6 +142,17 @@ def describe_choice(offer: PartVariants) -> str:
     else:
         text = f"The user wants none of the versions of part {offer.part_id} that you offered."
     return f"{text}\nTheir comment: {offer.comment}" if offer.comment else text
+
+
+def describe_answer(question: Question) -> str:
+    text = f"The user answered your question {question.id}, {question.text!r}."
+    if answer := question.answer:
+        if answer.option_id:
+            title = next(o.title for o in question.options if o.id == answer.option_id)
+            text += f" Chosen option: {answer.option_id} ({title})."
+        if answer.text:
+            text += f"\nTheir own words: {answer.text}"
+    return text + "\nThis approves no gate."
 
 
 class AgentSession:

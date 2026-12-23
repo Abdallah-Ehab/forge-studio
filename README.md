@@ -140,6 +140,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. Forge can't check or run code yet, so try it on a real board with the Arduino IDE |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions |
+| Print | the parts to 3D print, checked against your printer and material |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
 
 To see signals move in the Circuit tab, there are three ways:
@@ -166,6 +167,20 @@ Drag the borders between panes to resize them. In a graph, **Signals** chooses w
 wheel zooms.
 
 **Replay session** steps through everything that happened.
+
+## Print the parts
+
+Open the **Print** tab when the project has 3D parts. First choose your printer and material: Forge never assumes them. If yours isn't
+in the list, add it with its size. Your own printers and materials are kept for all your projects.
+
+Forge then checks every printed part: does it fit the bed, is a wall too thin, what needs support, and is the surface closed. It also
+suggests which side to lay on the bed, and why. These are estimates from the shape, so still look at the preview in your slicer. If Forge
+guessed wrong what is printed and what is bought, correct it there. Tick the parts you want and download them as STL files.
+
+The numbers of the presets come with links to their sources, or are marked "unverified".
+
+When the agent needs to know something only you can decide, a card with its question appears on the left. Choose an option or answer in
+your own words. An answer never approves a stage.
 
 ## Get your files
 
@@ -198,7 +213,8 @@ start Forge. To back up a project, copy its folder.
 - **Simulations are simplified.** Each run lists what it assumes and what it didn't check. Read that list, and check a
   design yourself before you build it or connect it to power.
 - **Parts marked "unverified"** have data that nobody has confirmed against a datasheet.
-- **Printed parts aren't checked for printability**, such as overhangs or your printer's size.
+- **Print checks are estimates.** They look only at the shape of a part, not at strength, warping or your slicer's settings. A part that
+  is too large for your printer is reported, but Forge can't split it for you yet.
 - **Not every kind of project works yet.** See [Smaller projects](#smaller-projects).
 - **Forge only listens on your own computer.** The gates stop an agent's mistakes and shortcuts. An agent that can also run
   shell commands on your computer could go around them, so review the commands it asks to run.

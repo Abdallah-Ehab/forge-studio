@@ -18,6 +18,7 @@ import { RequirementsView } from './views/RequirementsView'
 const CadView = lazy(() => import('./views/CadView'))
 const CodeView = lazy(() => import('./views/CodeView'))
 const MotionView = lazy(() => import('./views/MotionView'))
+const PrintView = lazy(() => import('./views/PrintView'))
 
 export function App({ mock, initialProject }: { mock: boolean; initialProject: string | null }) {
   const projectId = useStudio((s) => s.projectId)
@@ -46,7 +47,7 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
 
 const VIEWS: Record<Tab, () => React.ReactNode> = {
   requirements: () => <RequirementsView />, circuit: () => <CircuitView />, code: () => <CodeView />,
-  mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />,
+  mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />, print: () => <PrintView />,
 }
 
 function Workspace() {

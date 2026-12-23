@@ -3,6 +3,7 @@ import { describeArgs, GATE, STAGE } from '@/lib/labels'
 import type { FeedItem, RunView } from '@/state/reducer'
 import { useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
+import { answerText } from './QuestionCard'
 import { Icon, VerdictMark, verdictText } from './ui'
 
 const clock = (ts: string): string => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -40,6 +41,15 @@ const Row = memo(function Row({ item, run }: { item: FeedItem; run?: RunView }) 
       )
     case 'gate':
       return <p className="my-2 text-sm text-soft">Asked for your approval: {item.title}</p>
+    case 'question':
+      return <p className="my-2 text-sm text-soft">Asked you: {item.question.text}</p>
+    case 'answer':
+      return (
+        <div className="my-2 flex gap-2 text-sm">
+          <Icon name="check" className="mt-0.5 text-good" />
+          <div><p>You answered: {answerText(item.question)}</p><p className="text-soft">{item.question.text}</p></div>
+        </div>
+      )
     case 'decision': {
       const d = item.decision
       const text = d.decision === 'approve' ? `You approved ${item.title || GATE[d.gate]}` : d.decision === 'reject' ? `You asked for changes to ${item.title || GATE[d.gate]}` : `You reopened ${GATE[d.gate]}`

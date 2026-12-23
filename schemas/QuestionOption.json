@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Cons",
+      "type": "array"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "pros": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Pros",
+      "type": "array"
+    },
+    "summary": {
+      "default": "",
+      "description": "What it means for the design",
+      "title": "Summary",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "summary",
+    "pros",
+    "cons"
+  ],
+  "title": "QuestionOption",
+  "type": "object"
+}

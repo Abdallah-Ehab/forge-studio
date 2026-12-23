@@ -71,6 +71,10 @@ export class Api {
   reopen(id: string, gate: Gate, feedback?: string): Promise<unknown> {
     return this.req(`/api/projects/${encodeURIComponent(id)}/gates/${gate}/reopen`, { feedback: feedback || null })
   }
+  /** The user's answer to a question from the agent. It never approves anything. */
+  answer(id: string, questionId: string, body: { option_id?: string; text?: string }): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/questions/${encodeURIComponent(questionId)}/answer`, body)
+  }
   sendMessage(id: string, text: string): Promise<unknown> {
     return this.req(`/api/projects/${encodeURIComponent(id)}/messages`, { text })
   }

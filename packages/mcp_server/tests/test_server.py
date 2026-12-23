@@ -79,7 +79,9 @@ async def test_every_registry_tool_is_listed(client: Client, backend: StubBacken
 
 async def test_no_approval_tool(client: Client) -> None:
     names = [tool.name for tool in await client.list_tools()]
-    assert not [n for n in names if any(word in n for word in ("approve", "decide", "decision_set"))]
+    assert not [
+        n for n in names if any(word in n for word in ("approve", "decide", "decision_set", "answer"))
+    ]
 
 
 async def test_call_progress_and_images(client: Client) -> None:

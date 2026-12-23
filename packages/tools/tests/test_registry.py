@@ -274,4 +274,6 @@ def test_no_tool_passes_a_gate(workspace: Workspace, pid: str, monkeypatch: pyte
         assert store.load_project() == before, spec.name
         assert store.list_decisions() == [], spec.name
         assert store.load_proposal(proposal_id).status == "pending", spec.name
-    assert not [s.name for s in all_tools() if any(w in s.name for w in ("approve", "decide", "reopen"))]
+    assert not [
+        s.name for s in all_tools() if any(w in s.name for w in ("approve", "decide", "reopen", "answer"))
+    ]

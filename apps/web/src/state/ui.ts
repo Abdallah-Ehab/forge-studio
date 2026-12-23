@@ -10,11 +10,12 @@ export const TABS = [
   { id: 'mechanism', label: 'Mechanism' },
   { id: 'cad', label: '3D model' },
   { id: 'motion', label: 'Motion sim' },
+  { id: 'print', label: 'Print' },
 ] as const
 /** A circuit project has no 3D tabs and a mechanical one no circuit tabs, unless there is such work from before. */
 export const tabsOf = (s: StudioState) => {
   const kind = s.project?.kind
-  const hidden = kind === 'circuit' && s.partOrder.length === 0 ? ['mechanism', 'cad', 'motion']
+  const hidden = kind === 'circuit' && s.partOrder.length === 0 ? ['mechanism', 'cad', 'motion', 'print']
     : kind === 'case' ? ['mechanism', 'motion']
     : kind === 'mechanical' ? [...(s.circuit?.components.length ? [] : ['circuit', 'code']), 'mechanism', 'motion'] : []
   return TABS.filter((t) => !hidden.includes(t.id))
@@ -78,6 +79,7 @@ export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type.startsWith('circuit.') || e.type === 'draft.changed') return 'circuit'
   if (e.type === 'firmware.changed') return e.actor === 'user' ? null : 'code'
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed' || e.type === 'variants.changed') return 'cad'
+  if (e.type === 'print.changed') return e.actor === 'user' ? null : 'print'
   if (e.type === 'sim.started' && e.data.circuit) return null // the user saved a run of their draft
   if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : e.data.kind === 'geometry' ? 'cad' : null
   if (e.type === 'proposal.created') {

@@ -1,0 +1,111 @@
+# Printers and materials to choose from. `unverified` names the fields that the sources don't confirm.
+# Everything else was read in the sources. Users add their own in the app, so this list stays short.
+
+printers:
+  - id: prusa-mk4s
+    name: Prusa MK4S
+    bed_x: 250 mm
+    bed_y: 210 mm
+    height: 220 mm
+    nozzle: 0.4 mm
+    layer_height: 0.2 mm
+    sources: ["https://www.prusa3d.com/product/original-prusa-mk4s-3d-printer/"]
+    unverified: [layer_height]
+    note: The maker gives layers of 0.05 to 0.30 mm; 0.2 mm is a common choice in between.
+  - id: bambu-lab-a1
+    name: Bambu Lab A1
+    bed_x: 256 mm
+    bed_y: 256 mm
+    height: 256 mm
+    nozzle: 0.4 mm
+    layer_height: 0.2 mm
+    sources: ["https://cdn.shopify.com/s/files/1/0635/8247/0318/files/A1_Spec_EN_1.pdf"]
+    unverified: [layer_height]
+  - id: bambu-lab-a1-mini
+    name: Bambu Lab A1 mini
+    bed_x: 180 mm
+    bed_y: 180 mm
+    height: 180 mm
+    nozzle: 0.4 mm
+    layer_height: 0.2 mm
+    unverified: [bed_x, bed_y, height, nozzle, layer_height]
+    note: Compare the size with the maker's page before you rely on it.
+  - id: bambu-lab-p1s
+    name: Bambu Lab P1S
+    bed_x: 256 mm
+    bed_y: 256 mm
+    height: 256 mm
+    nozzle: 0.4 mm
+    layer_height: 0.2 mm
+    sources: ["https://wiki.polymaker.com/the-basics/3d-printers/popular-printers/bambu-lab"]
+    unverified: [nozzle, layer_height]
+    note: The size comes from a filament maker's list, not from the maker of the printer.
+  - id: creality-ender-3-v3-se
+    name: Creality Ender-3 V3 SE
+    bed_x: 220 mm
+    bed_y: 220 mm
+    height: 250 mm
+    nozzle: 0.4 mm
+    layer_height: 0.2 mm
+    sources:
+      - https://www.creality.com/support/creality-ender-3-v3-se
+      - https://www.creality.com/jp/support/creality-ender-3-v3-se
+    unverified: [layer_height]
+    note: The maker gives layers of 0.1 to 0.35 mm; 0.2 mm is a common choice in between.
+
+# The wall, clearance and overhang rules are general ones for this way of printing, not for one plastic.
+# Shrinkage is the upper end of the range in the source.
+materials:
+  - &pla
+    id: pla
+    name: PLA
+    material: pla
+    min_wall: 1.0 mm
+    clearance: 0.5 mm
+    density: 1.24 g/cm^3
+    shrinkage: 0.5 %
+    max_overhang: 45 deg
+    sources:
+      - https://hlhrapid.com/knowledge/design-guide-fdm-3d-printing/
+      - https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
+      - https://filament2print.com/en/blog/contrazioni-warping-stampa-3d
+    note: Easy to print. Goes soft in a hot car. Densities of plain PLA range from about 1.17 to 1.24 g/cm³.
+  - <<: *pla
+    id: petg
+    name: PETG
+    material: petg
+    density: 1.25 g/cm^3
+    shrinkage: 1.0 %
+    note: Tougher than PLA and stands more heat.
+  - <<: *pla
+    id: abs
+    name: ABS
+    material: abs
+    density: 1.04 g/cm^3
+    shrinkage: 1.6 %
+    note: Stands heat, but warps. Large flat parts usually need a closed printer.
+  - <<: *pla
+    id: asa
+    name: ASA
+    material: asa
+    density: 1.13 g/cm^3
+    shrinkage: 0.7 %
+    note: Like ABS, and made for use outdoors.
+  - <<: *pla
+    id: nylon
+    name: Nylon (PA)
+    material: nylon
+    density: 1.12 g/cm^3
+    shrinkage: 2.0 %
+    unverified: [shrinkage]
+    note: Strong and wears well. Must be printed dry. Shrinkage differs a lot between kinds of nylon.
+  - <<: *pla
+    id: tpu
+    name: TPU 95A
+    material: tpu
+    density: 1.22 g/cm^3
+    shrinkage: null
+    sources:
+      - https://hlhrapid.com/knowledge/design-guide-fdm-3d-printing/
+      - https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
+    note: Bends like rubber.

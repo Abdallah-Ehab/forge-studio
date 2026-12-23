@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fastmcp import Client
-from forge_core import workflow
+from forge_core import questions, workflow
 from forge_core.schemas import Circuit, Gate
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
@@ -149,6 +149,21 @@ async def test_pauses_at_gate_then_resumes_on_reject_and_approve(
     last = model.seen[4][-1].text
     assert "approve" in last and "Chosen option: a" in last
     assert "<playbook page='electronics'>" in last and "<playbook page='debugging'>" in last
+
+
+async def test_an_answer_to_a_question_wakes_the_agent(workspace: Workspace, store: ProjectStore) -> None:
+    options = [{"id": "s", "title": "Small printer"}, {"id": "l", "title": "Large printer"}]
+    ask = {"text": "Which printer?", "options": options}
+    model = ScriptedProvider([say("", ("question_ask", ask)), say("Tell me."), say("Thanks.")])
+    async with running(workspace, model):
+        await chat(store, "Print it")
+        before = states(store).count("idle")
+        question = store.list_questions()[0]
+        await asyncio.to_thread(questions.answer, store, question.id, "l", "The one at school")
+        await until(lambda: states(store).count("idle") > before)
+    text = model.seen[2][-1].text
+    assert "Chosen option: l (Large printer)" in text and "The one at school" in text
+    assert "question_wait" not in {tool.name for tool in model.tools}
 
 
 async def test_calls_after_an_approval_request_do_not_run(workspace: Workspace, store: ProjectStore) -> None:

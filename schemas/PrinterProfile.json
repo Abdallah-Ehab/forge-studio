@@ -1,0 +1,103 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A 3D printer that melts filament. For a round bed, use the largest rectangle that fits in it.",
+  "properties": {
+    "bed_x": {
+      "$ref": "#/$defs/Quantity"
+    },
+    "bed_y": {
+      "$ref": "#/$defs/Quantity"
+    },
+    "height": {
+      "$ref": "#/$defs/Quantity",
+      "description": "Tallest print"
+    },
+    "id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "layer_height": {
+      "$ref": "#/$defs/Quantity"
+    },
+    "name": {
+      "maxLength": 80,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+    },
+    "nozzle": {
+      "$ref": "#/$defs/Quantity",
+      "description": "Diameter of the hole in the nozzle"
+    },
+    "origin": {
+      "default": "custom",
+      "enum": [
+        "preset",
+        "custom"
+      ],
+      "title": "Origin",
+      "type": "string"
+    },
+    "sources": {
+      "description": "Where the numbers come from",
+      "items": {
+        "type": "string"
+      },
+      "title": "Sources",
+      "type": "array"
+    },
+    "unverified": {
+      "description": "Fields that no source confirms",
+      "items": {
+        "type": "string"
+      },
+      "title": "Unverified",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "origin",
+    "sources",
+    "unverified",
+    "note",
+    "bed_x",
+    "bed_y",
+    "height",
+    "nozzle",
+    "layer_height"
+  ],
+  "title": "PrinterProfile",
+  "type": "object"
+}

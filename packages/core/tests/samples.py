@@ -73,12 +73,28 @@ def build() -> dict[str, Any]:
         tags=["electrical"],
     )
     project = s.Project(id="demo", name="Demo", approved_gates={s.Gate.G1: "d1"})
+    choice = s.QuestionOption(id="a", title="Split it", pros=["fits"], cons=["a joint"])
+    question = s.Question(
+        id="q1", text="Too big?", options=[choice, s.QuestionOption(id="b", title="Keep it")],
+        recommended_option_id="a", status="answered", answer=s.Answer(option_id="a"),
+    )  # fmt: skip
+    printer = s.PrinterProfile(
+        id="mine", name="Mine", bed_x=q("200 mm"), bed_y=q("200 mm"), height=q("180 mm"), nozzle=q("0.4 mm"),
+        layer_height=q("0.2 mm"), unverified=["layer_height"],
+    )  # fmt: skip
+    plastic = s.MaterialProfile(
+        id="pla", name="PLA", material="pla", min_wall=q("1 mm"), clearance=q("0.3 mm"),
+        density=q("1.24 g/cm^3"), shrinkage=q("0.3 %"), max_overhang=q("45 deg"),
+    )  # fmt: skip
+    printing = s.PartPrinting(make="print", material=plastic)
+    plan = s.PrintPlan(printer=printer, material=plastic, chosen_by="user", parts={"plate": printing})
     error = ev.ErrorInfo(code="NotFound", message="no")
     samples = [
         Quantity(value=1, unit="V"), mm, option, proposal, decision, *pins[:1], money, link, spice, component,
         position, point, instance, pin_ref, net, rail, sub, check, marker, step, run, inertia, box, exports,
         part, version, versions, transform, placed, limits, joint, curve, actuator, load, assembly,
         requirement, project, error,
+        choice, question, s.Answer(text="neither"), printer, plastic, printing, plan,
         s.Circuit(components=[instance], nets=[net], rails=[rail], subcircuits=[sub]),
         s.Event(seq=1, ts=s.utcnow(), project_id="demo", type="user.message", actor="user",
                 data={"text": "hi"}),

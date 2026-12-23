@@ -7,7 +7,7 @@ from typing import Any
 
 from fastmcp import FastMCP
 from forge_core.event_types import AgentStatus, ErrorInfo
-from forge_core.schemas import Decision, Event, PartVariants
+from forge_core.schemas import Decision, Event, PartVariants, Question
 from forge_core.store import ProjectStore, Workspace
 from forge_mcp import build_server
 from pydantic import BaseModel
@@ -16,6 +16,7 @@ from forge_orchestrator.agent import (
     AgentSession,
     Limits,
     ProviderFactory,
+    describe_answer,
     describe_choice,
     describe_decision,
 )
@@ -106,6 +107,8 @@ class _Worker:
             text = describe_decision(Decision.model_validate(event.data))
         elif event.type == "variants.changed" and event.data["status"] != "open" and self.in_use:
             text = describe_choice(PartVariants.model_validate(event.data))
+        elif event.type == "question.answered" and self.in_use:
+            text = describe_answer(Question.model_validate(event.data))
         else:
             return
         # Checked each time, so that a model can be added while Forge runs. Without one, say nothing: the UI

@@ -13,7 +13,9 @@ export function VariantCard() {
   const replaying = useStudio((s) => s.replay !== null)
   const offers = openOffers(view)
   const offer = offers[0]
-  if (!offer) return null
+  // One thing at a time: with a question and an approval as well, nothing else would fit.
+  const asking = useStudio((s) => Object.values(s.view.questions).some((q) => q.status === 'open'))
+  if (!offer || asking) return null
   return <Card key={offer.id} offer={offer} name={view.parts[offer.part_id]!.name} more={offers.length - 1} readOnly={replaying} />
 }
 
@@ -51,7 +53,7 @@ function Card({ offer, name, more, readOnly }: { offer: PartVariants; name: stri
   }
   const names = differing(offer.variants).slice(0, 5)
   return (
-    <section aria-label={`Versions of ${name}`} data-testid="variant-card" className="relative z-10 max-h-[55%] shrink-0 overflow-y-auto border-t-2 border-beam bg-panel px-4 py-3 text-sm">
+    <section aria-label={`Versions of ${name}`} data-testid="variant-card" className={`relative z-10 ${waiting ? 'max-h-[38%]' : 'max-h-[55%]'} shrink-0 overflow-y-auto border-t-2 border-beam bg-panel px-4 py-3 text-sm`}>
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-lg leading-tight font-semibold">{offer.question || `Choose a version of ${name}`}</h2>
         <button className="shrink-0 text-soft underline underline-offset-3 hover:text-ink" aria-pressed={shown} onClick={look}>{shown ? 'Stop showing' : 'Show in 3D'}</button>

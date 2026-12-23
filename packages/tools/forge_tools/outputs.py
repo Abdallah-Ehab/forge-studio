@@ -12,22 +12,20 @@ from typing import Annotated, Literal
 
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.files import write_bytes_atomic
-from forge_core.schemas import Circuit, Id, Model, Part, RelPath
+from forge_core.schemas import Circuit, Id, Model, Part, PrintPlan, RelPath
 from forge_core.units import Quantity
 from forge_electronics.kicad import export_kicad
 from forge_mechanical.geometry import write_assembly_glb, write_step, write_stl
-from forge_mechanical.stdlib import GENERATORS
 from forge_parts.library import get_part
 from pydantic import Field
 
 from forge_tools.firmware import sketches
 from forge_tools.mechanical import part_shape
+from forge_tools.printing import is_printed, quantities
 from forge_tools.registry import ToolContext, tool
 
 Content = Literal["print", "cad", "circuit", "code", "parts_list"]
 ALL: tuple[Content, ...] = ("print", "cad", "circuit", "code", "parts_list")
-PRINTABLE = {"abs", "nylon", "petg", "pla"}
-_BOUGHT = {"fastener", "motor"}
 COLUMNS = (
     "Quantity", "Name", "Get it by", "Used as", "Value or material", "Manufacturer", "Part number", "Data",
     "Link",
@@ -41,19 +39,15 @@ class OutputsExportIn(Model):
         "assembly. circuit: a KiCad project. code: an Arduino sketch per microcontroller. parts_list: a CSV "
         "of everything to buy or make",
     )
+    part_ids: Annotated[list[Id], Field(min_length=1)] | None = Field(
+        default=None, description="For `print` only: these parts instead of every printed part"
+    )
 
 
 class OutputsExportOut(Model):
     path: RelPath = Field(description="The ZIP file")
     files: list[str] = Field(description="What the ZIP holds")
     notes: list[str] = Field(description="What was left out, and why")
-
-
-def is_printable(part: Part) -> bool:
-    """Made by the user in a plastic, rather than bought or cut from metal."""
-    generator = GENERATORS.get(part.generator or "")
-    bought = part.component_id is not None or (generator is not None and generator.category in _BOUGHT)
-    return not bought and (part.material or "pla").lower() in PRINTABLE
 
 
 def _written(write: Callable[[Path], None], suffix: str) -> bytes:
@@ -70,7 +64,7 @@ def _cell(value: object) -> str:
     return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
-def parts_list(circuit: Circuit, parts: list[Part], counts: Counter[Id]) -> str:
+def parts_list(circuit: Circuit, parts: list[Part], counts: Counter[Id], plan: PrintPlan) -> str:
     """Everything the design needs, as CSV. Equal electronic components share a row."""
     table = io.StringIO()
     out = csv.writer(table)
@@ -103,7 +97,7 @@ def parts_list(circuit: Circuit, parts: list[Part], counts: Counter[Id]) -> str:
         if part.component_id:
             component(quantity, part.id, part.material or "", part.component_id, part.name)
             continue
-        how = "3D printing" if is_printable(part) else "buying or machining"
+        how = "3D printing" if is_printed(plan, part) else "buying or machining"
         row = [quantity, part.name, how, part.id, part.material or "", "", "", "", ""]
         out.writerow([_cell(x) for x in row])
     return table.getvalue()
@@ -116,13 +110,15 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
     """Pack the current design into one ZIP: STL files for 3D printing, STEP files for CAD programs, a KiCad
     project, the code of the microcontrollers and a parts list. The user can do the same with the app's
     Download files button. It works at any stage and doesn't change the design. Kinds the project has no data
-    for are left out and named in `notes`. It doesn't check whether a part can be printed well."""
+    for are left out and named in `notes`. It doesn't check whether a part can be printed well: that is
+    print_check_parts."""
     store = ctx.project
     wanted = set(inp.contents)
     circuit, assembly, parts = store.load_circuit(), store.load_assembly(), store.list_parts()
-    counts = Counter(i.part_id for i in assembly.instances)
-    if not counts:  # nothing is assembled yet, so each part counts once
-        counts = Counter(p.id for p in parts)
+    counts, plan = quantities(store, parts), store.load_print_plan()
+    if inp.part_ids and (unknown := sorted(set(inp.part_ids) - {p.id for p in parts})):
+        raise NotFound(f"no part {unknown[0]!r}", {"known": [p.id for p in parts]})
+    printed = [p.id for p in parts if is_printed(plan, p) and (not inp.part_ids or p.id in inp.part_ids)]
     notes: list[str] = []
     files: dict[str, bytes] = {}
 
@@ -135,11 +131,12 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
         shape = shapes[part.id] = part_shape(store, part.id)
         if "cad" in wanted:
             files[f"cad/{part.id}.step"] = _written(partial(write_step, shape), ".step")
-        if "print" in wanted and is_printable(part):
+        if part.id in printed and "print" in wanted:
             amount = f"_x{counts[part.id]}" if counts[part.id] > 1 else ""
             files[f"print/{part.id}{amount}.stl"] = _written(partial(write_stl, shape), ".stl")
     if "print" in wanted and parts:
-        left = [p.name for p in parts if not is_printable(p)]
+        asked = [p for p in parts if not inp.part_ids or p.id in inp.part_ids]
+        left = [p.name for p in asked if p.id not in printed]
         if left:
             notes.append(f"No STL, because they are bought or not plastic: {', '.join(left)}.")
     if "cad" in wanted and assembly.instances:
@@ -160,7 +157,7 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
             notes.append("There is no code yet.")
     if "parts_list" in wanted and (circuit.components or parts):
         # The mark at the start makes Excel read the file as UTF-8.
-        files["parts_list.csv"] = parts_list(circuit, parts, counts).encode("utf-8-sig")
+        files["parts_list.csv"] = parts_list(circuit, parts, counts, plan).encode("utf-8-sig")
     if not files:
         raise ValidationFailed("there is nothing to export yet", {"problems": notes})
 

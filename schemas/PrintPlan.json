@@ -1,0 +1,301 @@
+{
+  "$defs": {
+    "MaterialProfile": {
+      "additionalProperties": false,
+      "description": "A printing material, with what a design has to respect.",
+      "properties": {
+        "clearance": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Gap between printed parts that must move or fit together"
+        },
+        "density": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "material": {
+          "description": "Kind of plastic, such as pla",
+          "minLength": 1,
+          "title": "Material",
+          "type": "string"
+        },
+        "max_overhang": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Steepest overhang that prints without support; 0 deg is a wall, 90 deg a ceiling"
+        },
+        "min_wall": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "origin": {
+          "default": "custom",
+          "enum": [
+            "preset",
+            "custom"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "shrinkage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "In %. None if not known"
+        },
+        "sources": {
+          "description": "Where the numbers come from",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "unverified": {
+          "description": "Fields that no source confirms",
+          "items": {
+            "type": "string"
+          },
+          "title": "Unverified",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "origin",
+        "sources",
+        "unverified",
+        "note",
+        "material",
+        "min_wall",
+        "clearance",
+        "density",
+        "shrinkage",
+        "max_overhang"
+      ],
+      "title": "MaterialProfile",
+      "type": "object"
+    },
+    "PartPrinting": {
+      "additionalProperties": false,
+      "properties": {
+        "make": {
+          "anyOf": [
+            {
+              "enum": [
+                "print",
+                "buy"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "None: Forge's own guess",
+          "title": "Make"
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaterialProfile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instead of the project's material"
+        }
+      },
+      "required": [
+        "make",
+        "material"
+      ],
+      "title": "PartPrinting",
+      "type": "object"
+    },
+    "PrinterProfile": {
+      "additionalProperties": false,
+      "description": "A 3D printer that melts filament. For a round bed, use the largest rectangle that fits in it.",
+      "properties": {
+        "bed_x": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "bed_y": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "height": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Tallest print"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "layer_height": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "nozzle": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Diameter of the hole in the nozzle"
+        },
+        "origin": {
+          "default": "custom",
+          "enum": [
+            "preset",
+            "custom"
+          ],
+          "title": "Origin",
+          "type": "string"
+        },
+        "sources": {
+          "description": "Where the numbers come from",
+          "items": {
+            "type": "string"
+          },
+          "title": "Sources",
+          "type": "array"
+        },
+        "unverified": {
+          "description": "Fields that no source confirms",
+          "items": {
+            "type": "string"
+          },
+          "title": "Unverified",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "origin",
+        "sources",
+        "unverified",
+        "note",
+        "bed_x",
+        "bed_y",
+        "height",
+        "nozzle",
+        "layer_height"
+      ],
+      "title": "PrinterProfile",
+      "type": "object"
+    },
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How the project's parts are made. It holds copies of the profiles, so it stays true when the user's\nsettings change, and on another computer.",
+  "properties": {
+    "chosen_by": {
+      "anyOf": [
+        {
+          "enum": [
+            "agent",
+            "user",
+            "system"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Who chose the printer and material last",
+      "title": "Chosen By"
+    },
+    "material": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MaterialProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "parts": {
+      "patternProperties": {
+        "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$": {
+          "$ref": "#/$defs/PartPrinting"
+        }
+      },
+      "title": "Parts",
+      "type": "object"
+    },
+    "printer": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PrinterProfile"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "printer",
+    "material",
+    "chosen_by",
+    "parts"
+  ],
+  "title": "PrintPlan",
+  "type": "object"
+}

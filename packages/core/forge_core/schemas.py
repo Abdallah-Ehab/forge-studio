@@ -672,6 +672,138 @@ class Assembly(Model):
         return self
 
 
+# --- Questions ------------------------------------------------------------------------------------
+
+
+class QuestionOption(Model):
+    id: Id
+    title: Annotated[str, Field(min_length=1)]
+    summary: str = Field(default="", description="What it means for the design")
+    pros: list[str] = Field(default_factory=list)
+    cons: list[str] = Field(default_factory=list)
+
+
+class Answer(Model):
+    """What the user said: one of the options, their own words, or both."""
+
+    option_id: Id | None = None
+    text: str | None = None
+    ts: AwareDatetime = Field(default_factory=utcnow)
+    actor: Literal["user"] = "user"
+
+    @model_validator(mode="after")
+    def _says_something(self) -> Self:
+        if self.option_id is None and not (self.text and self.text.strip()):
+            raise ValueError("choose an option or write an answer")
+        return self
+
+
+class Question(Model):
+    """The agent asks and only the user answers. It never approves a gate."""
+
+    id: Id
+    text: Annotated[str, Field(min_length=1)]
+    context: str = Field(default="", description="Why it matters")
+    options: Annotated[list[QuestionOption], Field(min_length=2, max_length=6)]
+    recommended_option_id: Id | None = None
+    recommendation: str = Field(default="", description="Why that option is recommended")
+    status: Literal["open", "answered", "withdrawn"] = "open"
+    answer: Answer | None = None
+    created_at: AwareDatetime = Field(default_factory=utcnow)
+
+    @model_validator(mode="after")
+    def _options(self) -> Self:
+        ids = _require_unique("option id", (o.id for o in self.options))
+        _require_known("recommended option", self.recommended_option_id, ids)
+        if (self.answer is not None) != (self.status == "answered"):
+            raise ValueError("a question has an answer exactly when it is answered")
+        if self.answer:
+            _require_known("option in the answer", self.answer.option_id, ids)
+        return self
+
+
+# --- 3D printing ----------------------------------------------------------------------------------
+
+
+class _Profile(Model):
+    """A printer or material as the user has it."""
+
+    id: Id
+    name: Annotated[str, Field(min_length=1, max_length=80)]
+    origin: Literal["preset", "custom"] = "custom"
+    sources: list[str] = Field(default_factory=list, description="Where the numbers come from")
+    unverified: list[str] = Field(default_factory=list, description="Fields that no source confirms")
+    note: str = ""
+
+    @model_validator(mode="after")
+    def _known_fields(self) -> Self:
+        for name in self.unverified:
+            _require_known("field in unverified", name, set(type(self).model_fields))
+        return self
+
+    def _positive(self, *names: str) -> None:
+        for name in names:
+            value: Quantity | None = getattr(self, name)
+            if value is not None and value.value <= 0:
+                raise ValueError(f"{name} must be above 0")
+
+
+class PrinterProfile(_Profile):
+    """A 3D printer that melts filament. For a round bed, use the largest rectangle that fits in it."""
+
+    bed_x: Length
+    bed_y: Length
+    height: Length = Field(description="Tallest print")
+    nozzle: Length = Field(description="Diameter of the hole in the nozzle")
+    layer_height: Length
+
+    @model_validator(mode="after")
+    def _sizes(self) -> Self:
+        self._positive("bed_x", "bed_y", "height", "nozzle", "layer_height")
+        return self
+
+
+class MaterialProfile(_Profile):
+    """A printing material, with what a design has to respect."""
+
+    material: Annotated[str, Field(min_length=1)] = Field(description="Kind of plastic, such as pla")
+    min_wall: Length
+    clearance: Length = Field(description="Gap between printed parts that must move or fit together")
+    density: Quantity
+    shrinkage: Quantity | None = Field(default=None, description="In %. None if not known")
+    max_overhang: Quantity = Field(
+        description="Steepest overhang that prints without support; 0 deg is a wall, 90 deg a ceiling"
+    )
+
+    @model_validator(mode="after")
+    def _ranges(self) -> Self:
+        self._positive("min_wall", "density")
+        if self.clearance.value < 0:
+            raise ValueError("clearance can't be negative")
+        if not self.density.is_compatible("g/cm^3"):
+            raise ValueError("density needs a unit such as g/cm^3")
+        if not self.max_overhang.is_compatible("deg") or not 0 < self.max_overhang.m_as("deg") <= 90:
+            raise ValueError("max_overhang must be an angle above 0 and up to 90 deg")
+        if self.shrinkage and not (self.shrinkage.is_compatible("%") and 0 <= self.shrinkage.m_as("%") < 20):
+            raise ValueError("shrinkage must be between 0 and 20 %")
+        return self
+
+
+class PartPrinting(Model):
+    make: Literal["print", "buy"] | None = Field(default=None, description="None: Forge's own guess")
+    material: MaterialProfile | None = Field(default=None, description="Instead of the project's material")
+
+
+class PrintPlan(Model):
+    """How the project's parts are made. It holds copies of the profiles, so it stays true when the user's
+    settings change, and on another computer."""
+
+    printer: PrinterProfile | None = None
+    material: MaterialProfile | None = None
+    chosen_by: Actor | None = Field(default=None, description="Who chose the printer and material last")
+    parts: dict[Id, PartPrinting] = Field(default_factory=dict)
+
+
 # --- Tool output ----------------------------------------------------------------------------------
 
 

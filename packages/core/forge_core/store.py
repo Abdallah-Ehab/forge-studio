@@ -22,8 +22,10 @@ from forge_core.schemas import (
     Decision,
     Id,
     Part,
+    PrintPlan,
     Project,
     Proposal,
+    Question,
     Requirement,
     SimKind,
     SimRun,
@@ -33,7 +35,7 @@ from forge_core.schemas import (
 log = logging.getLogger(__name__)
 
 PROJECT_FILE = "forge.project.yaml"
-_PROTECTED = {PROJECT_FILE, "decisions.log.jsonl", "events.jsonl", "proposals", ".forge"}
+_PROTECTED = {PROJECT_FILE, "decisions.log.jsonl", "events.jsonl", "proposals", "questions", ".forge"}
 _FOLDERS = (
     "concepts",
     "electronics/kicad",
@@ -193,6 +195,20 @@ class ProjectStore:
         rows = [json.loads(line) for line in path.read_text().splitlines() if line]
         return [_parse(Decision, row["decision"], path) for row in rows if row["kind"] == "decision"]
 
+    # --- Questions to the user ---
+
+    def load_question(self, question_id: str) -> Question:
+        path = self.root / "questions" / f"{_check_id(question_id, 'question')}.json"
+        return self._load_json(Question, path, f"question {question_id!r}")
+
+    def save_question(self, question: Question) -> None:
+        write_text_atomic(self.root / "questions" / f"{question.id}.json", _json(question))
+
+    def list_questions(self) -> list[Question]:
+        """All questions, oldest first."""
+        paths = (self.root / "questions").glob("*.json")
+        return sorted((self.load_question(p.stem) for p in paths), key=lambda x: (x.created_at, x.id))
+
     # --- Circuit and assembly ---
 
     @property
@@ -244,6 +260,26 @@ class ProjectStore:
 
     def list_parts(self) -> list[Part]:
         return [self.load_part(p.stem) for p in sorted((self.root / "mechanical" / "parts").glob("*.json"))]
+
+    # --- 3D printing ---
+
+    @property
+    def _print_plan_path(self) -> Path:
+        return self.root / "mechanical" / "print.json"
+
+    def load_print_plan(self) -> PrintPlan:
+        """Which printer and material the project uses; nothing is chosen until somebody does."""
+        if not self._print_plan_path.exists():
+            return PrintPlan()
+        return self._load_json(PrintPlan, self._print_plan_path, "print plan")
+
+    @contextmanager
+    def edit_print_plan(self) -> Iterator[PrintPlan]:
+        """Read-modify-write under a lock. Nothing is saved if the block raises."""
+        with self.lock("print"):
+            plan = self.load_print_plan()
+            yield plan
+            write_text_atomic(self._print_plan_path, _json(plan))
 
     # --- Simulation runs (<folder>/<run id>/run.json, results next to it) ---
 

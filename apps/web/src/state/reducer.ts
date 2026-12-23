@@ -1,5 +1,5 @@
 import type {
-  Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, PartVariants, Project, Proposal,
+  Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, PartVariants, Project, Proposal, Question,
   Requirement, SimRun, Stage,
 } from '@/types/forge'
 
@@ -13,6 +13,7 @@ export type FeedItem = { key: string; seq: number; ts: string } & (
   | { kind: 'stage'; from: Stage; to: Stage; reason: string }
   | { kind: 'gate'; gate: Gate; proposalId: string; title: string }
   | { kind: 'decision'; decision: Decision; title: string }
+  | { kind: 'question' | 'answer'; question: Question }
   | { kind: 'sim'; runId: string }
   | { kind: 'error'; error: ErrorInfo }
 )
@@ -32,6 +33,7 @@ export interface StudioState {
   proposals: Record<string, Proposal>
   pending: { gate: Gate; proposalId: string } | null
   decisions: Decision[]
+  questions: Record<string, Question>
   circuit: Circuit
   runs: Record<string, RunView>
   runOrder: string[]
@@ -42,6 +44,8 @@ export interface StudioState {
   assembly: Assembly | null
   /** The newest versions offered for each part. */
   variants: Record<string, PartVariants>
+  /** The event that last changed the printer, material, or what is printed. The print page reads the rest from the server. */
+  printChange: number
   /** Microcontrollers that have code. The code itself is read from the project. */
   code: string[]
   interference: Interference[]
@@ -58,8 +62,8 @@ export const emptyCircuit: Circuit = { name: 'main', components: [], nets: [], r
 
 export function initialState(): StudioState {
   return {
-    project: null, requirements: [], proposals: {}, pending: null, decisions: [], circuit: emptyCircuit, runs: {},
-    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, variants: {}, code: [], interference: [], interferenceMissing: false, feed: [],
+    project: null, requirements: [], proposals: {}, pending: null, decisions: [], questions: {}, circuit: emptyCircuit, runs: {},
+    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, variants: {}, printChange: 0, code: [], interference: [], interferenceMissing: false, feed: [],
     agent: 'none', fresh: {}, lastSeq: 0,
   }
 }
@@ -85,7 +89,7 @@ export function readInterference(result: unknown): Interference[] | null {
  */
 export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number | null = null): StudioState {
   const s: StudioState = {
-    ...prev, feed: prev.feed.slice(), runs: { ...prev.runs }, proposals: { ...prev.proposals },
+    ...prev, feed: prev.feed.slice(), runs: { ...prev.runs }, proposals: { ...prev.proposals }, questions: { ...prev.questions },
     parts: { ...prev.parts }, partVersion: { ...prev.partVersion },
     fresh: now === null ? prev.fresh : { ...prev.fresh },
   }
@@ -193,6 +197,17 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         s.feed.push({ ...base, kind: 'decision', decision: d, title: p?.title ?? '' })
         break
       }
+      case 'question.asked':
+        s.questions[e.data.id] = e.data
+        mark(`ask:${e.data.id}`)
+        s.feed.push({ ...base, kind: 'question', question: e.data })
+        break
+      case 'question.answered':
+        s.questions[e.data.id] = e.data
+        s.feed.push({ ...base, kind: 'answer', question: e.data })
+        break
+      case 'question.withdrawn': s.questions[e.data.id] = e.data; break
+      case 'print.changed': s.printChange = e.seq; break
       case 'circuit.component_added':
         s.circuit = { ...s.circuit, components: upsert(s.circuit.components, e.data, (c) => c.ref === e.data.ref) }
         if (e.actor !== 'user') mark(`ref:${e.data.ref}`) // people know what they just did

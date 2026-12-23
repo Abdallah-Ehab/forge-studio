@@ -66,7 +66,9 @@ In a `mechanical` or `case` project, steps 5 and 7 don't exist. Do these instead
 
 ## Rules of thumb for 3D-printed parts
 
-Starting points only. State the ones you use as assumptions.
+Starting points only. State the ones you use as assumptions. If the user has chosen a printer and material,
+`print_check_parts` gives their own limits and checks each part against them, at any stage. Use it before gate G4, because a
+part that is too large or too thin is easy to change now and needs a reopened gate later.
 
 - Walls of at least 2 mm, and 3-4 mm where a screw pulls on them.
 - About 0.2 mm clearance per side for a sliding fit. Printed holes come out small.

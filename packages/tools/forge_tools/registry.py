@@ -38,6 +38,8 @@ TOOL_MODULES = (
     "dimensions",
     "variants",
     "firmware",
+    "questions",
+    "printing",
 )
 MAX_RESULT_EVENT_BYTES = 8 * 1024
 _PROGRESS_EVENT_INTERVAL_S = 0.1

@@ -60,6 +60,14 @@ export interface AgentToolResult {
   error: ErrorInfo | null;
 }
 
+/** What the user said: one of the options, their own words, or both. */
+export interface Answer {
+  option_id: string | null;
+  text: string | null;
+  ts: string;
+  actor: "user";
+}
+
 export interface Assembly {
   name: string;
   instances: PartInstance[];
@@ -253,6 +261,28 @@ export interface Load {
   point: QuantityVec3 | null;
 }
 
+/** A printing material, with what a design has to respect. */
+export interface MaterialProfile {
+  id: string;
+  name: string;
+  origin: "preset" | "custom";
+  /** Where the numbers come from */
+  sources: string[];
+  /** Fields that no source confirms */
+  unverified: string[];
+  note: string;
+  /** Kind of plastic, such as pla */
+  material: string;
+  min_wall: Quantity;
+  /** Gap between printed parts that must move or fit together */
+  clearance: Quantity;
+  density: Quantity;
+  /** In %. None if not known */
+  shrinkage: Quantity | null;
+  /** Steepest overhang that prints without support; 0 deg is a wall, 90 deg a ceiling */
+  max_overhang: Quantity;
+}
+
 export interface Money {
   amount: number;
   currency: string;
@@ -293,6 +323,13 @@ export interface PartInstance {
   id: string;
   part_id: string;
   transform: Transform;
+}
+
+export interface PartPrinting {
+  /** None: Forge's own guess */
+  make: "print" | "buy" | null;
+  /** Instead of the project's material */
+  material: MaterialProfile | null;
 }
 
 /** One version of a part that the user can choose. It is built, but not part of the design. */
@@ -341,6 +378,34 @@ export interface PowerRail {
   net: string;
   voltage: Quantity;
   max_current: Quantity | null;
+}
+
+/** How the project's parts are made. It holds copies of the profiles, so it stays true when the user's settings change, and on another computer. */
+export interface PrintPlan {
+  printer: PrinterProfile | null;
+  material: MaterialProfile | null;
+  /** Who chose the printer and material last */
+  chosen_by: "agent" | "user" | "system" | null;
+  parts: Record<string, unknown>;
+}
+
+/** A 3D printer that melts filament. For a round bed, use the largest rectangle that fits in it. */
+export interface PrinterProfile {
+  id: string;
+  name: string;
+  origin: "preset" | "custom";
+  /** Where the numbers come from */
+  sources: string[];
+  /** Fields that no source confirms */
+  unverified: string[];
+  note: string;
+  bed_x: Quantity;
+  bed_y: Quantity;
+  /** Tallest print */
+  height: Quantity;
+  /** Diameter of the hole in the nozzle */
+  nozzle: Quantity;
+  layer_height: Quantity;
 }
 
 export interface Project {
@@ -405,6 +470,30 @@ export interface Quantity {
 export interface QuantityVec3 {
   value: [number, number, number];
   unit: string;
+}
+
+/** The agent asks and only the user answers. It never approves a gate. */
+export interface Question {
+  id: string;
+  text: string;
+  /** Why it matters */
+  context: string;
+  options: QuestionOption[];
+  recommended_option_id: string | null;
+  /** Why that option is recommended */
+  recommendation: string;
+  status: "open" | "answered" | "withdrawn";
+  answer: Answer | null;
+  created_at: string;
+}
+
+export interface QuestionOption {
+  id: string;
+  title: string;
+  /** What it means for the design */
+  summary: string;
+  pros: string[];
+  cons: string[];
 }
 
 export interface Requirement {
@@ -578,6 +667,9 @@ export interface EventPayloads {
   "proposal.created": Proposal;
   "gate.awaiting": GateAwaiting;
   "gate.decided": Decision;
+  "question.asked": Question;
+  "question.answered": Question;
+  "question.withdrawn": Question;
   "circuit.component_added": ComponentInstance;
   "circuit.component_removed": ComponentRemoved;
   "circuit.net_connected": Net;
@@ -591,6 +683,7 @@ export interface EventPayloads {
   "cad.part_updated": Part;
   "variants.changed": PartVariants;
   "assembly.changed": Assembly;
+  "print.changed": PrintPlan;
   "calc.completed": SimRun;
   "error": ErrorInfo;
 }

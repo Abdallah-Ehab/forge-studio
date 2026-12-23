@@ -21,6 +21,8 @@ def exported_models() -> dict[str, type[BaseModel]]:
     found: dict[str, type[BaseModel]] = {"Quantity": Quantity, "QuantityVec3": QuantityVec3}
     for module in (schemas, event_types):
         for name, value in vars(module).items():
+            if name.startswith("_"):
+                continue
             if isinstance(value, type) and issubclass(value, schemas.Model) and value is not schemas.Model:
                 found[name] = value
     return dict(sorted(found.items()))

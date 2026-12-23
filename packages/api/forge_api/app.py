@@ -12,9 +12,10 @@ from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnec
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from forge_core import questions
 from forge_core.errors import ForgeError, NotFound
 from forge_core.event_types import UserMessage
-from forge_core.schemas import Decision, Event, Gate, Id, Model, Project
+from forge_core.schemas import Decision, Event, Gate, Id, Model, Project, Question
 from forge_core.store import Workspace
 from forge_core.workflow import decide, reopen
 from forge_tools.registry import ToolContext, all_tools, call_tool, load_tools
@@ -49,6 +50,11 @@ class DecisionBody(Model):
     proposal_id: Id
     option_id: Id | None = None
     feedback: str | None = None
+
+
+class AnswerBody(Model):
+    option_id: Id | None = None
+    text: str | None = None
 
 
 class ReopenBody(Model):
@@ -148,6 +154,11 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
     def reopen_gate(project_id: str, gate: Gate, body: ReopenBody | None = None) -> Decision:
         """The user goes back to before an approved gate."""
         return reopen(projects.open(project_id), gate, body.feedback if body else None)
+
+    @app.post("/api/projects/{project_id}/questions/{question_id}/answer")
+    def answer_question(project_id: str, question_id: str, body: AnswerBody) -> Question:
+        """The user's answer to a question from the agent. No tool can give one."""
+        return questions.answer(projects.open(project_id), question_id, body.option_id, body.text)
 
     @app.post("/api/projects/{project_id}/messages", status_code=201)
     def send_message(project_id: str, body: UserMessage) -> Event:

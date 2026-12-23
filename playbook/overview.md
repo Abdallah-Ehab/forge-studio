@@ -29,6 +29,17 @@ Smaller projects skip two gates. You propose this at G1 with `kind`, and the use
 - **A rejection comes with feedback.** Address it, then submit a new proposal that says what changed.
 - **Report failures plainly.** Say what failed, by how much, and what you'll change.
 
+## Asking the user
+
+Ask instead of assuming when the answer changes the design and only the user knows it or should decide it, such as
+which printer they have. Don't ask what you can work out or read in the project.
+
+- For a choice, use `question_ask`: one question, 2 to 6 options with honest pros and cons, and your recommendation with
+  the reason if you have one. The user sees a card in the Forge UI and can also answer in their own words.
+- Wait with `question_wait` in the same way as with `decision_wait` below, or go on with work that doesn't depend on it.
+- Look in `question_list` first, so that you don't ask twice. If they answer in the chat, use `question_withdraw`.
+- An answer never approves a gate.
+
 ## After requesting approval
 
 1. Tell the user what is waiting for them in the Forge UI, and that you'll go on by yourself once they decide.
