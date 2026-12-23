@@ -1,8 +1,8 @@
 # Forge
 
 Forge is a design studio where an AI agent designs hardware and you watch and decide. The agent works out the
-requirements, draws and simulates the circuit, picks the motors, builds the 3D parts and simulates the motion. At four
-approval gates it has to stop and show its evidence, and only you can let it continue, in the browser.
+requirements, draws and simulates the circuit, picks the motors, builds the 3D parts and simulates the motion. At up to
+four approval gates it has to stop and show its evidence, and only you can let it continue, in the browser.
 
 It works with the AI you choose: a coding agent you already use, a model provider with your own API key, or a model that
 runs on your own computer.
@@ -116,11 +116,16 @@ With this, you chat in the browser itself. A provider charges you for its use; a
 The built-in agent has been tested with scripted answers, but not yet with real models. The model must support tool calls,
 and stronger models make better designs.
 
-## Only a circuit
+## Smaller projects
 
-A project doesn't need moving parts. Ask for "only a circuit", and the agent proposes that with the concept. The card says so before
-you approve it. The project then has two approvals instead of four, and no 3D tabs. To add a mechanism later, reopen **Concept**
-at the top. Projects with only 3D parts, or a case without motors, aren't supported yet.
+**Only a circuit.** A project doesn't need moving parts. Ask for "only a circuit", and the agent proposes that with the concept. The card says so before
+you approve it. The project then has two approvals instead of four, and no 3D tabs.
+
+**Only 3D parts**, such as a watch, a bracket or something you turn by hand. There is no circuit and no motor, so Forge measures the 3D
+model instead: sizes, holes, gaps and mass, and whether parts overlap when you move them. The card lists the requirements that
+Forge can't check, such as water resistance or strength.
+
+To change the kind of project later, reopen **Concept** at the top. A circuit with a case but no motors isn't supported yet.
 
 ## What you see
 
@@ -183,8 +188,7 @@ start Forge. To back up a project, copy its folder.
   design yourself before you build it or connect it to power.
 - **Parts marked "unverified"** have data that nobody has confirmed against a datasheet.
 - **Printed parts aren't checked for printability**, such as overhangs or your printer's size.
-- **Made for designs with electronics and motors.** You can design, simulate and download a circuit on its own, but a project
-  without motors can't pass the last gate, and one without a circuit can't pass the second.
+- **Not every kind of project works yet.** See [Smaller projects](#smaller-projects).
 - **Forge only listens on your own computer.** The gates stop an agent's mistakes and shortcuts. An agent that can also run
   shell commands on your computer could go around them, so review the commands it asks to run.
 

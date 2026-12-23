@@ -29,6 +29,7 @@ TOOL_MODULES = (
     "parts",
     "electronics",
     "mechanical",
+    "geometry",
     "physics",
     "outputs",
     "bench",

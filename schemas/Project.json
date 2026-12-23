@@ -62,7 +62,8 @@
       "description": "Approved with the concept, at G1",
       "enum": [
         "full",
-        "circuit"
+        "circuit",
+        "mechanical"
       ],
       "title": "Kind",
       "type": "string"

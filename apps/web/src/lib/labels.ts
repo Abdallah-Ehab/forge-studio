@@ -6,7 +6,7 @@ export type ProjectKind = Project['kind']
 export const STAGE: Record<Stage, string> = {
   INTAKE: 'Intake', REQUIREMENTS: 'Requirements', CONCEPT: 'Concept', ELECTRONICS_DESIGN: 'Circuit design',
   ELECTRONICS_SIM: 'Circuit simulation', ACTUATION_SELECTION: 'Mechanism choice', MECH_DESIGN: '3D design',
-  MECH_SIM: 'Motion simulation', OUTPUTS: 'Build files', AWAITING_APPROVAL: 'Waiting for you',
+  MECH_SIM: 'Design checks', OUTPUTS: 'Build files', AWAITING_APPROVAL: 'Waiting for you',
 }
 export const GATE: Record<Gate, string> = { G1: 'Concept', G2: 'Circuit', G3: 'Mechanism', G4: 'Final design' }
 
@@ -19,8 +19,15 @@ export const PHASES: { label: string; stages: Stage[]; gate: Gate | null }[] = [
   { label: 'Build files', stages: ['OUTPUTS'], gate: null },
 ]
 
-/** The phases of this project. A circuit project ends after the circuit. */
-export const phasesOf = (kind: ProjectKind | undefined) => PHASES.filter((p) => kind !== 'circuit' || (p.gate !== 'G3' && p.gate !== 'G4'))
+/** Gates that a kind of project doesn't have, and the requirement tags that Forge can check in it. */
+export const KINDS: Record<ProjectKind, { without: Gate[]; checks: string[] }> = {
+  full: { without: [], checks: ['electrical', 'motion', 'geometry'] },
+  circuit: { without: ['G3', 'G4'], checks: ['electrical'] },
+  mechanical: { without: ['G2', 'G3'], checks: ['geometry'] },
+}
+
+/** The phases of this project. A circuit project, for example, ends after the circuit. */
+export const phasesOf = (kind: ProjectKind | undefined) => PHASES.filter((p) => !p.gate || !KINDS[kind ?? 'full'].without.includes(p.gate))
 
 /** A short plain summary of a tool call's inputs: "C1, demo-capacitor". */
 export function describeArgs(args: Record<string, unknown>): string {

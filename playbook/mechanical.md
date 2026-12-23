@@ -29,6 +29,19 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    moved to both ends of its travel. In `measurements`, say which joint and quantity proves each requirement tagged
    `motion`; the target comes from the requirement. Look at single channels with `mjsim_get_results`.
 
+## Without motors
+
+In a `mechanical` project, steps 5 and 7 don't exist. Do these instead:
+
+- **Measure** with `cad_check_requirements`: one measurement or more for every requirement tagged `geometry`. Measure what the
+  requirement says. If it covers several pairs or holes, measure each of them. If it leaves a part out, such as "without the crown",
+  use `without`. A part that you leave out for another reason hides a problem from the user.
+- **Joints moved by hand** get limits, except those that turn all the way. `assembly_check_interference` with 19 or more
+  `sweep_steps` moves them. A sliding joint needs limits.
+- **Overlaps on purpose**, such as a press fit, go in `ignore_pairs`. Name both parts in an assumption of the proposal, and say why.
+- **Bought parts**, such as a watch movement, get a simple shape with the outside dimensions from the supplier's drawing. Name the
+  source in an assumption. If there is none, ask the user to measure the part.
+
 ## Rules of thumb for 3D-printed parts
 
 Starting points only. State the ones you use as assumptions.
@@ -41,11 +54,15 @@ Starting points only. State the ones you use as assumptions.
 
 ## Gate G4
 
+Without motors, G4 needs a passing `cad_check_requirements` for every requirement tagged `geometry`, and a passing
+`assembly_check_interference`, both of the current design. In the proposal, list what Forge didn't check. With motors:
+
 All of this has to be made with the current design, because any later change makes it invalid:
 
 - Passing `mjsim_run_scenario` runs that together move every actuated joint through its whole range.
 - In those runs, a passing measurement of every requirement tagged `motion`, as the requirement stands now.
 - A passing `assembly_check_interference`.
+- A passing `cad_check_requirements` for every requirement tagged `geometry`, if there are any.
 
 Cite only current runs: one outdated motion run in the proposal is enough for a refusal. A `warn` verdict doesn't count
 as passing. It usually means too little torque margin, and the fix is a stronger motor or more gearing, never a lower

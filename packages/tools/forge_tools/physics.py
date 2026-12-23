@@ -35,10 +35,11 @@ from forge_core.schemas import (
 )
 from forge_core.store import ProjectStore
 from forge_core.units import Current, Duration, Quantity, Voltage, q
-from forge_core.workflow import register_evidence_validator
+from forge_core.workflow import has_gate, register_evidence_validator
 from forge_electronics.checks import compare
 from forge_electronics.circuit import net_of, quantity
-from forge_mechanical.assembly import check_interference
+from forge_mechanical.assembly import check_interference, sweep_positions
+from forge_mechanical.measure import SWEEP_STEPS
 from forge_parts import get_part
 from forge_physics import engcalc
 from forge_physics.catalog import (
@@ -749,23 +750,24 @@ def _range_problem(joint: Joint, runs: list[SimRun]) -> str | None:
     return None
 
 
-def _requirement_problems(store: ProjectStore, runs: list[SimRun]) -> list[str]:
-    """Requirements tagged `motion` need a measurement, and any that a run claims must not have changed
+def _requirement_problems(store: ProjectStore, runs: list[SimRun], tag: str) -> list[str]:
+    """Requirements with this tag need a measurement, and any that a run claims must not have changed
     since."""
     problems = []
+    again = "measure" if tag == "geometry" else "simulate"
     current = {r.id: r for r in store.load_requirements()}
     claimed = {i for run in runs for c in run.checks for i in c.requirement_ids}
-    tagged = {r.id for r in current.values() if "motion" in {t.lower() for t in r.tags}}
+    tagged = {r.id for r in current.values() if tag in {t.lower() for t in r.tags}}
     for name in sorted(claimed | tagged):
         found = [r for r in runs if any(c.passed and name in c.requirement_ids for c in r.checks)]
         requirement = current.get(name)
         if requirement is None:
-            problems.append(f"requirement {name} no longer exists; simulate again without it")
+            problems.append(f"requirement {name} no longer exists; {again} again without it")
         elif not found:
             problems.append(f"no cited run measures requirement {name} ({requirement.text})")
         elif all(r.parameters.get(requirement_key(name)) != requirement_hash(requirement) for r in found):
             names = ", ".join(r.id for r in found)
-            problems.append(f"requirement {name} has changed since {names}; simulate again")
+            problems.append(f"requirement {name} has changed since {names}; {again} again")
     return problems
 
 
@@ -821,15 +823,63 @@ def stepper_problem(actuator: Actuator, circuit: Circuit) -> str | None:
     return None
 
 
+def _geometry_problems(store: ProjectStore, runs: list[SimRun], current: str) -> list[str]:
+    """Requirements tagged `geometry` must be measured on the current 3D model."""
+    measured = [r for r in runs if r.kind is SimKind.GEOMETRY]
+    old = [
+        f"{r.id} measured an older design; run cad_check_requirements again"
+        for r in measured
+        if r.design_hash != current
+    ]
+    return old + _requirement_problems(store, [r for r in measured if r.design_hash == current], "geometry")
+
+
+def _interference_problems(store: ProjectStore, current: str) -> list[str]:
+    report = load_interference(store)
+    if report is None or report.design_hash != current:
+        return ["run assembly_check_interference on the current design"]
+    if not report.report.ok:
+        pairs = ", ".join(f"{i.a} and {i.b}" for i in report.report.interferences)
+        return [f"parts overlap: {pairs}"]
+    return []
+
+
+def _hand_moved_problems(store: ProjectStore, proposal: Proposal, assembly: Assembly) -> list[str]:
+    """Without a motion simulation, the interference check is all that proves the joints. So it has to move
+    them, and the user has to be told about every overlap that it was asked to ignore."""
+    problems = [
+        f"joint {j.id!r} slides but has no limits, so its movement can't be checked; set them"
+        for j in assembly.joints
+        if j.kind == "prismatic" and j.limits is None
+    ]
+    if (saved := load_interference(store)) is None:
+        return problems
+    if saved.report.poses_checked < len(sweep_positions(assembly, SWEEP_STEPS)):
+        problems.append(f"repeat assembly_check_interference with at least {SWEEP_STEPS} sweep_steps")
+    for a, b in saved.report.ignored_pairs:
+        if not any(a in text and b in text for text in proposal.assumptions):
+            problems.append(f"the overlap of {a} and {b} was ignored; name both in an assumption and say why")
+    return problems
+
+
 def check_g4_evidence(store: ProjectStore, proposal: Proposal, runs: list[SimRun]) -> list[str]:
     """Every actuated joint needs a passing motion simulation of the current design, through its whole range.
     Requirements tagged `motion` must be measured as they stand now, no parts may overlap, and every motor
     must be the one in the circuit, with a torque curve that its driver can deliver."""
     assembly = store.load_assembly()
+    current = mechanical_design_hash(store)
+    if not has_gate(store, Gate.G3):
+        if not assembly.instances:
+            return ["the assembly is empty"]
+        problems = [
+            f"this project has no motors, so nothing checks actuator {a.id!r}; remove it"
+            for a in assembly.actuators
+        ]
+        problems += _geometry_problems(store, runs, current) + _interference_problems(store, current)
+        return problems + _hand_moved_problems(store, proposal, assembly)
     if not assembly.actuators:
         return ["the assembly has no actuators, so no motion can be verified"]
-    current = mechanical_design_hash(store)
-    problems = []
+    problems = _geometry_problems(store, runs, current)
     motion = [r for r in runs if r.kind in (SimKind.MUJOCO, SimKind.COSIM)]
     for run in motion:
         if run.design_hash != current:
@@ -840,13 +890,8 @@ def check_g4_evidence(store: ProjectStore, proposal: Proposal, runs: list[SimRun
         covering = [r for r in fresh if any(c.joint_id == joint_id for c in r.checks)]
         if problem := _range_problem(joints[joint_id], covering):
             problems.append(problem)
-    problems += _requirement_problems(store, fresh)
-    report = load_interference(store)
-    if report is None or report.design_hash != current:
-        problems.append("run assembly_check_interference on the current design")
-    elif not report.report.ok:
-        pairs = ", ".join(f"{i.a} and {i.b}" for i in report.report.interferences)
-        problems.append(f"parts overlap: {pairs}")
+    problems += _requirement_problems(store, fresh, "motion")
+    problems += _interference_problems(store, current)
     design = store.load_circuit()
     circuit = {c.ref: c.component_id for c in design.components}
     for a in assembly.actuators:

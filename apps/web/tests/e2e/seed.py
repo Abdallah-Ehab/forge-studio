@@ -22,7 +22,7 @@ from forge_electronics.circuit import add_component  # noqa: E402
 from forge_electronics.netlist import Analysis, Stimulus  # noqa: E402
 from forge_electronics.reference import dc_motor, pan_tilt, wire  # noqa: E402
 from forge_electronics.simulation import frame_batches, simulate  # noqa: E402
-from forge_tools import ToolContext  # noqa: E402
+from forge_tools import ToolContext, call_tool  # noqa: E402
 from forge_tools.registry import get_tool  # noqa: E402
 
 
@@ -70,6 +70,44 @@ def run_function(workspace: Workspace, store: ProjectStore, name: str, args: dic
     result = spec.fn(ctx, spec.input_model.model_validate(args)).model_dump(mode="json")
     ctx.emit("agent.tool_result", {**call, "ok": True, "duration_s": 0.1, "result": result})
     return result
+
+
+def only_parts(workspace: Workspace) -> None:
+    """A stand without electronics, through every real tool and check. It waits for the final approval, and
+    a second one waits for its concept."""
+    mm = design.mm
+    size = {"category": "constraint", "comparator": "le", "tags": ["geometry"]}
+    needs = [
+        {"id": "R1", "text": "At most 60 mm high", "target": mm(60), **size},
+        {"id": "R2", "text": "It survives a fall", "category": "constraint", "tags": []},
+    ]
+    options = [{"id": "a", "title": "Plate and arm"}, {"id": "b", "title": "One piece"}]
+    proposal = {"options": options, "recommended_option_id": "a"}
+    box = "from build123d import Box\ndef build(x=40.0, y=40.0, z=5.0):\n    return Box(x, y, z)\n"
+    for name in ("Only parts, concept", "Only parts, final"):
+        store = workspace.create(name)
+
+        def call(name: str, /, **args) -> dict:
+            return call_tool(name, args, ToolContext(workspace, store.id, actor="agent"))  # noqa: B023
+
+        def ask(**more) -> str:
+            made = call("proposal_create", title="Phone stand", **proposal, **more)["proposal"]["id"]  # noqa: B023
+            call("workflow_request_approval", proposal_id=made)  # noqa: B023
+            return made
+
+        call("requirements_set", requirements=needs)
+        concept = ask(kind="mechanical")
+    workflow.decide(store, Gate.G1, "approve", concept)
+    call("cad_create_part", part_id="base", name="Base", script=box, material="pla")
+    arm = {"x": mm(5), "z": mm(50)}
+    call("cad_create_part", part_id="arm", name="Arm", script=box, material="pla", parameters=arm)
+    for part, z in (("base", 2.5), ("arm", 30)):
+        at = {"translation": {"value": [0, 0, z], "unit": "mm"}}
+        call("assembly_add_part", id=part, part_id=part, transform=at)
+    call("assembly_check_interference")
+    height = [{"requirement_id": "R1", "measure": {"kind": "size", "axis": "z"}}]
+    run = call("cad_check_requirements", title="Height of the stand", measurements=height)["run"]
+    ask(evidence_run_ids=[run["id"]])
 
 
 def main() -> None:
@@ -130,6 +168,7 @@ def main() -> None:
         call("assembly_move_part", instance_id=name, transform=transform)
     call("assembly_check_interference", sweep_steps=3)
     motion(workspace)
+    only_parts(workspace)
 
 
 def motion(workspace: Workspace) -> None:

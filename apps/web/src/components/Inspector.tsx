@@ -167,7 +167,7 @@ function RunDetails({ run }: { run: SimRun }) {
           <ul className="list-disc pl-5">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
         </div>
       )}
-      <p className="mt-2 text-sm text-soft">{run.kind === 'engcalc' ? 'Hand calculation.' : 'Simulation, not a measurement. Real parts can behave differently.'}</p>
+      <p className="mt-2 text-sm text-soft">{run.kind === 'engcalc' ? 'Hand calculation.' : run.kind === 'geometry' ? 'Measured on the 3D model, not on real parts.' : 'Simulation, not a measurement. Real parts can behave differently.'}</p>
     </section>
   )
 }

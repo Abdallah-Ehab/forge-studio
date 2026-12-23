@@ -18,12 +18,14 @@ from forge_core.schemas import (
     Project,
     ProjectKind,
     Proposal,
+    Requirement,
     SimKind,
     SimRun,
     Stage,
 )
 from forge_core.signing import sign, verify
 from forge_core.store import ProjectStore
+from forge_core.units import Quantity
 
 # Each segment is a run of stages, closed by a gate.
 SEGMENTS: tuple[tuple[tuple[Stage, ...], Gate | None], ...] = (
@@ -36,6 +38,7 @@ SEGMENTS: tuple[tuple[tuple[Stage, ...], Gate | None], ...] = (
 _LEFT_OUT: dict[ProjectKind, frozenset[Gate]] = {
     "full": frozenset(),
     "circuit": frozenset({Gate.G3, Gate.G4}),
+    "mechanical": frozenset({Gate.G2, Gate.G3}),
 }
 
 EvidenceValidator = Callable[[ProjectStore, Proposal, list[SimRun]], list[str]]
@@ -49,6 +52,11 @@ _REQUIRED_KINDS: dict[Gate, set[SimKind]] = {
     Gate.G2: {SimKind.SPICE_OP, SimKind.SPICE_TRAN, SimKind.SPICE_AC, SimKind.COSIM},
     Gate.G4: {SimKind.MUJOCO, SimKind.COSIM},
 }
+
+# A project without motors has no motion to simulate, so its 3D parts are measured.
+_REQUIRED_WITHOUT_MOTORS: set[SimKind] = {SimKind.GEOMETRY}
+# What each tag of a requirement needs, by the gate that checks it.
+_CHECKED_AT = {"electrical": Gate.G2, "motion": Gate.G4, "geometry": Gate.G4}
 
 _validators: dict[Gate, dict[str, EvidenceValidator]] = {gate: {} for gate in Gate}
 
@@ -79,15 +87,30 @@ def _needs_a_choice(store: ProjectStore, proposal: Proposal, runs: list[SimRun])
 
 def _kind_fits(store: ProjectStore, proposal: Proposal, runs: list[SimRun]) -> list[str]:
     """A requirement that only a left out stage can prove would never be checked."""
-    if Gate.G4 not in _LEFT_OUT[proposal.kind or "full"]:
-        return []
-    moving = [r.id for r in store.load_requirements() if "motion" in {t.lower() for t in r.tags}]
-    if not moving:
-        return []
-    return [
-        f"a {proposal.kind} project has no motion simulation, so nothing would check {', '.join(moving)}; "
-        "propose kind 'full', or agree with the user to change those requirements"
-    ]
+    kind = proposal.kind or "full"
+    left_out = _LEFT_OUT[kind]
+    tagged: dict[str, list[Requirement]] = {tag: [] for tag in _CHECKED_AT}
+    for r in store.load_requirements():
+        for tag in {t.lower() for t in r.tags} & tagged.keys():
+            tagged[tag].append(r)
+    problems = []
+    for tag, gate in _CHECKED_AT.items():
+        # Motion needs motors, which are chosen at G3.
+        if tagged[tag] and (gate in left_out or (tag == "motion" and Gate.G3 in left_out)):
+            names = ", ".join(r.id for r in tagged[tag])
+            problems.append(
+                f"in a {kind} project nothing checks requirements tagged {tag!r}: {names}; propose another "
+                "kind, or agree with the user to change those requirements"
+            )
+    for r in tagged["geometry"]:
+        if not (isinstance(r.target, Quantity) and any(r.target.is_compatible(u) for u in ("mm", "g"))):
+            problems.append(f"requirement {r.id} is tagged 'geometry', so it needs a target in mm or g")
+    if Gate.G4 not in left_out and Gate.G3 in left_out and not tagged["geometry"]:
+        problems.append(
+            f"a {kind} project is proven by measuring the 3D model, so tag at least one requirement "
+            "'geometry'"
+        )
+    return problems
 
 
 register_evidence_validator(Gate.G1, _kind_fits)
@@ -119,6 +142,8 @@ def _check_evidence(store: ProjectStore, proposal: Proposal) -> None:
         raise ValidationFailed(f"no evidence validator is registered for {proposal.gate}")
     runs = usable_runs(store, proposal)
     kinds = _REQUIRED_KINDS.get(proposal.gate)
+    if proposal.gate is Gate.G4 and not has_gate(store, Gate.G3):
+        kinds = _REQUIRED_WITHOUT_MOTORS
     problems = []
     if kinds and not any(run.kind in kinds for run in runs):
         problems.append(
@@ -145,6 +170,11 @@ def _left_out(approved: dict[Gate, Decision]) -> frozenset[Gate]:
     """The gates this project doesn't have. From the signed log, as an agent could edit the project file."""
     concept = approved.get(Gate.G1)
     return _LEFT_OUT[(concept.kind if concept else None) or "full"]
+
+
+def has_gate(store: ProjectStore, gate: Gate) -> bool:
+    """Whether the kind of project that the user approved includes this gate."""
+    return gate not in _left_out(_signed_approvals(store))
 
 
 def check_not_awaiting(project: Project) -> None:

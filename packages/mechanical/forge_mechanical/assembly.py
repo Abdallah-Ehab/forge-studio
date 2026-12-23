@@ -12,6 +12,7 @@ from forge_core.units import Quantity, QuantityVec3, q
 
 from forge_mechanical.geometry import mm_vector, placed, rotation_matrix, to_matrix
 
+FULL_TURN_STEP = 5.0  # degrees; small enough that a thin post can't hide between two positions of a hand
 COUPLINGS = ("gear", "screw", "belt")
 JointPositions = dict[str, float]  # rad or mm
 
@@ -137,11 +138,17 @@ class InterferenceReport(Model):
 
 
 def sweep_positions(assembly: Assembly, steps: int) -> list[dict[str, Quantity]]:
-    """The home pose, then each limited, undriven joint through its range with the others at home."""
+    """The home pose, then each undriven joint through its range with the others at home. A turning joint
+    without limits makes a full turn; a sliding one stays at home, as its range isn't known."""
     driven = {j.driven_joint_id for j in assembly.joints if j.kind in COUPLINGS}
     out: list[dict[str, Quantity]] = [{}]
     for joint in moving_joints(assembly):
-        if joint.limits is None or joint.id in driven or steps < 2:
+        if joint.id in driven or steps < 2:
+            continue
+        if joint.limits is None:
+            if joint.kind == "revolute":
+                turn = np.arange(FULL_TURN_STEP, 360, FULL_TURN_STEP)
+                out += [{joint.id: q(float(v), "deg")} for v in turn]
             continue
         unit = "deg" if joint.kind == "revolute" else "mm"
         lower, upper = joint.limits.lower.m_as(unit), joint.limits.upper.m_as(unit)

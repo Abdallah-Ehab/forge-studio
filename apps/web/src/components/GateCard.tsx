@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ApiError, errorText } from '@/lib/api'
-import { GATE } from '@/lib/labels'
+import { GATE, KINDS } from '@/lib/labels'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import type { Proposal } from '@/types/forge'
@@ -31,15 +31,21 @@ export function GateCard() {
 const isStale = (e: unknown): boolean =>
   e instanceof ApiError && e.status === 409 && typeof e.details === 'object' && e.details !== null && 'pending_proposal_id' in e.details
 
-/** What a circuit project leaves out, before the user approves that. */
+const ONLY = {
+  circuit: ['Only a circuit.', 'This project will have no mechanism, 3D parts or motion simulation.'],
+  mechanical: ['Only 3D parts.', 'This project will have no circuit, motors or motion simulation. Forge measures the 3D model and looks for parts that overlap.'],
+}
+
+/** What a smaller project leaves out, before the user approves that, and what nothing checks. */
 function Scope({ p }: { p: Proposal }) {
-  const kind = useStudio((s) => s.view.project?.kind)
+  const approved = useStudio((s) => s.view.project?.kind)
   const requirements = useStudio((s) => s.view.requirements)
-  if (p.gate === 'G1' ? p.kind !== 'circuit' : kind !== 'circuit') return null
-  const open = requirements.filter((r) => !r.tags.some((t) => t.toLowerCase() === 'electrical'))
+  const kind = p.gate === 'G1' ? p.kind : approved
+  if (!kind || kind === 'full') return null
+  const open = requirements.filter((r) => !r.tags.some((t) => KINDS[kind].checks.includes(t.toLowerCase())))
   return (
     <div data-testid="scope-note" className="mt-2.5 rounded border border-edge2 px-2.5 py-1.5 text-sm">
-      {p.gate === 'G1' && <p><b className="font-semibold">Only a circuit.</b> This project will have no mechanism, 3D parts or motion simulation. You can add them later by reopening Concept.</p>}
+      {p.gate === 'G1' && <p><b className="font-semibold">{ONLY[kind][0]}</b> {ONLY[kind][1]} You can change this later by reopening Concept.</p>}
       {open.length > 0 && <details className="text-soft"><summary>{open.length === 1 ? '1 requirement that Forge won’t check' : `${open.length} requirements that Forge won’t check`}</summary>
         <ul className="list-disc pl-5">{open.map((r) => <li key={r.id}>{r.text}</li>)}</ul></details>}
     </div>

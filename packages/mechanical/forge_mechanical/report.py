@@ -44,7 +44,7 @@ class GeometryReport(Model):
     summary: str
 
 
-def _cylinders(shape: Shape) -> list[Cylinder]:
+def cylinders_of(shape: Shape) -> list[Cylinder]:
     """Cylindrical faces. Faces that split one full cylinder are merged; partial fillets are left out."""
     groups: dict[tuple, list] = defaultdict(list)
     for face in shape.faces().filter_by(GeomType.CYLINDER):
@@ -102,7 +102,7 @@ def geometry_report(shape: Shape) -> GeometryReport:
     box = bounding_box(shape)
     size = np.array(box.max.value) - np.array(box.min.value)
     volume = float(sum(s.volume for s in shape.solids()))
-    cylinders = _cylinders(shape)
+    cylinders = cylinders_of(shape)
 
     groups: dict[tuple, list[Cylinder]] = defaultdict(list)
     for c in cylinders:

@@ -333,4 +333,4 @@ def test_a_circuit_project_cannot_promise_motion(store: ProjectStore) -> None:
     proposal_id = _propose(store, Gate.G1, kind="circuit")
     with pytest.raises(ValidationFailed) as error:
         wf.request_approval(store, proposal_id, "agent")
-    assert "nothing would check R1" in str(error.value.details)
+    assert "nothing checks requirements tagged 'motion': R1" in str(error.value.details)

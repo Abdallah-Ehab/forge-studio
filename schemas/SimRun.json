@@ -202,7 +202,8 @@
         "spice_ac",
         "engcalc",
         "mujoco",
-        "cosim"
+        "cosim",
+        "geometry"
       ],
       "title": "SimKind",
       "type": "string"

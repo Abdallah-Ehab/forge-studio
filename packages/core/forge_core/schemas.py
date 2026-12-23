@@ -98,7 +98,7 @@ class Gate(StrEnum):
 
 
 Actor = Literal["agent", "user", "system"]
-ProjectKind = Literal["full", "circuit"]
+ProjectKind = Literal["full", "circuit", "mechanical"]
 """What a project makes: everything, or only a circuit. It decides which gates the project has."""
 
 
@@ -136,7 +136,8 @@ class Requirement(Model):
         default_factory=list,
         description="Which gates check this requirement. `electrical`: G2 needs a passing circuit simulation "
         "that checks it. `motion`: G4 needs a passing motion run that measures it (speed, range, payload and "
-        "the like). With neither tag, those gates don't check it.",
+        "the like). `geometry`: G4 needs a passing measurement of the 3D model (size, hole, gap, "
+        "mass), so it needs a target in units of length or mass. Without a tag, no gate checks it.",
     )
 
 
@@ -376,6 +377,7 @@ class SimKind(StrEnum):
     ENGCALC = "engcalc"
     MUJOCO = "mujoco"
     COSIM = "cosim"
+    GEOMETRY = "geometry"
 
 
 class SimCheck(Model):

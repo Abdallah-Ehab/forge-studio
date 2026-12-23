@@ -47,7 +47,8 @@
             {
               "enum": [
                 "full",
-                "circuit"
+                "circuit",
+                "mechanical"
               ],
               "type": "string"
             },

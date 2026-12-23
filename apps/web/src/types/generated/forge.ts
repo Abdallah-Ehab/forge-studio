@@ -140,7 +140,7 @@ export interface Decision {
   option_id: string | null;
   feedback: string | null;
   /** The project kind approved at G1 */
-  kind: "full" | "circuit" | null;
+  kind: "full" | "circuit" | "mechanical" | null;
   ts: string;
   actor: "user";
   /** HMAC over the other fields */
@@ -319,7 +319,7 @@ export interface Project {
   name: string;
   description: string;
   /** Approved with the concept, at G1 */
-  kind: "full" | "circuit";
+  kind: "full" | "circuit" | "mechanical";
   stage: Stage;
   created_at: string;
   updated_at: string;
@@ -347,7 +347,7 @@ export interface Proposal {
   evidence_run_ids: string[];
   assumptions: string[];
   /** G1 only: what the project makes */
-  kind: "full" | "circuit" | null;
+  kind: "full" | "circuit" | "mechanical" | null;
   status: "draft" | "pending" | "approved" | "rejected" | "superseded";
   created_at: string;
 }
@@ -389,7 +389,7 @@ export interface Requirement {
   tolerance: Quantity | null;
   priority: "must" | "should" | "could";
   source: "user" | "ai";
-  /** Which gates check this requirement. `electrical`: G2 needs a passing circuit simulation that checks it. `motion`: G4 needs a passing motion run that measures it (speed, range, payload and the like). With neither tag, those gates don't check it. */
+  /** Which gates check this requirement. `electrical`: G2 needs a passing circuit simulation that checks it. `motion`: G4 needs a passing motion run that measures it (speed, range, payload and the like). `geometry`: G4 needs a passing measurement of the 3D model (size, hole, gap, mass), so it needs a target in units of length or mass. Without a tag, no gate checks it. */
   tags: string[];
 }
 
@@ -437,7 +437,7 @@ export interface SimFrameBatch {
   frames: string;
 }
 
-export type SimKind = "spice_op" | "spice_tran" | "spice_ac" | "engcalc" | "mujoco" | "cosim";
+export type SimKind = "spice_op" | "spice_tran" | "spice_ac" | "engcalc" | "mujoco" | "cosim" | "geometry";
 
 /** A point of interest on the timeline. */
 export interface SimMarker {

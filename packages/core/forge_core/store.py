@@ -251,7 +251,7 @@ class ProjectStore:
     def _run_folder(kind: SimKind) -> str:
         if kind is SimKind.ENGCALC:
             return "calcs"
-        return "mechanical/sim" if kind is SimKind.MUJOCO else "electronics/sim"
+        return "mechanical/sim" if kind in (SimKind.MUJOCO, SimKind.GEOMETRY) else "electronics/sim"
 
     def run_path(self, run_id: str, kind: SimKind, *parts: str) -> Path:
         """Where a run keeps its files, e.g. `run_path(id, kind, "results.npz")`."""
