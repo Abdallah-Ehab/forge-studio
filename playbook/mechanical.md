@@ -9,6 +9,9 @@ Build the parts, assemble them, and prove that every driven joint does its job.
 2. **Make parts** with `cad_create_part`. Look in `cad_list_generators` first: gears, bearings, motor envelopes,
    brackets and fasteners already exist. Write a script only for the shapes that are special to this design, and make
    every dimension a parameter, so that a later change is `cad_update_part` and not a rewrite.
+   - Give the parameters names that a person understands, such as "wall_thickness", and pass each length and angle with
+     its unit. The user can change them in the 3D tab. A part without parameters can't be changed there.
+   - Read a part again with `cad_get_part` before you change it, because the user may have changed it in the meantime.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
 4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits; they

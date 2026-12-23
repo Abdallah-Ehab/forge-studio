@@ -8,6 +8,7 @@ import type { RunView } from '@/state/reducer'
 import { useStudio } from '@/state/studio'
 import { isSpice, useUi } from '@/state/ui'
 import type { Params, Requirement, SimCheck, SimRun } from '@/types/forge'
+import { PartDimensions } from './PartDimensions'
 import { addTrace } from './Scope'
 import { Icon, Reading, VerdictMark, verdictText } from './ui'
 
@@ -114,7 +115,7 @@ function Selected() {
       <section data-testid="part-inspector">
         <H>{part.name}</H>
         <p className="mb-2 text-sm text-soft">{part.material ?? 'No material set'}{part.mass && <>, <Reading v={part.mass} /></>}</p>
-        <ParamTable params={part.parameters} />
+        <PartDimensions key={part.id} part={part} />
         {part.script_path && <p className="mt-2 text-sm break-all text-soft">Built by {part.script_path}</p>}
       </section>
     )

@@ -139,7 +139,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent |
 | Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. Forge can't check or run code yet, so try it on a real board with the Arduino IDE |
 | Mechanism | the motor and drive options compared |
-| 3D model | the parts and the assembly, with overlaps in red |
+| 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
 
 To see signals move in the Circuit tab, there are three ways:

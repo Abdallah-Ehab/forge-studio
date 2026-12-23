@@ -259,6 +259,14 @@ def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
     """Change a part's parameters, script, generator, material or mass, and rebuild it. Fields left out keep
     their value, including a mass that was given earlier. Every instance of the part changes. Returns the
     same as cad_create_part."""
+    # The user and an agent can change the same part, and neither may undo what the other just did.
+    with ctx.project.lock("parts"):
+        out = _update(ctx, inp)
+        ctx.emit("cad.part_updated", out.part)
+    return out
+
+
+def _update(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
     store = ctx.project
     old = store.load_part(inp.part_id)
     if inp.generator and inp.script:
@@ -272,7 +280,7 @@ def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
         generator, script = None, inp.script
     # Another generator has other parameters, so the old ones only carry over if the source stays.
     keep = old.parameters if generator == old.generator else {}
-    out = _build(
+    return _build(
         ctx,
         old.id,
         inp.name or old.name,
@@ -283,8 +291,6 @@ def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
         inp.mass or _given_mass(store, old),
         old.component_id,
     )
-    ctx.emit("cad.part_updated", out.part)
-    return out
 
 
 def _given_mass(store: ProjectStore, part: Part) -> Quantity | None:
