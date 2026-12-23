@@ -17,7 +17,7 @@ EXPECTED = set(
     circuit_remove circuit_get circuit_validate spice_run spice_get_results kicad_export cad_create_part
     cad_update_part cad_get_part cad_render_views assembly_add_part assembly_add_joint
     assembly_check_interference cad_export mjsim_build_model mjsim_run_scenario mjsim_get_results
-    outputs_export
+    outputs_export bench_open bench_compare bench_simulate
     """.split()
 )
 
@@ -38,7 +38,7 @@ def named_tools() -> set[str]:
 def test_every_stage_has_pages() -> None:
     assert set(STAGE_PAGES) == set(Stage) - {Stage.AWAITING_APPROVAL}
     used = {page for pages in STAGE_PAGES.values() for page in pages}
-    assert used | {"overview"} == set(playbook.pages())
+    assert used | {"overview", "assessment"} == set(playbook.pages())  # one is read when the user asks for it
     for page in playbook.pages():
         assert len(playbook.read(page)) > 500, f"{page} is a stub"
 

@@ -34,6 +34,7 @@ TOOL_MODULES = (
     "physics",
     "outputs",
     "bench",
+    "assess",
     "firmware",
 )
 MAX_RESULT_EVENT_BYTES = 8 * 1024

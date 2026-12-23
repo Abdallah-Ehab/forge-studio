@@ -12,14 +12,18 @@ from typing import Any
 import pytest
 from fastmcp import Client
 from forge_core import workflow
-from forge_core.schemas import Gate
+from forge_core.schemas import Circuit, Gate
 from forge_core.store import ProjectStore, Workspace
+from forge_core.units import q
+from forge_electronics.circuit import add_component
+from forge_electronics.reference import wire
 from forge_mcp import build_server
 from forge_orchestrator import AgentSession, Limits, serve, service
 from forge_orchestrator.config import config_path
 from forge_orchestrator.fake import ScriptedProvider, Step, say
 from forge_orchestrator.llm import LLMProvider, ProviderError
 from forge_tools import ToolContext, all_tools, call_tool
+from forge_tools.assess import ASSESS_REQUEST
 
 FAST = Limits(retry_delay_s=0)
 PROPOSAL = {
@@ -431,3 +435,89 @@ async def test_waits_as_long_as_the_provider_asks(workspace: Workspace, store: P
         start = time.monotonic()
         await chat(store, "hello")
     assert time.monotonic() - start >= 0.3
+
+
+# --- Assessing the circuit draft ---
+
+
+def lamp() -> Circuit:
+    circuit = Circuit()
+    add_component(circuit, "generic-dc-source", "PS1")
+    add_component(circuit, "pushbutton-generic", "SW1")
+    add_component(circuit, "resistor-generic", "R1", q("220 ohm"))
+    add_component(circuit, "kingbright-wp7113id", "D1")
+    wire(circuit, {"5V": "PS1.V+ SW1.1", "ON": "SW1.2 R1.1", "LED": "R1.2 D1.A", "GND": "PS1.V- D1.K"})
+    return circuit
+
+
+async def test_assesses_a_draft_from_tool_results_without_touching_it(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "projects")
+    store = workspace.create("Lamp")
+    with store.edit_circuit() as design:
+        made = lamp()
+        design.components, design.nets = made.components, made.nets
+
+    def user(name: str, **args: Any) -> dict[str, Any]:
+        return call_tool(name, args, ToolContext(workspace, store.id, actor="user"))
+
+    user("bench_open")
+    user("bench_edit", operations=[{"op": "set_value", "ref": "R1", "value": {"value": 22, "unit": "ohm"}}])
+    before, design_before = user("bench_open"), store.load_circuit()
+
+    def result(messages: Any, at: int = 0) -> dict[str, Any]:
+        answer = messages[-1].tool_results[at]
+        assert not answer.is_error, answer.text
+        return json.loads(answer.text)
+
+    seen: dict[str, Any] = {}
+
+    def operate(messages: Any) -> Any:
+        seen["changes"] = result(messages, 1)["changes"]
+        button = next(c for c in result(messages, 0)["controls"] if c["ref"] == "SW1")
+        seen["button"] = button
+        return say("", ("bench_simulate", {"changes": [{"control": button["id"], "value": True}]}))
+
+    def put_back(messages: Any) -> Any:
+        seen["problems"] = result(messages)["problems"]
+        old = {"control": seen["button"]["id"], "value": seen["button"]["value"]}
+        return say("", ("bench_simulate", {"changes": [old]}))
+
+    def answer(messages: Any) -> Any:
+        result(messages)
+        led = next(p for p in seen["problems"] if p.startswith("D1"))
+        return say(f"Wrong: {led}\nYou changed: {seen['changes'][0]}")
+
+    model = ScriptedProvider(
+        [
+            say("", ("playbook_read", {"page": "assessment"})),
+            say("", ("bench_open", {}), ("bench_compare", {})),
+            operate,
+            put_back,
+            answer,
+        ]
+    )
+    async with running(workspace, model):
+        await chat(store, ASSESS_REQUEST.format(where=""))
+
+    assert events(store, "error") == []
+    text = events(store, "agent.message")[-1]["text"]
+    assert "D1" in text and "limit" in text and "R1" in text
+    assert "It's their draft" in model.seen[1][-1].tool_results[0].text
+    after = user("bench_open")
+    assert (after["changes"], after["controls"]) == (before["changes"], before["controls"])
+    assert store.load_circuit() == design_before
+
+
+def test_compare(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "projects")
+    store = workspace.create("Empty")
+
+    def call(name: str, **args: Any) -> dict[str, Any]:
+        return call_tool(name, args, ToolContext(workspace, store.id, actor="agent"))
+
+    empty = {"changes": [], "design_changed": False, "design_is_empty": True, "draft_is_empty": True}
+    assert call("bench_compare") == empty
+    call("bench_edit", operations=[{"op": "add", "part_id": "resistor-generic", "x": 0, "y": 0}])
+    out = call("bench_compare")
+    assert "R1" in out["changes"][0]
+    assert out["design_is_empty"] and not out["draft_is_empty"]

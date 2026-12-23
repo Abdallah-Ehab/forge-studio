@@ -2,6 +2,7 @@
 
 from fastmcp import FastMCP
 from forge_tools import playbook
+from forge_tools.assess import ASSESS_REQUEST
 
 
 def add_prompts(server: FastMCP) -> None:
@@ -23,3 +24,9 @@ def add_prompts(server: FastMCP) -> None:
             f"Resume the Forge project with project_id `{project_id}`. Read its status and latest decision "
             "first. If a gate is pending, wait for the user's decision; then continue from the current stage."
         )
+
+    @server.prompt(name="forge_assess_circuit", title="Assess a circuit draft")
+    def assess(project_id: str) -> str:
+        """Judge the user's circuit draft: what is good, wrong or dangerous, and what to change."""
+        request = ASSESS_REQUEST.format(where=f" in the Forge project `{project_id}`")
+        return f"{playbook.read('assessment')}\n\n---\n\n{request}"

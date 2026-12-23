@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { AssessDraft } from '@/components/AssessDraft'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { Transport } from '@/components/Transport'
@@ -376,6 +377,7 @@ function LiveBench({ projectId }: { projectId: string }) {
             <button className="btn" disabled={!wire} onClick={cut} title="Cut the selected piece of wire (Delete)"><Icon name="cut" />Cut wire</button>
           </span>}
           {!looking && !!circuit.nets.length && <RunBar live={liveRate} busy={busy} done={stale ? null : (shown?.done ?? null)} start={start} record={record} toggleLive={() => { if (liveRate === null) startLive(); else stopLive() }} />}
+          {!looking && <AssessDraft disabled={!circuit.components.length} />}
         </div>
         <DraftBar bench={bench} busy={busy} looking={looking} apply={apply} discard={discard} />
         {looking ? <div className="min-h-0 flex-1"><SchematicView /></div> : <>

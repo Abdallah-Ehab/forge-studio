@@ -149,6 +149,9 @@ To see signals move in the Circuit tab, there are three ways:
 - **Run** switches the power on, so you see voltages rise, capacitors charge and motors start.
 - **Live** keeps time going while you press switches and move sliders, for up to a minute. With PWM it goes in slow motion.
 
+**Ask the AI to assess** gets you an opinion on your draft: what is good, wrong or dangerous, and what to change. The built-in agent
+answers in the chat. For an agent in another program, Forge gives you a text to paste there. Your draft stays as it is.
+
 **Save as recording** keeps the last run. It is marked as yours and never counts as proof for an approval, because it is a run of
 your draft.
 

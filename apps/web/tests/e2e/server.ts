@@ -25,8 +25,8 @@ export class ForgeServer {
     return new ForgeServer(dir, { ...process.env, FORGE_PROJECTS_DIR: join(dir, 'projects'), FORGE_CONFIG_DIR: join(dir, 'config') })
   }
   async start(): Promise<void> {
-    // `forge serve` always serves apps/web/dist, so another build folder needs the launcher.
-    const dist = process.env.FORGE_E2E_DIST
+    // `forge serve` always serves apps/web/dist, so another build folder needs the launcher. So does a scripted agent.
+    const dist = process.env.FORGE_E2E_DIST ?? (this.env.FORGE_E2E_AGENT && 'dist')
     const [cmd, args, env] = dist
       ? [join(BIN, 'python'), [join(import.meta.dirname, 'serve.py')], { ...this.env, FORGE_E2E_DIST: resolve(import.meta.dirname, '../..', dist) }]
       : [join(BIN, 'forge'), [], this.env]

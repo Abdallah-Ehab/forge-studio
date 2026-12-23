@@ -144,9 +144,16 @@ async def test_resources_and_prompts(client: Client) -> None:
     assert len(told) < 2000  # some clients cut longer instructions
     assert "playbook_read" in told
 
-    assert {p.name for p in await client.list_prompts()} == {"forge_start_project", "forge_resume"}
+    assert {p.name for p in await client.list_prompts()} == {
+        "forge_start_project",
+        "forge_resume",
+        "forge_assess_circuit",
+    }
     prompt = await client.get_prompt("forge_start_project", {"description": "a pan-tilt mount"})
     assert "a pan-tilt mount" in prompt.messages[0].content.text
+    prompt = await client.get_prompt("forge_assess_circuit", {"project_id": "p1"})
+    text = prompt.messages[0].content.text
+    assert text.startswith("# Assessing") and "`p1`" in text and "Don't change my draft" in text
 
 
 async def test_project_id_is_stripped_and_checked(backend: StubBackend) -> None:
