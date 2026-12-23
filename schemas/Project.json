@@ -63,7 +63,8 @@
       "enum": [
         "full",
         "circuit",
-        "mechanical"
+        "mechanical",
+        "case"
       ],
       "title": "Kind",
       "type": "string"

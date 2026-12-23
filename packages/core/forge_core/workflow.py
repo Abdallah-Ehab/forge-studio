@@ -39,6 +39,7 @@ _LEFT_OUT: dict[ProjectKind, frozenset[Gate]] = {
     "full": frozenset(),
     "circuit": frozenset({Gate.G3, Gate.G4}),
     "mechanical": frozenset({Gate.G2, Gate.G3}),
+    "case": frozenset({Gate.G3}),
 }
 
 EvidenceValidator = Callable[[ProjectStore, Proposal, list[SimRun]], list[str]]
@@ -105,7 +106,7 @@ def _kind_fits(store: ProjectStore, proposal: Proposal, runs: list[SimRun]) -> l
     for r in tagged["geometry"]:
         if not (isinstance(r.target, Quantity) and any(r.target.is_compatible(u) for u in ("mm", "g"))):
             problems.append(f"requirement {r.id} is tagged 'geometry', so it needs a target in mm or g")
-    if Gate.G4 not in left_out and Gate.G3 in left_out and not tagged["geometry"]:
+    if kind == "mechanical" and not tagged["geometry"]:
         problems.append(
             f"a {kind} project is proven by measuring the 3D model, so tag at least one requirement "
             "'geometry'"
@@ -170,6 +171,12 @@ def _left_out(approved: dict[Gate, Decision]) -> frozenset[Gate]:
     """The gates this project doesn't have. From the signed log, as an agent could edit the project file."""
     concept = approved.get(Gate.G1)
     return _LEFT_OUT[(concept.kind if concept else None) or "full"]
+
+
+def approved_kind(store: ProjectStore) -> ProjectKind:
+    """The kind of project that the user approved, from the signed log."""
+    concept = _signed_approvals(store).get(Gate.G1)
+    return (concept.kind if concept else None) or "full"
 
 
 def has_gate(store: ProjectStore, gate: Gate) -> bool:

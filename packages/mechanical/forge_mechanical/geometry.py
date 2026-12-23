@@ -27,6 +27,7 @@ DENSITIES = {
     "acrylic": 1.18,
     "aluminium": 2.70,
     "brass": 8.50,
+    "circuit_board": 1.85,
     "nylon": 1.14,
     "petg": 1.27,
     "pla": 1.24,

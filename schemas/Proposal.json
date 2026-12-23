@@ -201,7 +201,8 @@
           "enum": [
             "full",
             "circuit",
-            "mechanical"
+            "mechanical",
+            "case"
           ],
           "type": "string"
         },

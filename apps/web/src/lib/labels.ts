@@ -23,6 +23,7 @@ export const PHASES: { label: string; stages: Stage[]; gate: Gate | null }[] = [
 export const KINDS: Record<ProjectKind, { without: Gate[]; checks: string[] }> = {
   full: { without: [], checks: ['electrical', 'motion', 'geometry'] },
   circuit: { without: ['G3', 'G4'], checks: ['electrical'] },
+  case: { without: ['G3'], checks: ['electrical', 'geometry'] },
   mechanical: { without: ['G2', 'G3'], checks: ['geometry'] },
 }
 

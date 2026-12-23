@@ -98,7 +98,7 @@ class Gate(StrEnum):
 
 
 Actor = Literal["agent", "user", "system"]
-ProjectKind = Literal["full", "circuit", "mechanical"]
+ProjectKind = Literal["full", "circuit", "mechanical", "case"]
 """What a project makes: everything, or only a circuit. It decides which gates the project has."""
 
 

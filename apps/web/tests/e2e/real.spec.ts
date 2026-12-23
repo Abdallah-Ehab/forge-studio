@@ -463,3 +463,18 @@ test('a project that is only 3D parts has no circuit, and its measurements are t
   await expect(card).toHaveCount(0)
   await expect(steps.locator('[aria-current]')).toContainText('Build files')
 })
+
+test('a circuit in a case shows the box and what was checked', async ({ page }) => {
+  await page.goto(`${BASE}/?project=lamp-in-a-case`)
+  await page.getByRole('button', { name: /Everything fits in the case/ }).first().click()
+  const details = page.getByTestId('run-details')
+  await expect(details).toContainText('SW1 can be reached from the front')
+  await expect(details).toContainText('Dimensions of board: measured by the user')
+  await expect(details).not.toContainText('expected')
+  await page.getByRole('tab', { name: '3D model' }).click()
+  await page.waitForTimeout(3500)
+  await page.screenshot({ path: 'test-results/case.png' })
+  await page.getByRole('slider').first().fill('0.6')
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: 'test-results/case-open.png' })
+})

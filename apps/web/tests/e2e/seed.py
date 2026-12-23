@@ -110,6 +110,24 @@ def only_parts(workspace: Workspace) -> None:
     ask(evidence_run_ids=[run["id"]])
 
 
+def lamp_in_a_case(workspace: Workspace) -> None:
+    """Built and checked by the real tools, in a project that stays at INTAKE."""
+    store = workspace.create("Lamp in a case")
+    add_design(store, button_led())
+    mm = design.mm
+
+    def item(name: str, x: float, y: float, opening: str) -> dict:
+        size = {"size_x": mm(6), "size_y": mm(6), "height": mm(8)}
+        return {"name": name, "refs": [name], "x": mm(x), "y": mm(y), "opening": opening, **size}
+
+    holes = [{"x": mm(x), "y": mm(y)} for x in (-26, 26) for y in (-16, 16)]
+    items = [item("SW1", 0, -17, "front"), item("D1", 12, 4, "top")]
+    board = {"id": "board", "source": "measured by the user", "size_x": mm(60), "size_y": mm(40)}
+    contents = {"boards": [{**board, "holes": holes, "items": items}], "outside": {"PS1": "a USB charger"}}
+    run_function(workspace, store, "case_create", {"contents": contents})
+    run_function(workspace, store, "case_check", {})
+
+
 def main() -> None:
     assert "FORGE_PROJECTS_DIR" in os.environ and "FORGE_CONFIG_DIR" in os.environ, "use temporary folders"
     workspace = Workspace()
@@ -169,6 +187,7 @@ def main() -> None:
     call("assembly_check_interference", sweep_steps=3)
     motion(workspace)
     only_parts(workspace)
+    lamp_in_a_case(workspace)
 
 
 def motion(workspace: Workspace) -> None:

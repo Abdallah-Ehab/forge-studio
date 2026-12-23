@@ -55,6 +55,8 @@ Set `kind` in the G1 proposal, and say in the summary what the project will and 
 - `circuit`: only electronics, such as a sensor board, a lamp or a power supply. No mechanism, 3D parts or motion simulation. Choose
   it when the user asks for a circuit, and don't add a case or a mechanism that they didn't ask for. It can't have requirements
   tagged `motion`.
+- `case`: a circuit in a printed case, without motors. Forge checks that the boards fit and can be reached. Ask early which boards
+  the user has, and for their dimensions if no drawing gives them. Custom circuit boards can't be designed yet.
 - `mechanical`: only 3D parts, such as a watch, a bracket or a hand-cranked gearbox. No electronics, motors or motion simulation.
   Instead, Forge measures the 3D model. Tag every requirement about a size, hole, gap or mass `geometry`, and give it a target in
   units of length or mass; at least one is needed. Joints that are moved by hand are allowed.
@@ -63,8 +65,7 @@ Set `kind` in the G1 proposal, and say in the summary what the project will and 
 Tell the user which requirements Forge can't check, such as water resistance, strength, heat or the rate of a watch, and what test or
 supplier data would prove them. Don't change or drop a requirement to make it checkable. The approval card lists them as well.
 
-Forge can't yet check a circuit with a case but no motors, or motors without a circuit. If that is what the user wants, tell them so
-before you start. Adding something to a smaller project later means that the user reopens G1.
+Forge can't yet check motors without a circuit. If that is what the user wants, tell them so before you start. Adding something to a smaller project later means that the user reopens G1.
 
 ## Gate G1
 

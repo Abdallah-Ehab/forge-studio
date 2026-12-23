@@ -140,7 +140,7 @@ export interface Decision {
   option_id: string | null;
   feedback: string | null;
   /** The project kind approved at G1 */
-  kind: "full" | "circuit" | "mechanical" | null;
+  kind: "full" | "circuit" | "mechanical" | "case" | null;
   ts: string;
   actor: "user";
   /** HMAC over the other fields */
@@ -319,7 +319,7 @@ export interface Project {
   name: string;
   description: string;
   /** Approved with the concept, at G1 */
-  kind: "full" | "circuit" | "mechanical";
+  kind: "full" | "circuit" | "mechanical" | "case";
   stage: Stage;
   created_at: string;
   updated_at: string;
@@ -347,7 +347,7 @@ export interface Proposal {
   evidence_run_ids: string[];
   assumptions: string[];
   /** G1 only: what the project makes */
-  kind: "full" | "circuit" | "mechanical" | null;
+  kind: "full" | "circuit" | "mechanical" | "case" | null;
   status: "draft" | "pending" | "approved" | "rejected" | "superseded";
   created_at: string;
 }

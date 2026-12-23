@@ -29,9 +29,24 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    moved to both ends of its travel. In `measurements`, say which joint and quantity proves each requirement tagged
    `motion`; the target comes from the requirement. Look at single channels with `mjsim_get_results`.
 
+## A case for a circuit
+
+In a `case` project:
+
+1. **Get real dimensions** of every board: size, thickness, mounting holes, and place and size of its connectors, switches, knobs and
+   LEDs. Read them from the supplier's drawing, or ask the user to measure them. Put that in `source`. Never guess.
+2. **Build** with `case_create`. Say for every item from which side it must be reached or seen. A component that isn't in the case,
+   such as a wall supply, goes in `outside` with the reason.
+3. **Check** with `case_check`, and with `assembly_check_interference`. If a check fails, change the contents or the style and build
+   again. You may also change the parts with `cad_update_part`; `case_check` looks at the shapes as they are.
+4. **Ask which screws the user has**, and set the hole sizes for them. The default holes are starting points for screws that cut into
+   plastic: about 2.5 mm for M3 in the posts, 2 mm for M2.5 under the boards.
+
+Size limits for the case are requirements tagged `geometry`; prove them with `cad_check_requirements`.
+
 ## Without motors
 
-In a `mechanical` project, steps 5 and 7 don't exist. Do these instead:
+In a `mechanical` or `case` project, steps 5 and 7 don't exist. Do these instead:
 
 - **Measure** with `cad_check_requirements`: one measurement or more for every requirement tagged `geometry`. Measure what the
   requirement says. If it covers several pairs or holes, measure each of them. If it leaves a part out, such as "without the crown",
@@ -55,7 +70,7 @@ Starting points only. State the ones you use as assumptions.
 ## Gate G4
 
 Without motors, G4 needs a passing `cad_check_requirements` for every requirement tagged `geometry`, and a passing
-`assembly_check_interference`, both of the current design. In the proposal, list what Forge didn't check. With motors:
+`assembly_check_interference`, both of the current design. A `case` project also needs a passing `case_check`. In the proposal, list what Forge didn't check. With motors:
 
 All of this has to be made with the current design, because any later change makes it invalid:
 

@@ -146,9 +146,9 @@ class ProposalCreateIn(Model):
     assumptions: list[str] = Field(default_factory=list)
     kind: ProjectKind | None = Field(
         default=None,
-        description="Only at G1. 'circuit': only electronics, without gates G3 and G4. 'mechanical': only 3D "
-        "parts, without electronics or motors, so without G2 and G3. Default 'full': circuit, mechanism and "
-        "3D parts",
+        description="Only at G1. 'circuit': only electronics, without gates G3 and G4. 'case': a circuit in "
+        "a printed case, without motors, so without G3. 'mechanical': only 3D parts, without electronics or "
+        "motors, so without G2 and G3. Default 'full': circuit, mechanism and 3D parts",
     )
 
 

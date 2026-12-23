@@ -121,11 +121,15 @@ and stronger models make better designs.
 **Only a circuit.** A project doesn't need moving parts. Ask for "only a circuit", and the agent proposes that with the concept. The card says so before
 you approve it. The project then has two approvals instead of four, and no 3D tabs.
 
+**A circuit in a case.** Forge builds a printed box with a lid around your boards, and checks that everything fits, that you can reach
+every connector, switch and knob, and that the lid closes. It needs the real dimensions of your boards, so the agent may ask you to
+measure them. Heat and strength aren't checked, and Forge can't design a circuit board.
+
 **Only 3D parts**, such as a watch, a bracket or something you turn by hand. There is no circuit and no motor, so Forge measures the 3D
 model instead: sizes, holes, gaps and mass, and whether parts overlap when you move them. The card lists the requirements that
 Forge can't check, such as water resistance or strength.
 
-To change the kind of project later, reopen **Concept** at the top. A circuit with a case but no motors isn't supported yet.
+To change the kind of project later, reopen **Concept** at the top.
 
 ## What you see
 

@@ -15,6 +15,7 @@ export const TABS = [
 export const tabsOf = (s: StudioState) => {
   const kind = s.project?.kind
   const hidden = kind === 'circuit' && s.partOrder.length === 0 ? ['mechanism', 'cad', 'motion']
+    : kind === 'case' ? ['mechanism', 'motion']
     : kind === 'mechanical' ? [...(s.circuit?.components.length ? [] : ['circuit', 'code']), 'mechanism', 'motion'] : []
   return TABS.filter((t) => !hidden.includes(t.id))
 }

@@ -132,7 +132,7 @@ export function CheckRow({ c }: { c: SimCheck }) {
       <Icon name={c.passed ? 'check' : c.severity === 'warning' ? 'warn' : 'cross'} className={`mt-0.5 ${c.passed ? 'text-good' : c.severity === 'warning' ? 'text-warn' : 'text-bad'}`} />
       <div className="min-w-0">
         <p>{c.name}</p>
-        <p className="text-soft"><Reading v={c.actual} className="text-ink" />{c.actual !== null && ' measured'}, <Reading v={c.expected} /> expected</p>
+        {typeof c.actual !== 'boolean' && <p className="text-soft"><Reading v={c.actual} className="text-ink" />{c.actual !== null && ' measured'}, <Reading v={c.expected} /> expected</p>}
         {c.message && <p className="text-soft">{c.message}</p>}
       </div>
     </li>

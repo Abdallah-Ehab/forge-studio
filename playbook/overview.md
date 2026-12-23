@@ -13,6 +13,7 @@ Forge takes a hardware idea to a build pack in stages. This page is the map; eac
 Smaller projects skip two gates. You propose this at G1 with `kind`, and the user approves it with the concept:
 
 - `circuit`, only electronics: G1, G2, outputs.
+- `case`, a circuit in a printed case without motors: G1, G2, G4, outputs.
 - `mechanical`, only 3D parts without motors: G1, G4, outputs.
 
 ## Rules for every stage

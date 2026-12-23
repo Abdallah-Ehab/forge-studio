@@ -33,6 +33,7 @@ const isStale = (e: unknown): boolean =>
 
 const ONLY = {
   circuit: ['Only a circuit.', 'This project will have no mechanism, 3D parts or motion simulation.'],
+  case: ['A circuit in a case.', 'This project will have no motors or motion simulation. Forge checks that the boards fit, that you can reach every connector, switch and knob, and that the lid closes.'],
   mechanical: ['Only 3D parts.', 'This project will have no circuit, motors or motion simulation. Forge measures the 3D model and looks for parts that overlap.'],
 }
 
