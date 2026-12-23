@@ -3,8 +3,15 @@ import { ApiError, errorText, type Api } from './api'
 export interface BoardPin { pin: string; in_code: string; net: string; connected_to: string[]; input_only: boolean }
 /** One microcontroller, from `firmware_get`. */
 export interface BoardCode {
-  ref: string; name: string; ide_name: string | null; in_circuit: boolean; pins: BoardPin[]; path: string
+  ref: string; name: string; ide_name: string | null; in_circuit: boolean; can_check: boolean; pins: BoardPin[]; path: string
   code: string | null; revision: string | null; starter: string
+}
+
+export interface CodeProblem { severity: 'error' | 'warning'; message: string; line: number | null; column: number | null; file: string | null }
+/** What `firmware_check` found. */
+export interface CodeCheck {
+  ok: boolean; problems: CodeProblem[]
+  program_used: number | null; program_max: number | null; memory_used: number | null; memory_max: number | null
 }
 
 export type SaveState =

@@ -141,13 +141,8 @@ def run_script(
     return _run_isolated(source, plain_params(params or {}), limits or SandboxLimits(), cancelled)
 
 
-def _command(bwrap: str, job: Path, brep: Path, report: Path) -> list[str]:
-    runner = Path(__file__).with_name("_sandbox_runner.py")
-    package = Path(__file__).parent
-    # The base interpreter is used directly: a virtual environment's python is a chain of symlinks.
-    base = Path(sys.base_prefix).resolve()
-    python = base / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
-    site = Path(sysconfig.get_path("purelib")).resolve()
+def isolation(bwrap: str) -> list[str]:
+    """The start of a command that runs without network, home, projects or environment variables."""
     cmd = [
         bwrap,
         *("--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session"),
@@ -159,15 +154,26 @@ def _command(bwrap: str, job: Path, brep: Path, report: Path) -> list[str]:
             cmd += ["--symlink", os.readlink(link), link]
         elif os.path.isdir(link):
             cmd += ["--ro-bind", link, link]
-    # The loader cache and font configuration are all a script needs from /etc.
-    for item in ("/etc/ld.so.cache", "/etc/fonts"):
-        cmd += ["--ro-bind-try", item, item]
+    return [
+        *cmd,
+        *("--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache"),
+        *("--proc", "/proc", "--dev", "/dev"),
+        *("--size", str(256 * 1024 * 1024), "--tmpfs", "/tmp"),
+    ]
+
+
+def _command(bwrap: str, job: Path, brep: Path, report: Path) -> list[str]:
+    runner = Path(__file__).with_name("_sandbox_runner.py")
+    package = Path(__file__).parent
+    # The base interpreter is used directly: a virtual environment's python is a chain of symlinks.
+    base = Path(sys.base_prefix).resolve()
+    python = base / "bin" / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    site = Path(sysconfig.get_path("purelib")).resolve()
+    cmd = [*isolation(bwrap), "--ro-bind-try", "/etc/fonts", "/etc/fonts"]
     for folder in (base, site):
         if not folder.is_relative_to("/usr"):
             cmd += ["--ro-bind", str(folder), str(folder)]
     cmd += [
-        *("--proc", "/proc", "--dev", "/dev"),
-        *("--size", str(256 * 1024 * 1024), "--tmpfs", "/tmp"),
         *("--ro-bind", str(package), "/forge/forge_mechanical"),
         *("--ro-bind", str(runner), "/job/runner.py"),
         *("--ro-bind", str(job), "/job/job.json"),

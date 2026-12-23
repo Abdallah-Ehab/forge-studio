@@ -29,7 +29,7 @@ const look = EditorView.theme({
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--color-raised)', color: 'var(--color-ink)' },
 }, { dark: true })
 
-export interface EditorHandle { insert: (text: string) => void }
+export interface EditorHandle { insert: (text: string) => void; goTo: (line: number, column: number) => void }
 
 /** The text belongs to the editor. A new `text` replaces it in one step, so undo brings the old text back. */
 export function CodeEditor({ text, label, onChange, ref }: { text: string; label: string; onChange: (text: string) => void; ref?: Ref<EditorHandle> }) {
@@ -63,6 +63,14 @@ export function CodeEditor({ text, label, onChange, ref }: { text: string; label
   }, [text])
   useImperativeHandle(ref, () => ({
     insert: (s) => { const v = view.current; if (v) { v.dispatch(v.state.replaceSelection(s)); v.focus() } },
+    goTo: (line, column) => {
+      const v = view.current
+      if (!v || line > v.state.doc.lines) return
+      const at = v.state.doc.line(line)
+      const spot = Math.min(at.from + Math.max(column - 1, 0), at.to)
+      v.dispatch({ selection: { anchor: spot }, effects: EditorView.scrollIntoView(spot, { y: 'center' }) })
+      v.focus()
+    },
   }), [])
   return <div ref={box} className="h-full min-h-0 overflow-hidden" />
 }

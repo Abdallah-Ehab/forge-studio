@@ -57,8 +57,8 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 
 If the circuit has a microcontroller, write its program with `firmware_set` once the pins are settled. `firmware_get` lists the
 connected pins, what they lead to and how the code calls them. Read it again before every change, because the user edits the
-same code. After you move a wire to another pin, update the code too. Forge doesn't compile or run code yet: tell the user
-that it is untested, and never use it as evidence.
+same code. After you move a wire to another pin, update the code too. Then run `firmware_check`, which compiles it, and
+repair what it finds. Forge doesn't run code yet: tell the user that it compiles but is untested, and never use it as evidence.
 
 ## Gate G2
 

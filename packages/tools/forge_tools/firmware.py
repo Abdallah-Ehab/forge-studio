@@ -1,6 +1,6 @@
 """The programs of the project's microcontrollers: an Arduino sketch per board, `firmware/<ref>/<ref>.ino`.
 
-Forge only stores and explains them. It can't run them yet.
+Forge stores and explains them, and can check that they compile. It can't run them yet.
 """
 
 import hashlib
@@ -27,6 +27,7 @@ from forge_core.units import Quantity
 from forge_parts import get_part
 from pydantic import Field
 
+from forge_tools.arduino import CodeCheck, compile_sketch
 from forge_tools.bench import shown_circuit
 from forge_tools.registry import ToolContext, tool
 
@@ -42,6 +43,7 @@ class Board:
     ide_name: str
     numbered: str = ""  # "IO" means that IO25 is 25 in code
     named: dict[str, str] = field(default_factory=dict)
+    compiler_name: str | None = None  # for arduino-cli; None if Forge wasn't tried with it
 
     def in_code(self, pin: str) -> str | None:
         if pin in self.named:
@@ -52,8 +54,8 @@ class Board:
 
 _UNO_PINS = {f"A{n}": f"A{n}" for n in range(8)}
 BOARDS = {
-    "arduino-uno-r3": Board("Arduino Uno", "D", _UNO_PINS),
-    "arduino-nano": Board("Arduino Nano", "D", _UNO_PINS),
+    "arduino-uno-r3": Board("Arduino Uno", "D", _UNO_PINS, "arduino:avr:uno"),
+    "arduino-nano": Board("Arduino Nano", "D", _UNO_PINS, "arduino:avr:nano"),
     "esp32-devkitc-32e": Board("ESP32 Dev Module", "IO", {"VP": "36", "VN": "39", "TX": "1", "RX": "3"}),
     "raspberry-pi-pico": Board("Raspberry Pi Pico", "GP"),
 }
@@ -72,6 +74,7 @@ class BoardCode(Model):
     name: str
     ide_name: str | None = Field(description="Board to choose in the Arduino IDE, if known")
     in_circuit: bool = Field(description="False for code whose board was removed")
+    can_check: bool = Field(default=False, description="Whether firmware_check knows this board")
     pins: list[BoardPin] = Field(description="The connected pins that code can use")
     path: RelPath
     code: str | None = Field(description="None if nothing was written yet")
@@ -259,6 +262,7 @@ def _describe(
             "name": part.name,
             "ide_name": known.ide_name if known else None,
             "in_circuit": True,
+            "can_check": bool(known and known.compiler_name),
             "pins": pins,
             "starter": _starter(circuit, ref, part.name, pins, reached),
         }
@@ -268,8 +272,8 @@ def _describe(
 @tool(name="firmware_get", title="Read board code", read_only=True, destructive=False, recorded=False)
 def firmware_get(ctx: ToolContext, inp: FirmwareGetIn) -> FirmwareGetOut:
     """Read the program of each microcontroller in the circuit, with its connected pins, what they lead to and
-    how the code calls them. `starter` is a sketch to begin with. The user's circuit draft counts too. Forge
-    doesn't compile or run the code yet, so never say that it was tested."""
+    how the code calls them. `starter` is a sketch to begin with. The user's circuit draft counts too. Check
+    the code with firmware_check. Forge doesn't run it yet, so never say that it was tested."""
     store = ctx.project
     boards = {c.ref: (circuit, c, part) for circuit, c, part in _boards(store) if _SAFE.fullmatch(c.ref)}
     refs = [*boards, *(r for r in sketches(store) if r not in boards)]
@@ -306,7 +310,8 @@ class FirmwareSetOut(Model):
 def firmware_set(ctx: ToolContext, inp: FirmwareSetIn) -> FirmwareSetOut:
     """Save the program of one microcontroller as an Arduino sketch. Read it with firmware_get first and keep
     what the user wrote: it is refused if the code has changed since then. Use the pins from firmware_get, and
-    comment the code so that a beginner can follow it. The code isn't compiled or run."""
+    comment the code so that a beginner can follow it. Then use
+    firmware_check. The code isn't run."""
     store = ctx.project
     path = code_path(store, inp.ref)
     with store.lock("firmware"):
@@ -325,3 +330,31 @@ def firmware_set(ctx: ToolContext, inp: FirmwareSetIn) -> FirmwareSetOut:
         if code != old and (ctx.actor != "user" or (old is None) != (code is None)):
             ctx.emit("firmware.changed", FirmwareChanged(ref=inp.ref, exists=code is not None))
     return FirmwareSetOut(path=store.relative(path), revision=revision)
+
+
+class FirmwareCheckIn(Model):
+    ref: Ref = Field(description="The board, such as U1")
+
+
+class FirmwareCheckOut(Model):
+    check: CodeCheck
+    revision: str = Field(description="Of the code that was checked")
+
+
+@tool(name="firmware_check", title="Check code", read_only=True, destructive=False, long_running=True)
+def firmware_check(ctx: ToolContext, inp: FirmwareCheckIn) -> FirmwareCheckOut:
+    """Compile the saved program of one microcontroller, and return its mistakes with their lines and how much
+    of the board's memory it needs. Works for Arduino Uno and Nano, if arduino-cli is installed. Nothing is
+    run: code that compiles can still do the wrong thing, so it's no evidence for a requirement."""
+    store = ctx.project
+    code = _read(code_path(store, inp.ref))
+    if code is None:
+        raise NotFound(f"there is no code for {inp.ref} yet")
+    part = next((part for _, c, part in _boards(store) if c.ref == inp.ref), None)
+    board = BOARDS.get(part.id) if part else None
+    if part is None:
+        raise NotFound(f"{inp.ref} isn't in the circuit, so its kind of board isn't known")
+    if board is None or board.compiler_name is None:
+        raise ValidationFailed(f"Forge can only check code for the Arduino Uno and Nano, not for {part.name}")
+    check = compile_sketch(inp.ref, code, board.compiler_name, lambda: ctx.cancelled)
+    return FirmwareCheckOut(check=check, revision=_revision(code) or "")

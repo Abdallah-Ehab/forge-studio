@@ -3,7 +3,7 @@ import { CodeEditor, type EditorHandle } from '@/components/CodeEditor'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
-import { CodeFile, type BoardCode } from '@/lib/code'
+import { CodeFile, type BoardCode, type CodeCheck, type CodeProblem } from '@/lib/code'
 import { api, useStudio } from '@/state/studio'
 
 /** Files that are open or still being saved, so that coming back to the tab can't show an older version. */
@@ -64,6 +64,23 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
   const editor = useRef<EditorHandle>(null)
   useEffect(() => { file.onChange = redraw; redraw(); return () => { file.onChange = () => undefined } }, [file])
   const { board, state } = file
+  const projectId = useStudio((s) => s.projectId)
+  const [busy, setBusy] = useState(false)
+  // For one text only: after a change, the old answer says nothing about the new code.
+  const [found, setFound] = useState<{ text: string; check?: CodeCheck; error?: string } | null>(null)
+  const shown = found?.text === file.text ? found : null
+  const saved = state.kind !== 'conflict' && state.kind !== 'failed'
+  const check = async () => {
+    setBusy(true)
+    const text = file.text
+    try {
+      if (state.kind === 'new') file.edit(text) // an untouched starter isn't in the project yet
+      await file.flush()
+      const out = (await api.callTool(projectId!, 'firmware_check', { ref: board.ref })) as { check: CodeCheck }
+      setFound({ text, check: out.check })
+    } catch (e) { setFound({ text, error: errorText(e, 'The code couldn’t be checked.') }) }
+    setBusy(false)
+  }
   const download = async () => {
     await file.flush()
     const link = document.createElement('a')
@@ -80,7 +97,9 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
         <span role="status" data-testid="save-state" className={state.kind === 'failed' || state.kind === 'conflict' ? 'text-bad' : 'text-soft'}>
           {{ saved: 'Saved', waiting: 'Saving…', new: 'Not saved yet', failed: 'Not saved', conflict: 'Not saved' }[state.kind]}
         </span>
-        <button className="btn ml-auto" onClick={() => void download()}><Icon name="download" />Download sketch</button>
+        <span className="ml-auto" />
+        {board.can_check && <button className="btn" disabled={busy || !saved} onClick={() => void check()}><Icon name="check" />{busy ? 'Checking…' : 'Check code'}</button>}
+        <button className="btn" onClick={() => void download()}><Icon name="download" />Download sketch</button>
       </div>
       {!board.in_circuit && <Note>{board.ref} isn’t in the circuit any more. Its code is kept. To remove it, delete all the text.</Note>}
       {state.kind === 'new' && <Note>This is a starting point, made from your circuit. It’s saved as soon as you change it.</Note>}
@@ -93,6 +112,8 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
           </span>
         </Note>
       )}
+      {shown?.error && <Note bad>{shown.error}</Note>}
+      {shown?.check && <Result check={shown.check} goTo={(p) => editor.current?.goTo(p.line!, p.column ?? 1)} />}
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1"><CodeEditor ref={editor} text={file.text} label={`Code of ${board.ref}`} onChange={(text) => file.edit(text)} /></div>
         <Divider id="pins" label="Width of the pin list" axis="x" sizes="after" min={170} rest={300} />
@@ -112,10 +133,36 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
             ))}
           </ul>
           <h2 className="mt-5 font-semibold">Try it on a real board</h2>
-          <p className="mt-0.5 text-soft">Forge can’t check or run code yet. Open the sketch in the Arduino IDE{board.ide_name && <>, choose the board <span className="text-ink">{board.ide_name}</span></>} and upload it.</p>
+          <p className="mt-0.5 text-soft">Forge can’t run code yet. Open the sketch in the Arduino IDE{board.ide_name && <>, choose the board <span className="text-ink">{board.ide_name}</span></>} and upload it.</p>
         </aside>
       </div>
     </div>
+  )
+}
+
+const share = (used: number, max: number) => `${Math.max(1, Math.round((100 * used) / max))}%`
+
+function Result({ check, goTo }: { check: CodeCheck; goTo: (p: CodeProblem) => void }) {
+  const errors = check.problems.filter((p) => p.severity === 'error').length
+  return (
+    <section aria-label="Result of the check" data-testid="code-check" className={`max-h-[35%] shrink-0 overflow-y-auto border-b bg-panel px-3 py-2 text-sm ${check.ok ? 'border-edge' : 'border-bad'}`}>
+      <p role="status">
+        {check.ok ? <><span className="font-semibold text-good">No mistakes that stop it.</span> <span className="text-soft">The board would accept this code. Whether it does what you want, only running it shows.</span></>
+          : <span className="font-semibold text-bad">{errors === 1 ? 'One mistake stops this code' : `${errors} mistakes stop this code`}</span>}
+      </p>
+      {check.ok && check.program_used !== null && check.program_max && check.memory_used !== null && check.memory_max && (
+        <p className="mt-0.5 text-soft">It fills {share(check.program_used, check.program_max)} of the board’s program memory and {share(check.memory_used, check.memory_max)} of its working memory.</p>
+      )}
+      <ul className="mt-1 grid gap-0.5">
+        {check.problems.map((p, i) => (
+          <li key={i} className="flex gap-2">
+            <span className={`w-16 shrink-0 ${p.severity === 'error' ? 'text-bad' : 'text-warn'}`}>{p.severity === 'error' ? 'Mistake' : 'Warning'}</span>
+            {p.line !== null ? <button className="shrink-0 text-beam underline underline-offset-3" onClick={() => goTo(p)}>Line {p.line}</button> : p.file && <span className="shrink-0 text-soft">In {p.file}</span>}
+            <span className="min-w-0 font-code break-words whitespace-pre-wrap">{p.message}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

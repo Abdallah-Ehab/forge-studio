@@ -53,7 +53,8 @@ CHECKS: tuple[tuple[str, str, bool, Callable[[], tuple[bool, str]]], ...] = (
     ("pnpm", "web UI", True, _version("pnpm")),
     ("ngspice", "circuit simulation", True, _version("ngspice")),
     ("libngspice", "circuit simulation", True, _libngspice),
-    ("bwrap", "sandbox for generated CAD scripts", True, _bwrap),
+    ("bwrap", "sandbox for generated code", True, _bwrap),
+    ("arduino-cli", "checking Arduino code", False, lambda: _output("arduino-cli", "version")),
     ("kicad-cli", "KiCad checks and exports", False, _version("kicad-cli")),
 )
 

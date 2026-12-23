@@ -1,3 +1,4 @@
+import shutil
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -9,6 +10,7 @@ from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
 from forge_electronics.circuit import add_component, connect
 from forge_parts import all_parts
+from forge_tools.arduino import compile_sketch
 from forge_tools.firmware import BOARDS
 from forge_tools.registry import ToolContext, call_tool
 
@@ -115,3 +117,61 @@ def test_the_download_holds_the_code(store: ProjectStore) -> None:
     out = call(store, "outputs_export", contents=["code"])
     with zipfile.ZipFile(store.root / out["path"]) as archive:
         assert archive.read("code/U1/U1.ino").decode() == CODE
+
+
+def board_with(store: ProjectStore, code: str, board: str = "arduino-uno-r3") -> None:
+    with store.edit_circuit() as circuit:
+        add_component(circuit, board, "U1")
+    call(store, "firmware_set", ref="U1", code=code)
+
+
+GOOD = "int x;\nvoid setup() { pinMode(9, OUTPUT); blink(); }\nvoid loop() {}\nvoid blink() { x = 1; }\n"
+needs_compiler = pytest.mark.skipif(
+    not (Path.home() / ".arduino15/packages/arduino/hardware/avr").is_dir()
+    or not shutil.which("arduino-cli"),
+    reason="arduino-cli with arduino:avr isn't installed",
+)
+
+
+@needs_compiler
+def test_checking_code(store: ProjectStore) -> None:
+    board_with(store, GOOD)
+    out = call(store, "firmware_check", ref="U1")
+    assert out["check"]["ok"] and out["check"]["problems"] == []
+    assert 400 < out["check"]["program_used"] < out["check"]["program_max"] == 32256
+    assert out["check"]["memory_max"] == 2048
+    bad = "void setup() {\n  nothing();\n}\nvoid loop() {}\n"
+    call(store, "firmware_set", ref="U1", code=bad, revision=out["revision"])
+    check = call(store, "firmware_check", ref="U1")["check"]
+    assert not check["ok"]
+    assert (check["problems"][0]["line"], check["problems"][0]["severity"]) == (2, "error")
+    assert "nothing" in check["problems"][0]["message"]
+
+
+@needs_compiler
+@pytest.mark.parametrize("where", ["secret.h", "/etc/passwd", "/job/data/arduino-cli.yaml"])
+def test_code_cant_read_other_files(store: ProjectStore, tmp_path: Path, where: str) -> None:
+    (tmp_path / "secret.h").write_text("MY SECRET")
+    path = where if where.startswith("/") else str(tmp_path / where)
+    board_with(store, f'#include "{path}"\nvoid setup() {{}}\nvoid loop() {{}}\n')
+    check = call(store, "firmware_check", ref="U1")["check"]
+    assert "No such file" in check["problems"][0]["message"] and "SECRET" not in str(check)
+
+
+@needs_compiler
+def test_too_large_a_program_is_a_mistake(store: ProjectStore) -> None:
+    board_with(store, "char a[3000];\nvoid setup() { a[millis()] = 1; }\nvoid loop() { Serial.print(a); }\n")
+    check = call(store, "firmware_check", ref="U1")["check"]
+    assert not check["ok"] and "Not enough memory" in check["problems"][0]["message"]
+
+
+def test_what_cant_be_checked_is_explained(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    board_with(store, GOOD, "raspberry-pi-pico")
+    assert call(store, "firmware_get")["boards"][0]["can_check"] is False
+    with pytest.raises(ValidationFailed, match="Uno and Nano"):
+        call(store, "firmware_check", ref="U1")
+    with pytest.raises(NotFound, match="no code"):
+        call(store, "firmware_check", ref="U2")
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    with pytest.raises(ValidationFailed, match="isn't installed"):
+        compile_sketch("U1", GOOD, "arduino:avr:uno")

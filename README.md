@@ -16,7 +16,8 @@ Forge runs on Linux. It has been tested on Arch only; reports from other distrib
 | [uv](https://docs.astral.sh/uv/) | Python 3.12 and the Python packages |
 | Node.js and [pnpm](https://pnpm.io/) | building the web page |
 | ngspice, with its shared library | circuit simulation |
-| bubblewrap | running the agent's 3D scripts safely |
+| bubblewrap | running the agent's scripts and code safely |
+| [arduino-cli](https://arduino.github.io/arduino-cli) (optional) | finding mistakes in Arduino code |
 | KiCad (optional) | checking exported schematics |
 
 On Arch Linux:
@@ -27,6 +28,8 @@ sudo pacman -S uv nodejs pnpm ngspice bubblewrap kicad
 
 On other distributions, install the same programs with your package manager or from their websites. Some package the
 ngspice library separately, for example as `libngspice0` on Debian and Ubuntu.
+
+To check Arduino code, also run `arduino-cli core install arduino:avr` once. It takes about 330 MB on your disk.
 
 Then download Forge and build it:
 
@@ -137,7 +140,7 @@ To change the kind of project later, reopen **Concept** at the top.
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
 | Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent |
-| Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. Forge can't check or run code yet, so try it on a real board with the Arduino IDE |
+| Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. **Check code** finds mistakes for the Arduino Uno and Nano, if you installed `arduino-cli`. Forge can't run code yet, so try it on a real board with the Arduino IDE |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions |
 | Print | the parts to 3D print, checked against your printer and material |

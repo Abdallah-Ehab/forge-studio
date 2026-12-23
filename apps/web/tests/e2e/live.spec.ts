@@ -124,6 +124,25 @@ test.describe('code', () => {
   const file = await saved
   expect(file.suggestedFilename()).toBe('U1.ino')
   expect(await readFile(await file.path(), 'utf8')).toBe('// newer\n')
+
+  await write('void setup() {\n  pinMode(9, OUTPUT)\n  digitalWrite(9, HIGH);\n}\nvoid loop() {}\n')
+  await expect(editor).toContainText('pinMode(9')
+  await page.getByRole('button', { name: 'Check code' }).click()
+  const result = page.getByTestId('code-check').or(page.getByText('needs the free program arduino-cli'))
+  await expect(result).toBeVisible({ timeout: 30_000 })
+  if (await page.getByTestId('code-check').isVisible()) { // arduino-cli is optional
+    await expect(result).toContainText('One mistake stops this code')
+    await expect(result).toContainText("expected ';'")
+    await page.screenshot({ path: 'test-results/code-mistake.png' })
+    await page.getByRole('button', { name: 'Line 3' }).click()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('End')
+    await page.keyboard.type(';')
+    await expect(result).toHaveCount(0) // an old answer isn't shown for new code
+    await page.getByRole('button', { name: 'Check code' }).click()
+    await expect(result).toContainText('No mistakes that stop it', { timeout: 30_000 })
+    await page.screenshot({ path: 'test-results/code-good.png' })
+  }
 })
 })
 
