@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fastmcp import FastMCP
-from forge_core.event_types import AgentStatus, ErrorInfo
+from forge_core.event_types import AgentStatus, ErrorInfo, UserMessage
 from forge_core.schemas import Decision, Event, PartVariants, Question
 from forge_core.store import ProjectStore, Workspace
 from forge_mcp import build_server
@@ -19,6 +19,7 @@ from forge_orchestrator.agent import (
     describe_answer,
     describe_choice,
     describe_decision,
+    describe_message,
 )
 from forge_orchestrator.config import create_provider, load_config
 from forge_orchestrator.llm import LLMProvider, NoModelConfigured, ProviderError
@@ -101,7 +102,7 @@ class _Worker:
 
     async def _handle(self, event: Event) -> None:
         if event.type == "user.message":
-            text = event.data["text"]
+            text = describe_message(UserMessage.model_validate(event.data))
         elif event.type == "gate.decided" and self.in_use:
             # Without in_use, an external agent is driving the project and this one stays out of its way.
             text = describe_decision(Decision.model_validate(event.data))

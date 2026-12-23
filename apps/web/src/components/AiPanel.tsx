@@ -38,7 +38,7 @@ function Composer() {
       <p className="mb-1.5 flex items-center gap-2 text-sm text-soft" data-testid="agent-status">
         {agent === 'running' && <span className="busy size-2.5 rounded-full bg-live" />}
         {agent === 'running' ? 'The agent is working' : agent === 'idle' ? 'The agent is ready'
-          : 'No built-in agent is running. Messages are saved to the project, but nothing here will answer them.'}
+          : 'No built-in agent is running. Your own agent sees messages when it reads them. Tell it: “Read my messages in Forge.”'}
       </p>
       <div className="flex items-end gap-2">
         <textarea aria-label="Message" rows={2} className="field resize-none" value={text} placeholder={active ? 'Message the agent' : 'Leave a message'}

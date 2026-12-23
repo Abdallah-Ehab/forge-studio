@@ -13,12 +13,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from forge_core import questions
-from forge_core.errors import ForgeError, NotFound
+from forge_core.errors import ForgeError, NotFound, ValidationFailed
 from forge_core.event_types import UserMessage
 from forge_core.schemas import Decision, Event, Gate, Id, Model, Project, Question
 from forge_core.store import Workspace
 from forge_core.workflow import decide, reopen
 from forge_tools.registry import ToolContext, all_tools, call_tool, load_tools
+from forge_tools.spots import SpotIn, find_spot
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.websockets import WebSocketState
 
@@ -50,6 +52,11 @@ class DecisionBody(Model):
     proposal_id: Id
     option_id: Id | None = None
     feedback: str | None = None
+
+
+class MessageBody(Model):
+    text: str
+    spot: SpotIn | None = None
 
 
 class AnswerBody(Model):
@@ -161,8 +168,15 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
         return questions.answer(projects.open(project_id), question_id, body.option_id, body.text)
 
     @app.post("/api/projects/{project_id}/messages", status_code=201)
-    def send_message(project_id: str, body: UserMessage) -> Event:
-        return projects.open(project_id).events.append("user.message", body, "user")
+    def send_message(project_id: str, body: MessageBody) -> Event:
+        """What is at the spot is measured here, on the part as it is now."""
+        store = projects.open(project_id)
+        spot = find_spot(store, body.spot) if body.spot else None
+        try:
+            message = UserMessage(text=body.text, spot=spot)
+        except ValidationError as exc:
+            raise ValidationFailed("write a message first") from exc
+        return store.events.append("user.message", message, "user")
 
     @app.get("/api/projects/{project_id}/files/{path:path}")
     def get_file(project_id: str, path: str) -> FileResponse:

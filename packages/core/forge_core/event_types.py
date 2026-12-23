@@ -26,6 +26,7 @@ from forge_core.schemas import (
     Requirement,
     SimKind,
     SimRun,
+    Spot,
     Stage,
 )
 
@@ -41,6 +42,7 @@ class ErrorInfo(Model):
 
 class UserMessage(Model):
     text: Annotated[str, Field(min_length=1)]
+    spot: Spot | None = Field(default=None, description="The place on a part that the message is about")
 
 
 class AgentMessage(Model):

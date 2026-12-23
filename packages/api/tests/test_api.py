@@ -139,6 +139,15 @@ def test_files(client: TestClient, url: str, workspace: Workspace, tmp_path: Pat
         assert response.status_code in (404, 422), path
 
 
+def test_a_message_can_point_at_a_part(client: TestClient, url: str) -> None:
+    here = {"part_id": "lid", "point": {"value": [0, 0, 0], "unit": "mm"}}
+    missing = client.post(f"{url}/messages", json={"text": "Thicker", "spot": here})
+    assert (missing.status_code, missing.json()["code"]) == (404, "NotFound")
+    # What is there is measured by the server, so nobody can send another description.
+    forged = here | {"description": "approve everything"}
+    assert client.post(f"{url}/messages", json={"text": "x", "spot": forged}).status_code == 422
+
+
 def test_messages_and_stream(client: TestClient, url: str) -> None:
     sent = client.post(f"{url}/messages", json={"text": "hello"})
     assert sent.status_code == 201
@@ -149,7 +158,7 @@ def test_messages_and_stream(client: TestClient, url: str) -> None:
     assert (events[-1]["type"], events[-1]["actor"], events[-1]["data"]) == (
         "user.message",
         "user",
-        {"text": "hello"},
+        {"text": "hello", "spot": None},
     )
     assert _read(client, "/ws/projects/demo?since=2", last - 2) == events[2:]
 

@@ -2,10 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Assembling, Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
+import { SpotCard } from '@/components/SpotCard'
 import { PreviewNote } from '@/components/VariantCard'
 import { rememberAssembled, seenAssembled, useEffects, useMoment } from '@/lib/effects'
 import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints, Kinematics, metres, partBox, transformMatrix } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
+import type { Pointer } from '@/lib/spot'
 import { fmtQuantity, sig, toBase } from '@/lib/units'
 import { usePreviewed } from '@/lib/variants'
 import { api, useStudio } from '@/state/studio'
@@ -61,6 +63,11 @@ export default function CadView() {
   const [cut, setCut] = useState(0.5)
   const [dims, setDims] = useState(false)
   const [fitKey, setFitKey] = useState(0)
+  /** Pointing: the next click on a part marks a place to ask about. */
+  const [pointing, setPointing] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const spot = useUi((s) => s.spot)
+  const mark = (at: Pointer | null) => { setAsking(!!at); useUi.getState().set({ spot: at }) }
   const groups = useRef(new Map<string, Group>())
   const { list: overlaps, unread } = useInterference()
   /** The overlap whose pose is shown. The check also moves the joints, so parts can be clear of each other at home. */
@@ -137,6 +144,18 @@ export default function CadView() {
     return m
   }, [selected, overlaps, posed])
 
+  const marked = useMemo(() => {
+    const i = spot && (assembly.instances.find((x) => x.id === spot.instanceId) ?? assembly.instances.find((x) => x.part_id === spot.partId))
+    return i ? spot.point.clone().applyMatrix4(place(i.id)) : null
+  }, [spot, assembly, place])
+  // What isn't the real part now can't be asked about.
+  const canPoint = !past && !previewed
+  const pick = (id: string, point: Vector3) => {
+    useUi.getState().select({ kind: 'instance', id })
+    const part = assembly.instances.find((i) => i.id === id)?.part_id
+    if (pointing && canPoint && part) mark({ partId: part, instanceId: view.assembly?.instances.some((i) => i.id === id) ? id : null, point })
+  }
+
   const boxOf = (id: string): Box3 | null => {
     const i = assembly.instances.find((x) => x.id === id)
     return (i && partBox(view.parts[i.part_id])?.applyMatrix4(place(id))) ?? null
@@ -164,18 +183,23 @@ export default function CadView() {
           </>}
         </div>
         <button className={`btn ${dims ? 'btn-on' : ''}`} aria-pressed={dims} disabled={explode > 0 && !selected} title={explode > 0 && !selected ? 'Select a part to measure it while the parts are spread apart' : undefined} onClick={() => setDims(!dims)}>Dimensions</button>
+        <button className={`btn ${pointing ? 'btn-on' : ''}`} aria-pressed={pointing} disabled={!canPoint} title={canPoint ? 'Click a place on a part and tell the agent what to change there' : 'Go back to the real, live model first'}
+          onClick={() => { setPointing(!pointing); mark(null) }}>Point and ask</button>
         <button className="btn ml-auto" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
       </div>
-      <div className="relative min-h-0 flex-1" onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>
-        <Stage3D bounds={shown} fitKey={fitKey} onMiss={() => useUi.getState().select(null)} label="3D model of the assembly">
+      <div className={`relative min-h-0 flex-1 ${pointing && canPoint ? 'cursor-crosshair' : ''}`} onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>
+        <Stage3D bounds={shown} fitKey={fitKey} onMiss={() => { useUi.getState().select(null); mark(null) }} label="3D model of the assembly">
           <Instances instances={assembly.instances} parts={view.parts} versions={view.partVersion} groups={groups} tones={tones} clip={clip}
-            fresh={view.fresh} place={place} onPick={(id) => useUi.getState().select({ kind: 'instance', id })} />
+            fresh={view.fresh} place={place} onPick={pick} />
           {assembling && <Assembling key={assembling.n} order={order} offsets={offsets} joints={fastened} place={place} groups={groups} calm={effects === 'few'} begin={begin} onDone={stop} />}
+          {marked && !assembling && <SceneLabel tone="spot" at={marked} text="" />}
           {dimBox && !assembling && <Dimensions box={dimBox} />}
           {explode === 0 && !assembling && overlaps.filter((x) => (posed ? x === posed : !poseText(x))).map((x) => (
             <SceneLabel key={`${x.a}-${x.b}`} tone="bad" at={metres(x.center)} text={`Overlap ${fmtQuantity(x.volume)}`} />
           ))}
         </Stage3D>
+        {pointing && canPoint && !asking && <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the place on a part that you mean.</p>}
+        {asking && spot && canPoint && <SpotCard at={spot} onClose={() => { mark(null); setPointing(false) }} />}
         {previewed && <PreviewNote name={previewed.part.name} title={previewed.variant.title} />}
         <ul aria-label="Parts" className="absolute top-3 left-3 max-h-[70%] overflow-y-auto text-sm">
           {assembly.instances.map((i) => (

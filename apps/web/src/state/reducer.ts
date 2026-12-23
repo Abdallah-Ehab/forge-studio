@@ -1,10 +1,11 @@
 import type {
   Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, PartVariants, Project, Proposal, Question,
-  Requirement, SimRun, Stage,
+  Requirement, SimRun, Spot, Stage,
 } from '@/types/forge'
 
 export type FeedItem = { key: string; seq: number; ts: string } & (
-  | { kind: 'user' | 'agent' | 'thinking'; text: string }
+  | { kind: 'user'; text: string; spot: Spot | null }
+  | { kind: 'agent' | 'thinking'; text: string }
   | {
       kind: 'tool'; callId: string; name: string; title: string; args: Record<string, unknown>
       status: 'running' | 'ok' | 'error'; by: 'agent' | 'user' | 'system'
@@ -120,7 +121,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
     switch (e.type) {
       case 'project.created': s.project = e.data; break
       case 'requirements.changed': s.requirements = e.data.requirements; break
-      case 'user.message': s.feed.push({ ...base, kind: 'user', text: e.data.text }); break
+      case 'user.message': s.feed.push({ ...base, kind: 'user', text: e.data.text, spot: e.data.spot ?? null }); break
       case 'agent.message': {
         const id = e.data.message_id
         const key = id ? `m${id}` : base.key

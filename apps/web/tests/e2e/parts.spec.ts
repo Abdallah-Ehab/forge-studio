@@ -11,7 +11,7 @@ let server: ForgeServer
 test.beforeAll(async () => {
   test.setTimeout(START_MS + 90_000)
   server = await ForgeServer.create()
-  await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed_parts.py'), 'Plates', 'Finished', 'Versions'], { env: server.env })
+  await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed_parts.py'), 'Plates', 'Finished', 'Versions', 'Pointing'], { env: server.env })
   await server.start()
 })
 test.afterAll(async () => { await server?.remove() })
@@ -134,4 +134,47 @@ test('the agent offers versions, and the user looks at them and picks one', asyn
     await expect(card).toHaveCount(0)
     expect((await agent.call('cad_get_variants', { project_id: 'versions', part_id: 'plate' })).data.offer).toMatchObject({ status: 'declined', comment: 'Something with rounded corners' })
   } finally { agent.stop() }
+})
+
+test('the user points at a place, and the agent reads what is there', async ({ page }) => {
+  await open(page, 'pointing', 'Cube')
+  const canvas = page.locator('[data-testid=cad-scene] canvas')
+  const box = (await canvas.boundingBox())!
+  const card = page.getByTestId('spot-card')
+  const marker = page.getByTestId('spot-marker')
+  const middle = { x: box.width / 2, y: box.height / 2 }
+  await canvas.click({ position: middle })
+  await expect(card).toHaveCount(0) // only in this mode
+  const button = page.getByRole('button', { name: 'Point and ask' })
+  await button.click()
+  await expect(page.getByText('Click the place on a part that you mean.')).toBeVisible()
+  await canvas.click({ position: middle })
+  await expect(card).toContainText(/of material behind it|wide and|corner/)
+  await expect(marker).toBeVisible()
+  const dot = (await marker.boundingBox())!
+  expect(Math.hypot(dot.x + dot.width / 2 - box.x - middle.x, dot.y + dot.height / 2 - box.y - middle.y)).toBeLessThan(3)
+  await expect(card.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await card.getByRole('textbox').fill('Make this thicker')
+  await page.screenshot({ path: 'test-results/point-and-ask.png' })
+  const said = (await card.getByRole('status').textContent())!.replace(/\.$/, '').toLowerCase()
+  await card.getByRole('textbox').press('Enter')
+  await expect(card).toHaveCount(0)
+  await expect(marker).toHaveCount(0)
+  const link = page.getByRole('log').getByRole('button', { name: /: (flat|hole|round|curved)/ })
+  await expect(page.getByRole('log')).toContainText('Make this thicker')
+
+  const agent = await Agent.start(server)
+  try {
+    const { messages } = (await agent.call('message_list', { project_id: 'pointing' })).data
+    expect(messages).toHaveLength(1)
+    expect(messages[0].text).toBe('Make this thicker')
+    expect(messages[0].spot.description.toLowerCase()).toBe(said)
+    expect(['left', 'right', 'cube', 'servo']).toContain(messages[0].spot.instance_id)
+  } finally { agent.stop() }
+
+  await openTab(page, 'Requirements')
+  await link.click()
+  await expect(marker).toBeVisible()
+  await expect(card).toHaveCount(0) // it shows the place and doesn't ask again
+  await page.screenshot({ path: 'test-results/point-shown.png' })
 })

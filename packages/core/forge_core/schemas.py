@@ -478,6 +478,21 @@ class PartHole(Model):
     end: LengthVec3
 
 
+class Spot(Model):
+    """A place on the surface of a part, such as one that the user pointed at. In the part's coordinates."""
+
+    part_id: Id
+    instance_id: Id | None = None
+    part_name: str
+    kind: Literal["flat", "hole", "round", "rounded_edge", "curved"]
+    description: str = Field(description="In words, for example 'hole, 3.4 mm wide and 3 mm long'")
+    point: LengthVec3
+    normal: Vec3 = Field(description="Direction out of the material")
+    diameter: Length | None = None
+    thickness: Length | None = Field(default=None, description="Material straight behind a flat face")
+    joint: Id | None = Field(default=None, description="The joint that cut this hole")
+
+
 class Part(Model):
     id: Id
     name: str

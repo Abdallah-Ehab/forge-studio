@@ -142,7 +142,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent |
 | Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. For the Arduino Uno and Nano, **Check code** finds mistakes and **Run code** runs it together with your circuit, if you installed `arduino-cli`. Other boards only have the editor |
 | Mechanism | the motor and drive options compared |
-| 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions |
+| 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions, or point at a place and ask for a change |
 | Print | the parts to 3D print, checked against your printer and material |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
 
@@ -162,6 +162,10 @@ your draft.
 In the 3D model, you can change a part's dimensions yourself. Forge makes the part again and tells you if the sizes can't work. Parts
 that you buy can't be changed. The agent can also offer two or three versions of a part, such as light or stiff: look at each in 3D
 and pick one. That changes the part, but approves nothing.
+
+For any other change, press **Point and ask**, click the place you mean, such as a wall or a hole, and write what should change. Forge
+measures what is there and sends it with your message. The built-in agent answers by itself. Tell an agent in another program: "Read
+my messages in Forge."
 
 New parts and wires draw themselves while the agent works, and a 3D model that is new to you comes together once. A click
 skips it. The menu at the top sets how much moves on the screen: full, few or no effects.

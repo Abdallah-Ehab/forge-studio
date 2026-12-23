@@ -203,7 +203,7 @@ export function buildActs(): Act[] {
     created_at: TS, updated_at: TS, llm_config: null, pending_gate: null, pending_proposal_id: null, return_stage: null,
     kind: 'full', approved_gates: {}, stale_stages: [],
   }, 100, 'user')
-    .push('user.message', { text: 'I want a motorized pan-tilt mount for my 300 g camera. It should turn 90° each way, tilt 45° up and down, and run from USB-C.' }, 400, 'user')
+    .push('user.message', { spot: null, text: 'I want a motorized pan-tilt mount for my 300 g camera. It should turn 90° each way, tilt 45° up and down, and run from USB-C.' }, 400, 'user')
     .stage('INTAKE', 'REQUIREMENTS')
     .say('I’ll turn that into measurable requirements first. I’m assuming it should move at least 60° per second, so it can follow a person walking past.')
     .tool('requirements_set', 'Set requirements', { count: requirements.length }, (s) => s.push('requirements.changed', { requirements }, 250))

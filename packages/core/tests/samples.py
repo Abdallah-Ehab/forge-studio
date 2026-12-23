@@ -96,6 +96,7 @@ def build() -> dict[str, Any]:
         requirement, project, error,
         choice, question, s.Answer(text="neither"), printer, plastic, printing, plan,
         s.PartHole(fastening="lid", diameter=q(3, "mm"), start=mm, end=mm),
+        s.Spot(part_id="p", part_name="P", kind="flat", description="flat face", point=mm, normal=[0, 0, 1]),
          s.Circuit(components=[instance], nets=[net], rails=[rail], subcircuits=[sub]),
         s.Event(seq=1, ts=s.utcnow(), project_id="demo", type="user.message", actor="user",
                 data={"text": "hi"}),

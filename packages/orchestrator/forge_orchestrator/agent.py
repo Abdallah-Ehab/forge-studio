@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 import mcp.types as mt
 from fastmcp import Client, FastMCP
-from forge_core.event_types import AgentMessage, AgentThinkingSummary, ErrorInfo
+from forge_core.event_types import AgentMessage, AgentThinkingSummary, ErrorInfo, UserMessage
 from forge_core.schemas import Decision, PartVariants, Question, Stage
 from forge_core.store import ProjectStore
 from pydantic import BaseModel
@@ -44,6 +44,7 @@ HIDDEN_TOOLS = {
     "project_list",
     "decision_wait",  # the service wakes it after a decision
     "question_wait",  # and after an answer
+    "message_list",  # messages are its input already
 }
 MAX_RESULT_CHARS = 60_000
 CHUNK_INTERVAL_S = 0.15
@@ -142,6 +143,16 @@ def describe_choice(offer: PartVariants) -> str:
     else:
         text = f"The user wants none of the versions of part {offer.part_id} that you offered."
     return f"{text}\nTheir comment: {offer.comment}" if offer.comment else text
+
+
+def describe_message(message: UserMessage) -> str:
+    if not (spot := message.spot):
+        return message.text
+    which = f", instance {spot.instance_id}" if spot.instance_id else ""
+    return (
+        f"{message.text}\n\nThe user points at this place on {spot.part_name} (part {spot.part_id}{which}): "
+        f"{spot.description}.\n{spot.model_dump_json(exclude_none=True)}"
+    )
 
 
 def describe_answer(question: Question) -> str:

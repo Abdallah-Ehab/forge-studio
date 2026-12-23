@@ -166,6 +166,21 @@ async def test_an_answer_to_a_question_wakes_the_agent(workspace: Workspace, sto
     assert "question_wait" not in {tool.name for tool in model.tools}
 
 
+async def test_a_message_about_a_spot_says_where_it_is(workspace: Workspace, store: ProjectStore) -> None:
+    spot = {
+        "part_id": "lid", "instance_id": "lid-1", "part_name": "Lid", "kind": "flat", "normal": [0, 0, 1],
+        "description": "flat face, 3 mm of material behind it", "point": {"value": [1, 2, 3], "unit": "mm"},
+    }  # fmt: skip
+    model = ScriptedProvider([say("Done.")])
+    async with running(workspace, model):
+        await until(lambda: states(store))
+        store.events.append("user.message", {"text": "Thicker here", "spot": spot}, "user")
+        await until(lambda: states(store).count("idle") > 1)
+    text = model.seen[0][-1].text
+    assert "Thicker here" in text and "on Lid (part lid, instance lid-1): flat face, 3 mm" in text
+    assert "message_list" not in {tool.name for tool in model.tools}
+
+
 async def test_calls_after_an_approval_request_do_not_run(workspace: Workspace, store: ProjectStore) -> None:
     def both(messages: Any) -> Any:
         request = request_approval(messages).message.tool_calls[0]

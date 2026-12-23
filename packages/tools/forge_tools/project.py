@@ -95,6 +95,9 @@ class ProjectStatusOut(Model):
     pending_proposal: Proposal | None = Field(description="Proposal waiting for the user, if any")
     latest_decision: Decision | None = Field(description="Includes the user's feedback on a rejection")
     requirement_count: int
+    last_message_seq: int = Field(
+        description="Number of the user's latest message in Forge, or 0. Read it with message_list"
+    )
 
 
 @tool(name="project_get_status", title="Get project status", read_only=True, destructive=False)
@@ -113,6 +116,7 @@ def project_get_status(ctx: ToolContext, inp: Empty) -> ProjectStatusOut:
         pending_proposal=store.load_proposal(pending) if pending else None,
         latest_decision=decisions[-1] if decisions else None,
         requirement_count=len(store.load_requirements()),
+        last_message_seq=max((e.seq for e in store.events.of_type("user.message")), default=0),
     )
 
 

@@ -9,6 +9,7 @@ import { clamp01, easeOut, useEffects } from '@/lib/effects'
 import { finishOf } from '@/lib/finish'
 import { useGlb } from '@/lib/glb'
 import { partBox } from '@/lib/kinematics'
+import { firstVisible } from '@/lib/spot'
 import { sig } from '@/lib/units'
 import { useStudio } from '@/state/studio'
 import type { Part, PartInstance } from '@/types/forge'
@@ -332,7 +333,9 @@ export type Groups = RefObject<Map<string, Group>>
 
 export function Instances({ instances, parts, versions, groups, tones, clip, fresh, onPick, place }: {
   instances: PartInstance[]; parts: Record<string, Part>; versions: Record<string, number>; groups: Groups
-  tones: Map<string, Tone>; clip: Plane | null; fresh: Record<string, number>; onPick?: (id: string) => void
+  tones: Map<string, Tone>; clip: Plane | null; fresh: Record<string, number>
+  /** `point` is where it was clicked, in the part's own frame. */
+  onPick?: (id: string, point: Vector3) => void
   place: (id: string) => Matrix4
 }) {
   const invalidate = useThree((s) => s.invalidate)
@@ -346,7 +349,12 @@ export function Instances({ instances, parts, versions, groups, tones, clip, fre
     return (
       <group key={i.id} matrixAutoUpdate={false} userData={{ instance_id: i.id, part_id: i.part_id }}
         ref={(g) => { if (g) groups.current.set(i.id, g); else groups.current.delete(i.id) }}
-        onClick={onPick && ((e: ThreeEvent<MouseEvent>) => { if (e.delta < 5) { e.stopPropagation(); onPick(i.id) } })}>
+        onClick={onPick && ((e: ThreeEvent<MouseEvent>) => { 
+          if (e.delta >= 5) return
+          e.stopPropagation()
+          const hit = firstVisible(e.intersections, clip) // a click passes through what is cut away
+          if (hit) onPick(hit.instanceId, hit.group.worldToLocal(hit.point.clone()))
+        })}>
         <PartMesh part={part} version={versions[i.part_id] ?? 0} tone={tones.get(i.id) ?? 'none'} clip={clip} fresh={fresh[`inst:${i.id}`]} />
       </group>
     )
@@ -354,13 +362,15 @@ export function Instances({ instances, parts, versions, groups, tones, clip, fre
 }
 
 /** A text label that stays on a 3D point. Placed directly in the DOM, so labels cost no React renders while orbiting. */
-export function SceneLabel({ at, text, tone = 'plain' }: { at: Vector3; text: string; tone?: 'plain' | 'bad' }) {
+export function SceneLabel({ at, text, tone = 'plain' }: { at: Vector3; text: string; tone?: 'plain' | 'bad' | 'spot' }) {
   const { gl, camera, size, invalidate } = useThree()
   const el = useRef<HTMLSpanElement | null>(null)
   useEffect(() => {
     const span = document.createElement('span')
     span.dataset.testid = 'scene-label'
-    span.className = `pointer-events-none absolute top-0 left-0 rounded-sm px-1.5 py-0.5 font-read text-xs whitespace-nowrap ${tone === 'bad' ? 'bg-bad text-screen' : 'bg-ink text-screen'}`
+    if (tone === 'spot') span.dataset.testid = 'spot-marker'
+    span.className = tone === 'spot' ? 'pointer-events-none absolute top-0 left-0 size-4 rounded-full border-2 border-ink bg-live/40 ring-2 ring-screen'
+      : `pointer-events-none absolute top-0 left-0 rounded-sm px-1.5 py-0.5 font-read text-xs whitespace-nowrap ${tone === 'bad' ? 'bg-bad text-screen' : 'bg-ink text-screen'}`
     span.textContent = text
     gl.domElement.parentElement!.appendChild(span)
     el.current = span

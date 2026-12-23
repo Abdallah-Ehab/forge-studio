@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import type { Trace } from '@/components/Scope'
 import type { StudioState } from './reducer'
-import type { Circuit, ForgeEvent, SimRun } from '@/types/forge'
+import { fromSpot, type Pointer } from '@/lib/spot'
+import type { Circuit, ForgeEvent, SimRun, Spot } from '@/types/forge'
 
 export const TABS = [
   { id: 'requirements', label: 'Requirements' },
@@ -35,6 +36,8 @@ interface UiState {
   circuitMode: 'edit' | 'design' | 'runs'
   /** What the circuit tab shows for editing, so that the inspector can describe it. */
   draft: Circuit | null
+  /** The marked place in the 3D model. */
+  spot: Pointer | null
   spiceRun: string | null
   motionRun: string | null
   compareRun: string | null
@@ -44,13 +47,14 @@ interface UiState {
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
   openRun: (run: SimRun) => void
+  showSpot: (s: Spot) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spiceRun: null, motionRun: null, compareRun: null,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, spiceRun: null, motionRun: null, compareRun: null,
   focusProposal: null, scope: null,
 }
 
@@ -62,6 +66,7 @@ export const useUi = create<UiState>()((set) => ({
   setFollow: (follow) => set({ follow }),
   select: (selection) => set({ selection }),
   set: (p) => set(p),
+  showSpot: (s) => set({ tab: 'cad', follow: false, spot: fromSpot(s), selection: { kind: 'instance', id: s.instance_id ?? s.part_id } }),
   openRun: (run) => {
     const selection = { kind: 'run' as const, id: run.id }
     if (isSpice(run)) set({ tab: 'circuit', circuitMode: 'runs', spiceRun: run.id, selection, follow: false })

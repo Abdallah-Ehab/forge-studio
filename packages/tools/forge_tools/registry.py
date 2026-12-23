@@ -38,9 +38,11 @@ TOOL_MODULES = (
     "assess",
     "dimensions",
     "variants",
+    "spots",
     "firmware",
     "coderuns",
     "questions",
+    "messages",
     "printing",
 )
 MAX_RESULT_EVENT_BYTES = 8 * 1024

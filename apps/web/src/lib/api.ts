@@ -1,4 +1,4 @@
-import type { Gate, Project, ToolError, ToolSpec } from '@/types/forge'
+import type { Gate, Project, QuantityVec3, ToolError, ToolSpec } from '@/types/forge'
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
@@ -75,8 +75,9 @@ export class Api {
   answer(id: string, questionId: string, body: { option_id?: string; text?: string }): Promise<unknown> {
     return this.req(`/api/projects/${encodeURIComponent(id)}/questions/${encodeURIComponent(questionId)}/answer`, body)
   }
-  sendMessage(id: string, text: string): Promise<unknown> {
-    return this.req(`/api/projects/${encodeURIComponent(id)}/messages`, { text })
+  /** `spot` is the place on a part that it is about. The server measures what is there. */
+  sendMessage(id: string, text: string, spot?: { part_id: string; instance_id: string | null; point: QuantityVec3 }): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/messages`, spot ? { text, spot } : { text })
   }
   async file(id: string, path: string): Promise<ArrayBuffer> {
     const res = await this.fetcher(fileUrl(id, path))

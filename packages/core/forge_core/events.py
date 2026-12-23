@@ -109,6 +109,16 @@ class EventLog:
         while batch := tail.read_batch():
             yield from batch
 
+    def of_type(self, event_type: str, since: int = 0) -> list[Event]:
+        """Stored events of one type after `since`. Skips the others unread, as a log can be long."""
+        mark = f'"type":"{event_type}"'.encode()  # inside a text its quotes would be escaped
+        try:
+            with open(self.path, "rb") as handle:
+                lines = [x for x in handle if mark in x and x.endswith(b"\n") and _seq_of(x) > since]
+        except FileNotFoundError:
+            return []
+        return [e for e in map(Event.model_validate_json, lines) if e.type == event_type]
+
     async def follow(self, since: int = 0) -> AsyncIterator[Event]:
         """Stored events after `since`, then new ones from any process, without gaps or repeats."""
         tail = _Tail(self.path, since)

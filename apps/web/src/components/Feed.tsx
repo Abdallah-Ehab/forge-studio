@@ -11,7 +11,12 @@ const clock = (ts: string): string => new Date(ts).toLocaleTimeString([], { hour
 const Row = memo(function Row({ item, run }: { item: FeedItem; run?: RunView }) {
   switch (item.kind) {
     case 'user':
-      return <div className="my-2 ml-8 rounded bg-raised px-3 py-2">{item.text}</div>
+      return (
+        <div className="my-2 ml-8 rounded bg-raised px-3 py-2">
+          <p className="whitespace-pre-wrap">{item.text}</p>
+          {item.spot && <button className="mt-1 text-left text-sm text-soft underline underline-offset-3 hover:text-ink" title="Show this place" onClick={() => useUi.getState().showSpot(item.spot!)}>{item.spot.part_name}: {item.spot.description}</button>}
+        </div>
+      )
     case 'agent':
       return <p className="my-2.5 whitespace-pre-wrap">{item.text}</p>
     case 'thinking':

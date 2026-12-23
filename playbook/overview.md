@@ -40,6 +40,16 @@ which printer they have. Don't ask what you can work out or read in the project.
 - Look in `question_list` first, so that you don't ask twice. If they answer in the chat, use `question_withdraw`.
 - An answer never approves a gate.
 
+## Messages from the user
+
+The user can write to you in Forge, and point at a place on a 3D part. If you aren't the built-in agent, these messages
+don't reach you by themselves.
+
+- `project_get_status` gives the number of the latest message. If it is higher than the last one you read, call
+  `message_list` with the last one you read as `after`. Look at the start of your work, after each stage, and when the user tells you to read their messages.
+- If the user wants to work by pointing, wait for the next message with a `timeout`, do what it asks, then wait again.
+- A message never approves a gate.
+
 ## After requesting approval
 
 1. Tell the user what is waiting for them in the Forge UI, and that you'll go on by yourself once they decide.

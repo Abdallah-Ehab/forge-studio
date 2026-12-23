@@ -1,7 +1,175 @@
 {
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    },
+    "Spot": {
+      "additionalProperties": false,
+      "description": "A place on the surface of a part, such as one that the user pointed at. In the part's coordinates.",
+      "properties": {
+        "description": {
+          "description": "In words, for example 'hole, 3.4 mm wide and 3 mm long'",
+          "title": "Description",
+          "type": "string"
+        },
+        "diameter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "instance_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instance Id"
+        },
+        "joint": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The joint that cut this hole",
+          "title": "Joint"
+        },
+        "kind": {
+          "enum": [
+            "flat",
+            "hole",
+            "round",
+            "rounded_edge",
+            "curved"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "normal": {
+          "description": "Direction out of the material",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Normal",
+          "type": "array"
+        },
+        "part_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "part_name": {
+          "title": "Part Name",
+          "type": "string"
+        },
+        "point": {
+          "$ref": "#/$defs/QuantityVec3"
+        },
+        "thickness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Material straight behind a flat face"
+        }
+      },
+      "required": [
+        "part_id",
+        "instance_id",
+        "part_name",
+        "kind",
+        "description",
+        "point",
+        "normal",
+        "diameter",
+        "thickness",
+        "joint"
+      ],
+      "title": "Spot",
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "spot": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Spot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The place on a part that the message is about"
+    },
     "text": {
       "minLength": 1,
       "title": "Text",
@@ -9,7 +177,8 @@
     }
   },
   "required": [
-    "text"
+    "text",
+    "spot"
   ],
   "title": "UserMessage",
   "type": "object"

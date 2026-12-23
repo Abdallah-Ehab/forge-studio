@@ -16,6 +16,12 @@ Build the parts, assemble them, and prove that every driven joint does its job.
      part, then call `cad_offer_variants` with what speaks for and against each. Don't do it for every part. The user
      picks in the Forge UI, which changes the part. Wait with `cad_get_variants` and a `timeout`, or, as the built-in
      agent, end your turn: the choice arrives as the next message. A choice is no approval of the gate.
+   - If the user points at a place ("make this thicker"), their message has a `spot`: the part, the exact point, and what is
+     there. Match it to the parameter that makes that face or hole, and change only that with `cad_update_part`. If no
+     parameter does, rewrite the script so that one does. If several places share the parameter, say so before you change
+     them all. A hole with a `joint` belongs to that joint: change it with `fasten_remove` and `fasten_parts`. When you are
+     done, check with `cad_describe_point`, and say what changed, from which size to which. If an approved gate locks
+     the parts, tell the user which one to reopen.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
 4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits; they

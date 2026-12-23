@@ -626,6 +626,24 @@ export interface SpiceModel {
   source_url: string | null;
 }
 
+/** A place on the surface of a part, such as one that the user pointed at. In the part's coordinates. */
+export interface Spot {
+  part_id: string;
+  instance_id: string | null;
+  part_name: string;
+  kind: "flat" | "hole" | "round" | "rounded_edge" | "curved";
+  /** In words, for example 'hole, 3.4 mm wide and 3 mm long' */
+  description: string;
+  point: QuantityVec3;
+  /** Direction out of the material */
+  normal: [number, number, number];
+  diameter: Quantity | null;
+  /** Material straight behind a flat face */
+  thickness: Quantity | null;
+  /** The joint that cut this hole */
+  joint: string | null;
+}
+
 export type Stage = "INTAKE" | "REQUIREMENTS" | "CONCEPT" | "ELECTRONICS_DESIGN" | "ELECTRONICS_SIM" | "ACTUATION_SELECTION" | "MECH_DESIGN" | "MECH_SIM" | "OUTPUTS" | "AWAITING_APPROVAL";
 
 export interface StageChanged {
@@ -661,6 +679,8 @@ export interface Transform {
 
 export interface UserMessage {
   text: string;
+  /** The place on a part that the message is about */
+  spot: Spot | null;
 }
 
 /** Payload type of each event type. */
