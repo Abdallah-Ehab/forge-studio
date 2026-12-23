@@ -3,7 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, NamedTuple
 
 from build123d.topology import Shape
 from forge_core.errors import NotFound, ValidationFailed
@@ -41,6 +41,7 @@ from forge_mechanical.assembly import (
 )
 from forge_mechanical.geometry import (
     GlbNode,
+    MassProperties,
     bounding_box,
     density_of,
     load_shape,
@@ -87,15 +88,18 @@ def assembly_parts(store: ProjectStore, assembly: Assembly) -> dict[str, Part]:
     return {part_id: store.load_part(part_id) for part_id in sorted({i.part_id for i in assembly.instances})}
 
 
+def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
+    """Everything that defines a part."""
+    data = part.model_dump(mode="json", exclude={"exports", "name"})
+    if part.script_path:
+        data["script"] = hashlib.sha256(store.resolve(part.script_path).read_bytes()).hexdigest()
+    return data
+
+
 def mechanical_design_hash(store: ProjectStore) -> str:
     """Hash of everything that defines the mechanical design. Exports and names don't affect it."""
     assembly = store.load_assembly()
-    parts = {}
-    for part_id, part in assembly_parts(store, assembly).items():
-        data = part.model_dump(mode="json", exclude={"exports", "name"})
-        if part.script_path:
-            data["script"] = hashlib.sha256(store.resolve(part.script_path).read_bytes()).hexdigest()
-        parts[part_id] = data
+    parts = {part_id: part_data(store, part) for part_id, part in assembly_parts(store, assembly).items()}
     return content_hash({"assembly": assembly.model_dump(mode="json"), "parts": parts})
 
 
@@ -117,18 +121,28 @@ Source = Annotated[
 ]
 
 
-def _build(
-    ctx: ToolContext,
-    part_id: str,
-    name: str,
-    generator: str | None,
-    script: str | None,
-    parameters: Params,
-    material: str | None,
-    mass: Quantity | None,
-    component_id: str | None,
-) -> PartOut:
-    """Build, measure and save a part."""
+class PartSource(Model):
+    """What a part is made from."""
+
+    generator: str | None = None
+    script: str | None = None
+    parameters: Params = Field(default_factory=dict)
+    material: str | None = None
+    mass: Mass | None = None
+
+
+class Built(NamedTuple):
+    shape: Shape
+    source: PartSource
+    """Complete: with the default parameters and material."""
+    properties: MassProperties
+    notes: list[str]
+
+
+def build_shape(ctx: ToolContext, source: PartSource) -> Built:
+    """Build and measure a part without saving anything."""
+    generator, script, parameters = source.generator, source.script, source.parameters
+    material, mass = source.material, source.mass
     if (generator is None) == (script is None):
         raise ValidationFailed("give exactly one of generator and script")
     notes: list[str] = []
@@ -147,26 +161,38 @@ def _build(
         notes.append("Mass was given; the inertia assumes it is spread evenly through the geometry.")
     else:
         notes.append(f"Mass assumes solid {material} at a nominal {density}.")
+    full = source.model_copy(update={"parameters": parameters, "material": material})
+    return Built(shape, full, properties, notes)
 
+
+def write_part_glb(shape: Shape, part_id: str, path: Path) -> None:
+    identity = pose(Assembly(instances=[PartInstance(id="part", part_id=part_id)]))["part"]
+    write_glb({part_id: tessellate(shape)}, [GlbNode(part_id, identity)], path)
+
+
+def _build(
+    ctx: ToolContext, part_id: str, name: str, source: PartSource, component_id: str | None
+) -> PartOut:
+    """Build, measure and save a part."""
+    shape, source, properties, notes = build_shape(ctx, source)
     ctx.check_cancelled()
     store = ctx.project
     script_path = None
-    if script is not None:
+    if source.script is not None:
         path = store.artifact_path("mechanical", "parts", f"{part_id}.py")
-        write_text_atomic(path, script)
+        write_text_atomic(path, source.script)
         script_path = store.relative(path)
     save_shape(shape, _brep(store, part_id))
     glb = store.artifact_path("mechanical", "exports", f"{part_id}.glb")
-    identity = pose(Assembly(instances=[PartInstance(id="part", part_id=part_id)]))["part"]
-    write_glb({part_id: tessellate(shape)}, [GlbNode(part_id, identity)], glb)
+    write_part_glb(shape, part_id, glb)
     part = Part(
         id=part_id,
         name=name,
         script_path=script_path,
-        generator=generator,
+        generator=source.generator,
         component_id=component_id,
-        parameters=parameters,
-        material=material,
+        parameters=source.parameters,
+        material=source.material,
         mass=properties.mass,
         center_of_mass=properties.center_of_mass,
         inertia=properties.inertia,
@@ -226,11 +252,13 @@ def cad_create_part(ctx: ToolContext, inp: CreatePartIn) -> PartOut:
         ctx,
         inp.part_id,
         inp.name,
-        inp.generator,
-        inp.script,
-        inp.parameters,
-        inp.material,
-        inp.mass,
+        PartSource(
+            generator=inp.generator,
+            script=inp.script,
+            parameters=inp.parameters,
+            material=inp.material,
+            mass=inp.mass,
+        ),
         inp.component_id,
     )
     ctx.emit("cad.part_created", out.part)
@@ -259,16 +287,22 @@ def cad_update_part(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
     """Change a part's parameters, script, generator, material or mass, and rebuild it. Fields left out keep
     their value, including a mass that was given earlier. Every instance of the part changes. Returns the
     same as cad_create_part."""
+    store = ctx.project
     # The user and an agent can change the same part, and neither may undo what the other just did.
-    with ctx.project.lock("parts"):
-        out = _update(ctx, inp)
-        ctx.emit("cad.part_updated", out.part)
+    with store.lock("parts"):
+        old = store.load_part(inp.part_id)
+        return rebuild(ctx, old, changed_source(store, old, inp), inp.name)
+
+
+def rebuild(ctx: ToolContext, old: Part, source: PartSource, name: str | None = None) -> PartOut:
+    """Make an existing part anew from `source`. The caller holds the lock "parts"."""
+    out = _build(ctx, old.id, name or old.name, source, old.component_id)
+    ctx.emit("cad.part_updated", out.part)
     return out
 
 
-def _update(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
-    store = ctx.project
-    old = store.load_part(inp.part_id)
+def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSource:
+    """What the part is made from after the change."""
     if inp.generator and inp.script:
         raise ValidationFailed("give at most one of generator and script")
     generator, script = old.generator, None
@@ -280,16 +314,12 @@ def _update(ctx: ToolContext, inp: UpdatePartIn) -> PartOut:
         generator, script = None, inp.script
     # Another generator has other parameters, so the old ones only carry over if the source stays.
     keep = old.parameters if generator == old.generator else {}
-    return _build(
-        ctx,
-        old.id,
-        inp.name or old.name,
-        generator,
-        script,
-        {**keep, **inp.parameters},
-        inp.material or old.material,
-        inp.mass or _given_mass(store, old),
-        old.component_id,
+    return PartSource(
+        generator=generator,
+        script=script,
+        parameters={**keep, **inp.parameters},
+        material=inp.material or old.material,
+        mass=inp.mass or _given_mass(store, old),
     )
 
 

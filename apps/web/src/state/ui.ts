@@ -77,7 +77,7 @@ export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type.startsWith('requirements.')) return 'requirements'
   if (e.type.startsWith('circuit.') || e.type === 'draft.changed') return 'circuit'
   if (e.type === 'firmware.changed') return e.actor === 'user' ? null : 'code'
-  if (e.type.startsWith('cad.') || e.type === 'assembly.changed') return 'cad'
+  if (e.type.startsWith('cad.') || e.type === 'assembly.changed' || e.type === 'variants.changed') return 'cad'
   if (e.type === 'sim.started' && e.data.circuit) return null // the user saved a run of their draft
   if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : e.data.kind === 'geometry' ? 'cad' : null
   if (e.type === 'proposal.created') {

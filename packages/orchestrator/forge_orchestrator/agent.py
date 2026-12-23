@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 import mcp.types as mt
 from fastmcp import Client, FastMCP
 from forge_core.event_types import AgentMessage, AgentThinkingSummary, ErrorInfo
-from forge_core.schemas import Decision, Stage
+from forge_core.schemas import Decision, PartVariants, Stage
 from forge_core.store import ProjectStore
 from pydantic import BaseModel
 
@@ -130,6 +130,16 @@ def describe_decision(decision: Decision) -> str:
     if decision.decision == "reject":
         text += "\nThe same stages are open again. Revise the design and submit a new proposal."
     return text
+
+
+def describe_choice(offer: PartVariants) -> str:
+    picked = next((v for v in offer.variants if v.id == offer.picked_id), None)
+    if picked:
+        text = f"The user picked version {picked.id} ({picked.title}) of part {offer.part_id}. "
+        text += "The part is already changed to it, so check it again and go on. This is no gate approval."
+    else:
+        text = f"The user wants none of the versions of part {offer.part_id} that you offered."
+    return f"{text}\nTheir comment: {offer.comment}" if offer.comment else text
 
 
 class AgentSession:

@@ -53,6 +53,10 @@ def build() -> dict[str, Any]:
         exports=exports,
     )  # fmt: skip
     transform = s.Transform(translation=mm)
+    version = s.PartVariant(id="a", title="Light", mass=q("5 g"), bounding_box=box, glb="mechanical/a.glb")
+    versions = s.PartVariants(
+        id="o", part_id="plate", variants=[version, version.model_copy(update={"id": "b"})]
+    )
     placed = s.PartInstance(id="plate-1", part_id="plate", transform=transform)
     limits = s.JointLimits(lower=q("-90 deg"), upper=q("90 deg"))
     joint = s.Joint(id="pan", kind="revolute", child="plate-1", limits=limits)
@@ -73,7 +77,8 @@ def build() -> dict[str, Any]:
     samples = [
         Quantity(value=1, unit="V"), mm, option, proposal, decision, *pins[:1], money, link, spice, component,
         position, point, instance, pin_ref, net, rail, sub, check, marker, step, run, inertia, box, exports,
-        part, transform, placed, limits, joint, curve, actuator, load, assembly, requirement, project, error,
+        part, version, versions, transform, placed, limits, joint, curve, actuator, load, assembly,
+        requirement, project, error,
         s.Circuit(components=[instance], nets=[net], rails=[rail], subcircuits=[sub]),
         s.Event(seq=1, ts=s.utcnow(), project_id="demo", type="user.message", actor="user",
                 data={"text": "hi"}),

@@ -1,5 +1,5 @@
 import type {
-  Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, Project, Proposal,
+  Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, PartVariants, Project, Proposal,
   Requirement, SimRun, Stage,
 } from '@/types/forge'
 
@@ -40,6 +40,8 @@ export interface StudioState {
   /** Changes whenever a part is rebuilt, so its GLB is loaded again. */
   partVersion: Record<string, number>
   assembly: Assembly | null
+  /** The newest versions offered for each part. */
+  variants: Record<string, PartVariants>
   /** Microcontrollers that have code. The code itself is read from the project. */
   code: string[]
   interference: Interference[]
@@ -57,7 +59,7 @@ export const emptyCircuit: Circuit = { name: 'main', components: [], nets: [], r
 export function initialState(): StudioState {
   return {
     project: null, requirements: [], proposals: {}, pending: null, decisions: [], circuit: emptyCircuit, runs: {},
-    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, code: [], interference: [], interferenceMissing: false, feed: [],
+    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, variants: {}, code: [], interference: [], interferenceMissing: false, feed: [],
     agent: 'none', fresh: {}, lastSeq: 0,
   }
 }
@@ -241,6 +243,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         if (e.type === 'cad.part_updated') { s.interference = []; s.interferenceMissing = false }
         mark(`part:${e.data.id}`)
         break
+      case 'variants.changed': s.variants = { ...s.variants, [e.data.part_id]: e.data }; break
       case 'assembly.changed': {
         const known = new Set(s.assembly?.instances.map((i) => i.id))
         for (const i of e.data.instances) if (!known.has(i.id)) mark(`inst:${i.id}`)

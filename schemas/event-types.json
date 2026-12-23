@@ -24,5 +24,6 @@
   "sim.progress": "SimProgress",
   "sim.started": "SimStarted",
   "user.message": "UserMessage",
+  "variants.changed": "PartVariants",
   "workflow.stage_changed": "StageChanged"
 }

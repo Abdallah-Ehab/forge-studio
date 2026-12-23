@@ -295,6 +295,35 @@ export interface PartInstance {
   transform: Transform;
 }
 
+/** One version of a part that the user can choose. It is built, but not part of the design. */
+export interface PartVariant {
+  id: string;
+  title: string;
+  summary: string;
+  pros: string[];
+  cons: string[];
+  parameters: Record<string, Quantity | boolean | number | string>;
+  material: string | null;
+  mass: Quantity;
+  bounding_box: BoundingBox;
+  /** Path relative to the project folder */
+  glb: string;
+}
+
+/** Versions of one part, offered to the user. Choosing one changes the part and approves nothing. */
+export interface PartVariants {
+  id: string;
+  part_id: string;
+  question: string;
+  variants: PartVariant[];
+  recommended_id: string | null;
+  status: "open" | "picked" | "declined";
+  picked_id: string | null;
+  /** What the user said when choosing */
+  comment: string | null;
+  created_at: string;
+}
+
 export interface Pin {
   id: string;
   name: string;
@@ -560,6 +589,7 @@ export interface EventPayloads {
   "sim.completed": SimRun;
   "cad.part_created": Part;
   "cad.part_updated": Part;
+  "variants.changed": PartVariants;
   "assembly.changed": Assembly;
   "calc.completed": SimRun;
   "error": ErrorInfo;

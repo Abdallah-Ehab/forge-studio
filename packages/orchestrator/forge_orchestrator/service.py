@@ -7,12 +7,18 @@ from typing import Any
 
 from fastmcp import FastMCP
 from forge_core.event_types import AgentStatus, ErrorInfo
-from forge_core.schemas import Decision, Event
+from forge_core.schemas import Decision, Event, PartVariants
 from forge_core.store import ProjectStore, Workspace
 from forge_mcp import build_server
 from pydantic import BaseModel
 
-from forge_orchestrator.agent import AgentSession, Limits, ProviderFactory, describe_decision
+from forge_orchestrator.agent import (
+    AgentSession,
+    Limits,
+    ProviderFactory,
+    describe_choice,
+    describe_decision,
+)
 from forge_orchestrator.config import create_provider, load_config
 from forge_orchestrator.llm import LLMProvider, NoModelConfigured, ProviderError
 
@@ -98,6 +104,8 @@ class _Worker:
         elif event.type == "gate.decided" and self.in_use:
             # Without in_use, an external agent is driving the project and this one stays out of its way.
             text = describe_decision(Decision.model_validate(event.data))
+        elif event.type == "variants.changed" and event.data["status"] != "open" and self.in_use:
+            text = describe_choice(PartVariants.model_validate(event.data))
         else:
             return
         # Checked each time, so that a model can be added while Forge runs. Without one, say nothing: the UI

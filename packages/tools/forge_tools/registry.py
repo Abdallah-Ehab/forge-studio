@@ -36,6 +36,7 @@ TOOL_MODULES = (
     "bench",
     "assess",
     "dimensions",
+    "variants",
     "firmware",
 )
 MAX_RESULT_EVENT_BYTES = 8 * 1024

@@ -3,11 +3,13 @@ import { api, useStudio } from '@/state/studio'
 import { Feed } from './Feed'
 import { GateCard } from './GateCard'
 import { Icon } from './ui'
+import { VariantCard } from './VariantCard'
 
 export function AiPanel() {
   return (
     <aside aria-label="Agent" className="flex min-h-0 flex-col">
       <Feed />
+      <VariantCard />
       <GateCard />
       <Composer />
     </aside>

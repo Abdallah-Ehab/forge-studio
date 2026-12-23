@@ -503,6 +503,42 @@ class Transform(Model):
         return self
 
 
+class PartVariant(Model):
+    """One version of a part that the user can choose. It is built, but not part of the design."""
+
+    id: Id
+    title: str
+    summary: str = ""
+    pros: list[str] = Field(default_factory=list)
+    cons: list[str] = Field(default_factory=list)
+    parameters: Params = Field(default_factory=dict)
+    material: str | None = None
+    mass: Mass
+    bounding_box: BoundingBox
+    glb: RelPath
+
+
+class PartVariants(Model):
+    """Versions of one part, offered to the user. Choosing one changes the part and approves nothing."""
+
+    id: Id
+    part_id: Id
+    question: str = ""
+    variants: Annotated[list[PartVariant], Field(min_length=2, max_length=3)]
+    recommended_id: Id | None = None
+    status: Literal["open", "picked", "declined"] = "open"
+    picked_id: Id | None = None
+    comment: str | None = Field(default=None, description="What the user said when choosing")
+    created_at: AwareDatetime = Field(default_factory=utcnow)
+
+    @model_validator(mode="after")
+    def _ids(self) -> Self:
+        known = _require_unique("variant id", (v.id for v in self.variants))
+        _require_known("recommended variant", self.recommended_id, known)
+        _require_known("picked variant", self.picked_id, known)
+        return self
+
+
 class PartInstance(Model):
     id: Id
     part_id: Id

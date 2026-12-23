@@ -155,6 +155,10 @@ answers in the chat. For an agent in another program, Forge gives you a text to 
 **Save as recording** keeps the last run. It is marked as yours and never counts as proof for an approval, because it is a run of
 your draft.
 
+In the 3D model, you can change a part's dimensions yourself. Forge makes the part again and tells you if the sizes can't work. Parts
+that you buy can't be changed. The agent can also offer two or three versions of a part, such as light or stiff: look at each in 3D
+and pick one. That changes the part, but approves nothing.
+
 New parts and wires draw themselves while the agent works, and a 3D model that is new to you comes together once. A click
 skips it. The menu at the top sets how much moves on the screen: full, few or no effects.
 

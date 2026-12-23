@@ -4,13 +4,14 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { type Page } from '@playwright/test'
 import { expect, openTab, painted, test } from './helpers'
+import { Agent } from './agent'
 import { BASE, BIN, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
 test.beforeAll(async () => {
   test.setTimeout(START_MS + 90_000)
   server = await ForgeServer.create()
-  await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed_parts.py'), 'Plates', 'Finished'], { env: server.env })
+  await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed_parts.py'), 'Plates', 'Finished', 'Versions'], { env: server.env })
   await server.start()
 })
 test.afterAll(async () => { await server?.remove() })
@@ -84,4 +85,53 @@ test('after the final approval, the way to a change is to reopen it', async ({ p
   await why.getByRole('button', { name: 'Reopen final design…' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Reopen final design' }).click()
   await expect(page.getByRole('form', { name: 'Dimensions of Side plate' }).getByLabel('Length')).toHaveValue('80')
+})
+
+test('the agent offers versions, and the user looks at them and picks one', async ({ page }) => {
+  await open(page, 'versions', 'Side plate (left)')
+  await page.getByRole('button', { name: 'Dimensions' }).click()
+  const agent = await Agent.start(server)
+  const mm = (value: number) => ({ value, unit: 'mm' })
+  const offer = () => agent.call('cad_offer_variants', {
+    project_id: 'versions', part_id: 'plate', question: 'How stiff should the side plates be?', recommended_id: 'light',
+    variants: [
+      { id: 'light', title: 'Light', summary: 'Thin, with a hole in the middle.', pros: ['Prints fast'], cons: ['Bends when you lean on it'], parameters: { thickness: mm(3), centre_hole: mm(20) } },
+      { id: 'stiff', title: 'Stiff', pros: ['Doesn’t bend'], cons: ['Much heavier'], parameters: { thickness: mm(12) }, material: 'petg' },
+      { id: 'round', title: 'Round', script: 'from build123d import Cylinder\ndef build(radius=30):\n    return Cylinder(radius, 4)' },
+    ],
+  })
+  try {
+    const made = await offer()
+    expect(made.ok).toBe(true)
+    const card = page.getByTestId('variant-card')
+    await expect(card).toContainText('How stiff should the side plates be?')
+    await expect(card.getByRole('radio', { name: /Light/ })).toBeChecked()
+    await card.getByRole('radio', { name: /Stiff/ }).check()
+    await card.getByRole('button', { name: 'Show in 3D' }).click()
+    await expect(page.getByTestId('preview-note')).toContainText('would look as “Stiff”')
+    await expect.poll(() => measured(page)).toMatch(/12 mm/)
+    await page.screenshot({ path: 'test-results/variants.png' })
+    await card.getByRole('radio', { name: /Round/ }).check()
+    await expect.poll(() => measured(page)).toMatch(/4 mm/)
+    await page.screenshot({ path: 'test-results/variants-round.png' })
+    await page.getByRole('button', { name: 'Show the real part' }).click()
+    await expect.poll(() => measured(page)).toMatch(/\b5 mm/) // nothing has changed so far
+
+    const refused = await agent.call('cad_pick_variant', { project_id: 'versions', part_id: 'plate', offer_id: made.data.offer.id, variant_id: 'stiff' })
+    expect(refused).toMatchObject({ ok: false, data: { code: 'ValidationFailed' } })
+    await card.getByRole('radio', { name: /Stiff/ }).check()
+    await card.getByRole('button', { name: 'Use this version' }).click()
+    await expect(card).toHaveCount(0)
+    await expect.poll(() => measured(page)).toMatch(/12 mm/)
+    expect((await agent.call('cad_get_variants', { project_id: 'versions', part_id: 'plate' })).data.offer).toMatchObject({ status: 'picked', picked_id: 'stiff' })
+    const project = await (await fetch(`${BASE}/api/projects/versions`)).json()
+    expect(Object.keys(project.approved_gates)).toEqual(['G1', 'G2', 'G3'])
+
+    await offer()
+    await card.getByRole('button', { name: 'None of these…' }).click()
+    await card.getByRole('textbox').fill('Something with rounded corners')
+    await card.getByRole('button', { name: 'Use none of these' }).click()
+    await expect(card).toHaveCount(0)
+    expect((await agent.call('cad_get_variants', { project_id: 'versions', part_id: 'plate' })).data.offer).toMatchObject({ status: 'declined', comment: 'Something with rounded corners' })
+  } finally { agent.stop() }
 })

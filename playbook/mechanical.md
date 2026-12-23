@@ -12,6 +12,10 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    - Give the parameters names that a person understands, such as "wall_thickness", and pass each length and angle with
      its unit. The user can change them in the 3D tab. A part without parameters can't be changed there.
    - Read a part again with `cad_get_part` before you change it, because the user may have changed it in the meantime.
+   - If a part has two or three sensible shapes with real trade-offs, such as light or stiff, let the user choose: make the
+     part, then call `cad_offer_variants` with what speaks for and against each. Don't do it for every part. The user
+     picks in the Forge UI, which changes the part. Wait with `cad_get_variants` and a `timeout`, or, as the built-in
+     agent, end your turn: the choice arrives as the next message. A choice is no approval of the gate.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
 4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits; they

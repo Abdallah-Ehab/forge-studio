@@ -521,3 +521,34 @@ def test_compare(tmp_path: Path) -> None:
     out = call("bench_compare")
     assert "R1" in out["changes"][0]
     assert out["design_is_empty"] and not out["draft_is_empty"]
+
+
+# --- Versions of a part ---
+
+
+async def test_hears_what_the_user_picked_only_in_its_own_project(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    box = {"min": {"value": [0, 0, 0], "unit": "mm"}, "max": {"value": [1, 1, 1], "unit": "mm"}}
+    made = {"mass": {"value": 5, "unit": "g"}, "bounding_box": box, "glb": "mechanical/a.glb"}
+    versions = [{"id": "a", "title": "Light", **made}, {"id": "b", "title": "Stiff", **made}]
+    offer = {"id": "o", "part_id": "arm", "variants": versions}
+    picked = {**offer, "status": "picked", "picked_id": "b", "comment": "Sturdy, please"}
+    model = ScriptedProvider([say("Which one?"), say("Stiff it is."), say("I'll think again.")])
+    async with running(workspace, model):
+        await until(lambda: states(store))
+        store.events.append("variants.changed", picked, "user")
+        await asyncio.sleep(0.4)
+        assert model.seen == []  # another agent works on this project
+
+        await chat(store, "Offer me two arms")
+        store.events.append("variants.changed", offer, "agent")
+        store.events.append("variants.changed", picked, "user")
+        await until(lambda: len(events(store, "agent.message")) == 2)
+        await until(lambda: states(store)[-1] == "idle")
+        store.events.append("variants.changed", {**offer, "status": "declined"}, "user")
+        await until(lambda: len(events(store, "agent.message")) == 3)
+    told = model.seen[1][-1].text
+    assert "picked version b (Stiff) of part arm" in told and "Sturdy, please" in told
+    assert "no gate approval" in told
+    assert "none of the versions" in model.seen[2][-1].text

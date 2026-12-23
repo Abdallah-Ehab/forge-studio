@@ -2,10 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Assembling, Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
+import { PreviewNote } from '@/components/VariantCard'
 import { rememberAssembled, seenAssembled, useEffects, useMoment } from '@/lib/effects'
 import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints, Kinematics, metres, partBox, transformMatrix } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { fmtQuantity, sig, toBase } from '@/lib/units'
+import { usePreviewed } from '@/lib/variants'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { readInterference } from '@/state/reducer'
@@ -52,7 +54,7 @@ const poseText = (x: Interference): string =>
   Object.entries(x.joint_positions).map(([joint, v]) => `${humanize(joint).toLowerCase()} at ${fmtQuantity(angle(v))}`).join(', ')
 
 export default function CadView() {
-  const view = useStudio((s) => s.view)
+  const { view, shown: previewed } = usePreviewed(useStudio((s) => s.view))
   const selection = useUi((s) => s.selection)
   const [explode, setExplode] = useState(0)
   const [axis, setAxis] = useState<Axis>('off')
@@ -174,6 +176,7 @@ export default function CadView() {
             <SceneLabel key={`${x.a}-${x.b}`} tone="bad" at={metres(x.center)} text={`Overlap ${fmtQuantity(x.volume)}`} />
           ))}
         </Stage3D>
+        {previewed && <PreviewNote name={previewed.part.name} title={previewed.variant.title} />}
         <ul aria-label="Parts" className="absolute top-3 left-3 max-h-[70%] overflow-y-auto text-sm">
           {assembly.instances.map((i) => (
             <li key={i.id}><button onClick={() => useUi.getState().select({ kind: 'instance', id: i.id })}
