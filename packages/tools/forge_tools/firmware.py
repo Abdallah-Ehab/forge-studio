@@ -1,6 +1,6 @@
 """The programs of the project's microcontrollers: an Arduino sketch per board, `firmware/<ref>/<ref>.ino`.
 
-Forge stores and explains them, and can check that they compile. It can't run them yet.
+Forge stores and explains them, and can check that they compile. `coderuns` runs them.
 """
 
 import hashlib
@@ -273,7 +273,8 @@ def _describe(
 def firmware_get(ctx: ToolContext, inp: FirmwareGetIn) -> FirmwareGetOut:
     """Read the program of each microcontroller in the circuit, with its connected pins, what they lead to and
     how the code calls them. `starter` is a sketch to begin with. The user's circuit draft counts too. Check
-    the code with firmware_check. Forge doesn't run it yet, so never say that it was tested."""
+    the code with firmware_check. Try it with firmware_run, and
+    never say that it was tested if it wasn't."""
     store = ctx.project
     boards = {c.ref: (circuit, c, part) for circuit, c, part in _boards(store) if _SAFE.fullmatch(c.ref)}
     refs = [*boards, *(r for r in sketches(store) if r not in boards)]
@@ -311,7 +312,7 @@ def firmware_set(ctx: ToolContext, inp: FirmwareSetIn) -> FirmwareSetOut:
     """Save the program of one microcontroller as an Arduino sketch. Read it with firmware_get first and keep
     what the user wrote: it is refused if the code has changed since then. Use the pins from firmware_get, and
     comment the code so that a beginner can follow it. Then use
-    firmware_check. The code isn't run."""
+    firmware_check and firmware_run."""
     store = ctx.project
     path = code_path(store, inp.ref)
     with store.lock("firmware"):
@@ -332,6 +333,33 @@ def firmware_set(ctx: ToolContext, inp: FirmwareSetIn) -> FirmwareSetOut:
     return FirmwareSetOut(path=store.relative(path), revision=revision)
 
 
+@dataclass(frozen=True)
+class SavedCode:
+    text: str
+    revision: str
+    board: str
+    """What arduino-cli calls the board."""
+    pins: dict[str, str]
+    """Every pin that code can use, as in the circuit and as in code."""
+
+
+def code_for(store: ProjectStore, ref: Ref) -> SavedCode:
+    """The code of a board that Forge can compile."""
+    code = _read(code_path(store, ref))
+    if code is None:
+        raise NotFound(f"there is no code for {ref} yet")
+    part = next((part for _, c, part in _boards(store) if c.ref == ref), None)
+    if part is None:
+        raise NotFound(f"{ref} isn't in the circuit, so its kind of board isn't known")
+    board = BOARDS.get(part.id)
+    if board is None or board.compiler_name is None:
+        raise ValidationFailed(
+            f"Forge can only check and run code for the Arduino Uno and Nano, not {part.name}"
+        )
+    pins = {p.id: name for p in part.pins if (name := board.in_code(p.id))}
+    return SavedCode(code, _revision(code) or "", board.compiler_name, pins)
+
+
 class FirmwareCheckIn(Model):
     ref: Ref = Field(description="The board, such as U1")
 
@@ -344,17 +372,8 @@ class FirmwareCheckOut(Model):
 @tool(name="firmware_check", title="Check code", read_only=True, destructive=False, long_running=True)
 def firmware_check(ctx: ToolContext, inp: FirmwareCheckIn) -> FirmwareCheckOut:
     """Compile the saved program of one microcontroller, and return its mistakes with their lines and how much
-    of the board's memory it needs. Works for Arduino Uno and Nano, if arduino-cli is installed. Nothing is
-    run: code that compiles can still do the wrong thing, so it's no evidence for a requirement."""
-    store = ctx.project
-    code = _read(code_path(store, inp.ref))
-    if code is None:
-        raise NotFound(f"there is no code for {inp.ref} yet")
-    part = next((part for _, c, part in _boards(store) if c.ref == inp.ref), None)
-    board = BOARDS.get(part.id) if part else None
-    if part is None:
-        raise NotFound(f"{inp.ref} isn't in the circuit, so its kind of board isn't known")
-    if board is None or board.compiler_name is None:
-        raise ValidationFailed(f"Forge can only check code for the Arduino Uno and Nano, not for {part.name}")
-    check = compile_sketch(inp.ref, code, board.compiler_name, lambda: ctx.cancelled)
-    return FirmwareCheckOut(check=check, revision=_revision(code) or "")
+    of the board's memory it needs. Works for Arduino Uno and Nano, if arduino-cli is installed. Code
+    that compiles can still do the wrong thing: firmware_run shows what it does."""
+    code = code_for(ctx.project, inp.ref)
+    check = compile_sketch(inp.ref, code.text, code.board, lambda: ctx.cancelled)
+    return FirmwareCheckOut(check=check, revision=code.revision)

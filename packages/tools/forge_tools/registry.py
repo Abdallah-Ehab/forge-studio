@@ -39,6 +39,7 @@ TOOL_MODULES = (
     "dimensions",
     "variants",
     "firmware",
+    "coderuns",
     "questions",
     "printing",
 )

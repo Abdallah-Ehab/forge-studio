@@ -14,6 +14,7 @@ from forge_core.schemas import (
     Circuit,
     Id,
     Model,
+    Params,
     ParamValue,
     PinRef,
     Ref,
@@ -47,7 +48,7 @@ from forge_electronics.circuit import (
     update_component,
 )
 from forge_electronics.layout import arrange
-from forge_electronics.netlist import MIN_GAP_S, Analysis, Steps, build_netlist
+from forge_electronics.netlist import MIN_GAP_S, Analysis, Steps, Stimulus, build_netlist
 from forge_electronics.simulation import Waveforms, frame_batches, save_waveforms, simulate
 from forge_electronics.sketch import cut, differences, ground, join, runnable
 from forge_electronics.validation import validate_circuit
@@ -473,7 +474,7 @@ class BenchRunOut(Model):
     frames: list[SimFrameBatch]
 
 
-def _from(waves: Waveforms, start: float) -> Waveforms:
+def since(waves: Waveforms, start: float) -> Waveforms:
     """The run without everything before `start`, in seconds."""
     if start == 0:
         return waves
@@ -520,7 +521,7 @@ def _levels(waves: Waveforms) -> list[Level]:
 
 
 @dataclass
-class _Play:
+class Play:
     """A run of the draft, ready to simulate."""
 
     circuit: Circuit
@@ -537,7 +538,7 @@ class _Play:
 _Values = dict[tuple[Ref, str], list[ParamValue]]
 
 
-def _perform(
+def perform(
     bench: Bench, before: list[BenchChange], moments: list[tuple[float, list[BenchChange]]]
 ) -> tuple[_Values, list[dict[str, PinSetting]]]:
     """Operate the draft, in place. Returns every state of the changed parameters, and of all pins."""
@@ -557,7 +558,7 @@ def _perform(
     return values, pins
 
 
-def _plan(
+def plan(
     bench: Bench,
     times: list[float],
     values: _Values,
@@ -565,7 +566,7 @@ def _plan(
     length: float,
     start: float = 0.0,
     settled: bool = True,
-) -> _Play | None:
+) -> Play | None:
     """None if there is nothing to simulate yet."""
     circuit, notes = runnable(bench.circuit)
     if not circuit.nets:
@@ -573,7 +574,11 @@ def _plan(
     report = [i for i in validate_circuit(bench.circuit).issues if i.severity == "error"]
     loose = [f"{i.message[0].upper()}{i.message[1:]}." for i in report if i.code in _UNFINISHED]
     errors = [i.message for i in report if i.code not in _UNFINISHED and i.code not in _TOLD]
-    states = [stimuli(circuit, p) for p in pins]
+    known: dict[int, dict[tuple[Ref, str], Stimulus | None]] = {}
+    for p in pins:  # code can change its pins thousands of times, between the same few states
+        if id(p) not in known:
+            known[id(p)] = stimuli(circuit, p)
+    states = [known[id(p)] for p in pins]
     final = states[-1]
     warm_up = WARM_UP_S if settled and any(p and p.kind == "pwm" for p in states[0].values()) else 0.0
     total, hidden = warm_up + length, warm_up + start
@@ -597,12 +602,12 @@ def _plan(
         key: tuple(s[key] for s in states) for key in final if any(s[key] != final[key] for s in states)
     }
     steps = Steps(tuple(warm_up + t for t in times), {key: tuple(v) for key, v in values.items()}, moving)
-    return _Play(
+    return Play(
         circuit, analysis, shown, steps if times else None, hidden, list(dict.fromkeys(notes + loose)), errors
     )
 
 
-def _simulate(ctx: ToolContext, play: _Play) -> tuple[Waveforms, list[SimCheck], list[str]]:
+def simulate_play(ctx: ToolContext, play: Play) -> tuple[Waveforms, list[SimCheck], list[str]]:
     """The whole run, its checks and its assumptions. Raises SimFailed or ValidationFailed."""
     netlist = build_netlist(play.circuit, play.analysis, play.steps, unfinished=True)
     waves = simulate(play.circuit, play.analysis, netlist, is_cancelled=lambda: ctx.cancelled)
@@ -611,15 +616,15 @@ def _simulate(ctx: ToolContext, play: _Play) -> tuple[Waveforms, list[SimCheck],
     return waves, checks, [*netlist.assumptions, *check_assumptions(play.analysis), *unknown]
 
 
-def _run(ctx: ToolContext, play: _Play | None, out: BenchRunOut, frames: bool) -> BenchRunOut:
+def _run(ctx: ToolContext, play: Play | None, out: BenchRunOut, frames: bool) -> BenchRunOut:
     if play is None:
         return out.model_copy(update={"unfinished": ["Nothing is connected yet."]})
     out = out.model_copy(update={"unfinished": play.unfinished, "problems": play.errors})
     try:
-        waves, checks, assumptions = _simulate(ctx, play)
+        waves, checks, assumptions = simulate_play(ctx, play)
     except (SimFailed, ValidationFailed) as exc:
         return out.model_copy(update={"error": exc.message})
-    visible = _from(waves, play.hidden)
+    visible = since(waves, play.hidden)
     failed = [_describe(c) for c in checks if not c.passed]
     shorts = _shorts(play.circuit, waves, play.hidden)
     return out.model_copy(
@@ -648,7 +653,7 @@ def _empty(store: ProjectStore, bench: Bench, changed_at: Quantity | None) -> Be
     long_running=True,
     recorded=False,
 )
-def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
+def benchsimulate_play(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
     """Operate controls of the user's circuit draft and simulate what happens. The run starts settled with the
     old settings, and the controls move after a tenth of it. Checks look at the second half. The controls keep
     their new settings for the next call. A circuit that can't be simulated gives an `error` instead of a
@@ -662,13 +667,13 @@ def bench_simulate(ctx: ToolContext, inp: BenchSimulateIn) -> BenchRunOut:
         if not 1e-4 <= length <= MAX_DURATION_S:
             raise ValidationFailed("the run must last between 0.1 ms and 500 ms")
         times = [length * CHANGE_AT] if inp.changes else []
-        values, pins = _perform(bench, [], [(t, inp.changes) for t in times])
+        values, pins = perform(bench, [], [(t, inp.changes) for t in times])
         bench.duration = inp.duration or bench.duration
         _save(store, bench)
         if inp.changes or inp.duration is not None:
             _tell(ctx, bench.circuit, bench.circuit)
     changed_at = Quantity(value=times[0], unit="s") if times else None
-    return _run(ctx, _plan(bench, times, values, pins, length), _empty(store, bench, changed_at), inp.frames)
+    return _run(ctx, plan(bench, times, values, pins, length), _empty(store, bench, changed_at), inp.frames)
 
 
 def _switched_on(circuit: Circuit, values: _Values, moments: int) -> _Values:
@@ -683,7 +688,7 @@ def _switched_on(circuit: Circuit, values: _Values, moments: int) -> _Values:
     return out
 
 
-def _performed(ctx: ToolContext, inp: Performance, start: float) -> tuple[Bench, _Play | None]:
+def _performed(ctx: ToolContext, inp: Performance, start: float) -> tuple[Bench, Play | None]:
     """Do what `inp` says with the draft, which keeps the final settings."""
     store, length = ctx.project, inp.length.m_as("s")
     times = [m.at.m_as("s") for m in inp.moments]
@@ -699,7 +704,7 @@ def _performed(ctx: ToolContext, inp: Performance, start: float) -> tuple[Bench,
             raise NotFound("there is no draft; call bench_open first")
         was = bench.model_copy(deep=True)
         changes = [(t, m.changes) for t, m in zip(times, inp.moments, strict=True)]
-        values, pins = _perform(bench, inp.before, changes)
+        values, pins = perform(bench, inp.before, changes)
         if length > MAX_PWM_S and any(s.level == "pwm" for p in pins for s in p.values()):
             raise ValidationFailed(f"with PWM, a run can last at most {MAX_PWM_S * 1000:g} ms")
         if bench != was:
@@ -707,7 +712,7 @@ def _performed(ctx: ToolContext, inp: Performance, start: float) -> tuple[Bench,
             _tell(ctx, bench.circuit, bench.circuit)
         if on is not None:
             values, pins = _switched_on(bench.circuit, values, len(times)), [pins[0], *pins]
-    return bench, _plan(bench, order, values, pins, length, start, settled=on is None)
+    return bench, plan(bench, order, values, pins, length, start, settled=on is None)
 
 
 @tool(
@@ -729,6 +734,48 @@ def bench_play(ctx: ToolContext, inp: BenchPlayIn) -> BenchRunOut:
     return _run(ctx, play, _empty(ctx.project, bench, first), frames=True)
 
 
+def current_bench(store: ProjectStore) -> Bench:
+    """The user's draft, or a new copy of the design. Changes to it aren't kept."""
+    return _load(store) or _copy(store.load_circuit())
+
+
+def keep_run(
+    ctx: ToolContext,
+    circuit: Circuit,
+    play: Play,
+    waves: Waveforms,
+    checks: list[SimCheck],
+    assumptions: list[str],
+    title: str,
+    length: float,
+    parameters: Params | None = None,
+) -> SimRun:
+    """Keep a run of the draft in the recordings. It proves nothing about the design."""
+    store, kind = ctx.project, SimKind.SPICE_TRAN
+    visible = since(waves, play.hidden)
+    run = SimRun(
+        id=f"spice-{uuid.uuid4().hex[:10]}",
+        kind=kind,
+        title=title,
+        inputs_hash=content_hash([waves.netlist.text, play.analysis]),
+        parameters={"draft": True, "stop_time": Quantity(value=length, unit="s"), **(parameters or {})},
+        status="completed",
+        checks=[c.model_copy(update={"requirement_ids": []}) for c in checks],
+        assumptions=["This is a run of the draft, so it proves nothing about the design", *assumptions],
+        completed_at=utcnow(),
+    )
+    results = store.run_path(run.id, kind, "results.npz")
+    results.parent.mkdir(parents=True, exist_ok=True)
+    save_waveforms(visible, results)
+    run.results_ref = store.relative(results)
+    store.save_run(run)
+    ctx.emit("sim.started", SimStarted(run_id=run.id, kind=kind, title=run.title, circuit=circuit))
+    for batch in frame_batches(run.id, visible, play.shown):
+        ctx.emit("sim.frame_batch", batch)
+    ctx.emit("sim.completed", run)
+    return run
+
+
 class BenchRecordOut(Model):
     run: SimRun
 
@@ -745,32 +792,9 @@ def bench_record(ctx: ToolContext, inp: BenchRecordIn) -> BenchRecordOut:
     """Simulate the user's circuit draft like bench_play and keep the result in the project's recordings,
     where the user can replay it. It is marked as a draft run and is no evidence for a gate; use spice_run for
     that."""
-    store = ctx.project
     bench, play = _performed(ctx, inp, 0.0)
     if play is None:
         raise ValidationFailed("nothing is connected yet, so there is nothing to record")
-    waves, checks, assumptions = _simulate(ctx, play)  # nothing is kept if this fails
-    kind = SimKind.SPICE_TRAN
-    visible = _from(waves, play.hidden)
-    run = SimRun(
-        id=f"spice-{uuid.uuid4().hex[:10]}",
-        kind=kind,
-        title=inp.title,
-        inputs_hash=content_hash([waves.netlist.text, play.analysis]),
-        parameters={"draft": True, "stop_time": inp.length},
-        status="completed",
-        checks=[c.model_copy(update={"requirement_ids": []}) for c in checks],
-        assumptions=["This is a run of the draft, so it proves nothing about the design", *assumptions],
-        completed_at=utcnow(),
-    )
-    results = store.run_path(run.id, kind, "results.npz")
-    results.parent.mkdir(parents=True, exist_ok=True)
-    save_waveforms(visible, results)
-    run.results_ref = store.relative(results)
-    store.save_run(run)
-    started = SimStarted(run_id=run.id, kind=kind, title=run.title, circuit=bench.circuit)
-    ctx.emit("sim.started", started)
-    for batch in frame_batches(run.id, visible, play.shown):
-        ctx.emit("sim.frame_batch", batch)
-    ctx.emit("sim.completed", run)
+    waves, checks, assumptions = simulate_play(ctx, play)  # nothing is kept if this fails
+    run = keep_run(ctx, bench.circuit, play, waves, checks, assumptions, inp.title, inp.length.m_as("s"))
     return BenchRecordOut(run=run)

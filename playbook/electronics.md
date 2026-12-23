@@ -58,7 +58,9 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 If the circuit has a microcontroller, write its program with `firmware_set` once the pins are settled. `firmware_get` lists the
 connected pins, what they lead to and how the code calls them. Read it again before every change, because the user edits the
 same code. After you move a wire to another pin, update the code too. Then run `firmware_check`, which compiles it, and
-repair what it finds. Forge doesn't run code yet: tell the user that it compiles but is untested, and never use it as evidence.
+repair what it finds. `firmware_run` runs it together with the circuit (Arduino Uno and Nano): press the buttons with `moments`,
+use Serial to see what the code thinks, and look at the recorded signals. Parts on I2C, SPI or serial don't answer there. For
+other boards, tell the user that the code is untested. A code run is never evidence for a gate.
 
 ## Gate G2
 

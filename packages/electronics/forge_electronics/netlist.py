@@ -5,6 +5,7 @@ Behavioural models live in the parts library; microcontrollers are built here, b
 the stimuli.
 """
 
+import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -29,6 +30,9 @@ from pydantic import Field, FiniteFloat, model_validator
 from forge_electronics.circuit import param, quantity
 
 AVERAGED_FROM_S = 1.0
+PULL_UP_OHM = 36e3
+"""The ATmega328P datasheet gives 20 to 50 kohm. Other chips are of the same order."""
+_INPUT_OHM = 1e7
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 _ASSUMED = "Assumed: "
 
@@ -38,8 +42,9 @@ class Stimulus(Model):
 
     ref: Ref = Field(description="The microcontroller, e.g. U1")
     pin: PinId
-    kind: Literal["high", "low", "pwm", "pulse"] = Field(
-        description="high: on from `start`; pulse: on from `start` to `stop`; pwm: square wave from `start`"
+    kind: Literal["high", "low", "pwm", "pulse", "pullup"] = Field(
+        description="pullup: an input with INPUT_PULLUP; "
+        "high: on from `start`; pulse: on from `start` to `stop`; pwm: square wave from `start`"
     )
     frequency: Quantity | None = Field(default=None, description="pwm only, e.g. 20 kHz")
     duty: Annotated[FiniteFloat, Field(gt=0, lt=1)] | None = Field(
@@ -448,12 +453,13 @@ class _Builder:
                 if pin.kind == "power_out":
                     self.assume(f"{instance.ref}.{pin.id} isn't simulated as a supply; it is treated as open")
                 continue
+            ohms = PULL_UP_OHM if stimulus.kind == "pullup" else max(r_high, r_low)
             self.lines += [
                 f"v_{word}_lvl {word}_lvl 0 {self._level(stimulus)}",
                 f"b_{word} {word}_drv {ground} V=V({word}_lvl)*V({rail},{ground})",
                 f"v_{word}_i {word}_drv {word}_out 0",
                 f"b_{word}_sup {rail} {ground} I=V({word}_lvl)*I(v_{word}_i)",
-                f"r_{word}_out {word}_out {node} {_num(max(r_high, r_low))}",
+                f"r_{word}_out {word}_out {node} {_num(ohms)}",
             ]
 
     def _changing_pin(
@@ -462,15 +468,18 @@ class _Builder:
         """A pin that does one thing after another. As an input it has 10 Mohm to ground."""
         assert self.steps is not None
         states = self.steps.pins[ref, pin]
-        steady = [float(s is not None and s.kind == "high") for s in states]
+        steady = [float(s is not None and s.kind in ("high", "pullup")) for s in states]
+        # How strongly it drives: 0 is an input, 1 an output, and a pull-up lies between them.
+        weak = math.log(PULL_UP_OHM / _INPUT_OHM) / math.log(ohms / _INPUT_OHM)
+        drive = [0.0 if s is None else weak if s.kind == "pullup" else 1.0 for s in states]
         self.lines += [
-            f"v_{word}_en {word}_en 0 {self.steps.ramp([float(s is not None) for s in states], 1e-7)}",
+            f"v_{word}_en {word}_en 0 {self.steps.ramp(drive, 1e-7)}",
             f"v_{word}_dc {word}_dc 0 {self.steps.ramp(steady, 1e-7)}",
         ]
         level = f"V({word}_dc)"
         waves: list[Stimulus] = []
         for s in states:
-            if s and s.kind not in ("high", "low") and s not in waves:
+            if s and s.kind not in ("high", "low", "pullup") and s not in waves:
                 waves.append(s)
         for n, wave in enumerate(waves):
             used = self.steps.ramp([float(s == wave) for s in states], 1e-7)
@@ -533,10 +542,10 @@ class _Builder:
         """Logic level of a pin, 0 to 1, as the value of a voltage source."""
         start = s.start.m_as("s") if s.start else 0.0
         if self.analysis.kind != "tran":
-            return "1" if s.kind == "high" else _num(s.duty or 0.0) if s.kind == "pwm" else "0"
+            return "1" if s.kind in ("high", "pullup") else _num(s.duty or 0.0) if s.kind == "pwm" else "0"
         if s.kind == "low":
             return "0"
-        if s.kind == "high":
+        if s.kind in ("high", "pullup"):
             return "1" if start == 0 else f"PWL(0 0 {_num(start)} 0 {_num(start + 1e-7)} 1)"
         if s.kind == "pulse":
             assert s.stop is not None

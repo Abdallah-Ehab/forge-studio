@@ -564,7 +564,7 @@ class _Auto:
         length = float(self.w.t[-1] - self.w.t[0])
         for s in self.w.analysis.stimuli:
             net = net_of(self.circuit, s.ref, s.pin)
-            if net is None or s.start is not None or s.kind == "pulse":
+            if net is None or s.start is not None or s.kind in ("pulse", "pullup"):
                 continue
             if s.kind == "pwm" and s.frequency and length < 1 / s.frequency.m_as("Hz"):
                 continue

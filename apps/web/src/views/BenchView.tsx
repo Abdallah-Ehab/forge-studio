@@ -534,7 +534,7 @@ function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => void }) 
       <div className="grid gap-1.5 text-sm">
         <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}</span></span>
         <Segmented label={name} value={pin.level} onChange={(level) => set({ ...pin, level })}
-          options={[{ value: 'off', label: 'Input' }, { value: 'low', label: 'Low' }, { value: 'high', label: 'High' }, { value: 'pwm', label: 'PWM' }]} />
+          options={[{ value: 'off', label: 'Input' }, { value: 'pullup', label: 'Pull-up' }, { value: 'low', label: 'Low' }, { value: 'high', label: 'High' }, { value: 'pwm', label: 'PWM' }]} />
         {pin.level === 'pwm' && <Slider label={`${name} duty`} value={pin.duty * 100} min={1} max={99} unit="%" onChange={(v) => set({ ...pin, duty: v / 100 })} />}
       </div>
     )

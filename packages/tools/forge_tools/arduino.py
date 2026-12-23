@@ -56,7 +56,7 @@ def _folders(cli: str) -> tuple[Path, Path]:
         raise ValidationFailed("arduino-cli doesn't answer as expected; try a newer version") from exc
 
 
-def _command(bwrap: str, cli: str, data: Path, user: Path, sketch: Path, board: str) -> list[str]:
+def _command(bwrap: str, cli: str, data: Path, user: Path, sketch: Path, out: Path, board: str) -> list[str]:
     cmd = isolation(bwrap)
     # Not the whole folder: its settings can hold a password for a proxy.
     for name in ("packages", "package_index.json"):
@@ -79,9 +79,11 @@ def _command(bwrap: str, cli: str, data: Path, user: Path, sketch: Path, board: 
         *cmd,
         *("--ro-bind", str(Path(cli).resolve()), f"{_BOX}/arduino-cli"),
         *("--ro-bind", str(sketch), f"{_BOX}/sketch/{sketch.name}"),
+        *("--bind", str(out), f"{_BOX}/out"),
         *("--chdir", "/tmp", "--", "/usr/bin/prlimit"),
         *(f"--as={MEMORY}", f"--cpu={WALL_S}", f"--fsize={MAX_OUTPUT}"),
         *(f"{_BOX}/arduino-cli", "compile", "-b", board, "--build-path", "/tmp/build"),
+        *("--output-dir", f"{_BOX}/out"),
         *("--warnings", "default", "--json", f"{_BOX}/sketch/{sketch.name}"),
     ]
 
@@ -90,6 +92,13 @@ def compile_sketch(
     name: str, code: str, board: str, cancelled: Callable[[], bool] = lambda: False
 ) -> CodeCheck:
     """Compile a sketch for a board such as `arduino:avr:uno`. Nothing is kept."""
+    return build_sketch(name, code, board, cancelled)[0]
+
+
+def build_sketch(
+    name: str, code: str, board: str, cancelled: Callable[[], bool] = lambda: False
+) -> tuple[CodeCheck, str | None]:
+    """The same, with the program as Intel HEX if it compiles."""
     cli = shutil.which("arduino-cli")
     if cli is None:
         raise ValidationFailed(
@@ -111,13 +120,14 @@ def compile_sketch(
             {"reason": "no_board"},
         )
     with tempfile.TemporaryDirectory(prefix="forge-sketch-") as tmp:
-        sketch, answer = Path(tmp) / name, Path(tmp) / "answer.json"
+        sketch, answer, out = Path(tmp) / name, Path(tmp) / "answer.json", Path(tmp) / ".out"
         sketch.mkdir()
+        out.mkdir()
         (sketch / f"{name}.ino").write_text(code, encoding="utf-8")
         start = time.monotonic()
         with answer.open("wb") as sink:
             process = subprocess.Popen(
-                _command(bwrap, cli, data, user, sketch, board),
+                _command(bwrap, cli, data, user, sketch, out, board),
                 stdin=subprocess.DEVNULL, stdout=sink, stderr=subprocess.STDOUT, env={},
             )  # fmt: skip
             try:
@@ -132,7 +142,11 @@ def compile_sketch(
                     process.kill()  # --die-with-parent ends everything in the sandbox
                     process.wait()
         text = answer.read_text(encoding="utf-8", errors="replace")
-    return _read(text, f"{name}.ino")
+        check, program = _read(text, f"{name}.ino"), out / f"{name}.ino.hex"
+        # The sandbox could write here, so don't follow a link out of it.
+        if not check.ok or program.is_symlink() or not program.is_file():
+            return check, None
+        return check, program.read_text(encoding="ascii", errors="replace")
 
 
 def _read(text: str, sketch: str) -> CodeCheck:

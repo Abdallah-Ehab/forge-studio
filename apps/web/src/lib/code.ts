@@ -14,6 +14,9 @@ export interface CodeCheck {
   program_used: number | null; program_max: number | null; memory_used: number | null; memory_max: number | null
 }
 
+/** What `firmware_run` returns. */
+export interface CodeRun { run: { id: string }; serial: string; seconds: number; settled: boolean; notes: string[] }
+
 export type SaveState =
   | { kind: 'saved' | 'waiting' | 'new' }
   | { kind: 'failed'; why: string }

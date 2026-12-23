@@ -16,9 +16,9 @@ DEFAULT_PWM = Quantity(value=1000, unit="Hz")
 
 
 class PinSetting(Model):
-    """What a controller pin does. `off` leaves it an input."""
+    """What a controller pin does. `off` leaves it an input, `pullup` an input with INPUT_PULLUP."""
 
-    level: Literal["off", "low", "high", "pwm"] = "off"
+    level: Literal["off", "low", "high", "pwm", "pullup"] = "off"
     duty: Annotated[FiniteFloat, Field(gt=0, lt=1)] = Field(default=0.5, description="pwm only")
     frequency: Quantity = Field(default=DEFAULT_PWM, description="pwm only")
 

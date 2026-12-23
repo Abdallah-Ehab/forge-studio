@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { CodeEditor, type EditorHandle } from '@/components/CodeEditor'
+import { CodeRunner } from '@/components/CodeRunner'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
@@ -70,6 +71,7 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
   const [found, setFound] = useState<{ text: string; check?: CodeCheck; error?: string } | null>(null)
   const shown = found?.text === file.text ? found : null
   const saved = state.kind !== 'conflict' && state.kind !== 'failed'
+  const [running, setRunning] = useState(false)
   const check = async () => {
     setBusy(true)
     const text = file.text
@@ -99,6 +101,7 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
         </span>
         <span className="ml-auto" />
         {board.can_check && <button className="btn" disabled={busy || !saved} onClick={() => void check()}><Icon name="check" />{busy ? 'Checking…' : 'Check code'}</button>}
+        {board.can_check && <button className="btn" aria-expanded={running} disabled={!saved} onClick={() => setRunning(!running)}><Icon name="play" />Run code</button>}
         <button className="btn" onClick={() => void download()}><Icon name="download" />Download sketch</button>
       </div>
       {!board.in_circuit && <Note>{board.ref} isn’t in the circuit any more. Its code is kept. To remove it, delete all the text.</Note>}
@@ -114,6 +117,7 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
       )}
       {shown?.error && <Note bad>{shown.error}</Note>}
       {shown?.check && <Result check={shown.check} goTo={(p) => editor.current?.goTo(p.line!, p.column ?? 1)} />}
+      {running && <CodeRunner file={file} onClose={() => setRunning(false)} />}
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1"><CodeEditor ref={editor} text={file.text} label={`Code of ${board.ref}`} onChange={(text) => file.edit(text)} /></div>
         <Divider id="pins" label="Width of the pin list" axis="x" sizes="after" min={170} rest={300} />
@@ -133,7 +137,7 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
             ))}
           </ul>
           <h2 className="mt-5 font-semibold">Try it on a real board</h2>
-          <p className="mt-0.5 text-soft">Forge can’t run code yet. Open the sketch in the Arduino IDE{board.ide_name && <>, choose the board <span className="text-ink">{board.ide_name}</span></>} and upload it.</p>
+          <p className="mt-0.5 text-soft">{board.can_check ? 'Run code shows what it does in your circuit. For the real thing, open' : 'Forge can’t run code for this board yet. Open'} the sketch in the Arduino IDE{board.ide_name && <>, choose the board <span className="text-ink">{board.ide_name}</span></>} and upload it.</p>
         </aside>
       </div>
     </div>

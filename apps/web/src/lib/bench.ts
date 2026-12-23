@@ -1,7 +1,7 @@
 import type { Layout, Piece, Pt, Route } from './graph'
 import type { Circuit, EventPayloads, Quantity, SimCheck } from '@/types/forge'
 
-export interface PinSetting { level: 'off' | 'low' | 'high' | 'pwm'; duty: number; frequency: Quantity }
+export interface PinSetting { level: 'off' | 'low' | 'high' | 'pwm' | 'pullup'; duty: number; frequency: Quantity }
 export type ControlValue = boolean | number | PinSetting
 export interface Control {
   id: string; ref: string; label: string; kind: 'switch' | 'button' | 'slider' | 'pin'; value: ControlValue
