@@ -44,6 +44,7 @@ TOOL_MODULES = (
     "questions",
     "messages",
     "printing",
+    "plates",
     "splitting",
 )
 MAX_RESULT_EVENT_BYTES = 8 * 1024

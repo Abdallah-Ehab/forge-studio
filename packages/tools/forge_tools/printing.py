@@ -314,6 +314,15 @@ def _measured(path: Path, changed: int, size: int) -> tuple[PrintMesh, Wall | No
     return mesh, thinnest_wall(mesh)
 
 
+def measured_mesh(store: ProjectStore, part: Part) -> PrintMesh | None:
+    """The part's surface as it is exported, or None if it was never built."""
+    path = store.resolve("mechanical", "exports", f"{part.id}.brep")
+    if not path.exists():
+        return None
+    info = path.stat()
+    return _measured(path, info.st_mtime_ns, info.st_size)[0]
+
+
 def _area(value: float) -> str:
     return f"{value:.0f} mm²" if value < 1000 else f"{value / 100:.0f} cm²"
 
@@ -512,7 +521,8 @@ def print_check_parts(ctx: ToolContext, inp: PrintCheckIn) -> PrintCheckOut:
     with the reason. Also says for every part whether it's printed or bought, how many are needed, and its
     weight. These are estimates, not a slicer result: say so. What needs a printer or material that isn't
     chosen yet is `not_checked`. For a part that is too large, ask the user what to do with question_ask:
-    split it with print_split_part, change the design, or use a larger printer."""
+    split it with print_split_part, change the design, or use a larger printer. print_arrange_beds makes
+    files for the slicer."""
 
     def step(fraction: float, message: str) -> None:
         ctx.check_cancelled()

@@ -46,6 +46,19 @@ test('parts are checked for the chosen printer and downloaded', async ({ page })
   await expect(page.getByText('www.prusa3d.com')).toBeVisible()
   await page.screenshot({ path: 'test-results/print.png' })
 
+  // The parts are laid out on the bed, with a file for the slicer. Another choice makes the layout old.
+  const bed = page.getByRole('region', { name: 'On the bed' })
+  await bed.getByRole('button', { name: 'Arrange the ticked parts' }).click()
+  await expect(bed.getByTestId('bed').first()).toBeVisible({ timeout: 60_000 })
+  await bed.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/print-bed.png' })
+  const made = page.waitForEvent('download')
+  await bed.getByRole('button', { name: 'Download print 1 as 3MF' }).click()
+  expect((await made).suggestedFilename()).toBe('bed-pla-1.3mf')
+  await parts.getByRole('checkbox').first().uncheck()
+  await expect(bed.getByTestId('bed')).toHaveCount(0)
+  await parts.getByRole('checkbox').first().check()
+
   // A smaller printer and a material that needs thicker walls change the results.
   await page.getByRole('button', { name: 'Add printer…' }).click()
   const form = page.getByRole('dialog')

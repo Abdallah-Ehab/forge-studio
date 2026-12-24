@@ -187,6 +187,9 @@ guessed wrong what is printed and what is bought, correct it there. Tick the par
 If a part is too large for your printer, **Split it into pieces** shows where Forge would cut it. The pieces are glued,
 and pins line them up. If you change the part later, its pieces change too. You can also put it back together.
 
+**Arrange the ticked parts** turns them the suggested way and places them next to each other on your printer's bed, as often as you need
+each. You get one 3MF file for each print, to open in your slicer.
+
 The numbers of the presets come with links to their sources, or are marked "unverified".
 
 When the agent needs to know something only you can decide, a card with its question appears on the left. Choose an option or answer in

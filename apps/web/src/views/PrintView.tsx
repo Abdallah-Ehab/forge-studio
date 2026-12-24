@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { BedLayout } from '@/components/BedLayout'
 import { PrintProfiles } from '@/components/PrintProfiles'
 import { SplitPart } from '@/components/SplitPart'
 import { Empty, Icon, Reading } from '@/components/ui'
@@ -44,6 +45,7 @@ function Page({ projectId }: { projectId: string }) {
   const { report, profiles, error, busy, load, changed } = useReport(projectId)
   const [off, setOff] = useState<ReadonlySet<string>>(new Set())
   const [saving, setSaving] = useState(false)
+  const version = useStudio((s) => JSON.stringify(s.live.partVersion))
   const [failed, setFailed] = useState<string | null>(null)
   if (!report || !profiles) {
     return error ? <Empty title="The parts can’t be shown">{error} <button className="btn mt-3" onClick={load}>Try again</button></Empty>
@@ -81,6 +83,7 @@ function Page({ projectId }: { projectId: string }) {
             {printed.map((p) => <Printed key={p.part_id} p={p} profiles={profiles} on={!off.has(p.part_id)} busy={saving} onToggle={() => toggle(p.part_id)} onSet={(a) => void setPart(p.part_id, a)} onDownload={() => void single(p.part_id)} />)}
           </ul>
         </section>
+        {printed.length > 0 && <BedLayout key={JSON.stringify([report.plan, ticked.map((p) => [p.part_id, p.quantity, p.size?.value]), version])} projectId={projectId} parts={ticked.map((p) => p.part_id)} ready={!!report.plan.printer && ticked.every((p) => p.material)} />}
         {other.length > 0 && (
           <section aria-label="Parts to buy">
             <h2 className="text-lg font-semibold">Bought, or made in another way</h2>

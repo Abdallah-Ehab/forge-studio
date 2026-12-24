@@ -11,12 +11,13 @@ closed: if you find a design error now, tell the user which gate has to be reope
      size and save it with `print_save_profile`. Never pick one yourself.
    - Correct what is printed and what is bought with `print_set_part`, where Forge guessed wrong.
    - Report every problem. If a part is too large, ask the user: change the design, keep it for a larger printer, or
-     split it. The next section says how to split.
+     split it, as described below.
    - Call the results estimates. They come from the shape alone, not from a slicer.
    - To split a part, show the user what `print_plan_split` suggests: the number of pieces, where the cuts are and how they are
      joined. The user can also do this in the **Print** tab. After their yes, use `print_split_part`. Give your own `axis` and
      `cuts` if the suggested cut lies where the part bends or carries its load. The parts must not be locked by gate G4.
      Then repeat `assembly_check_interference`, `fasten_check` and the simulations. `print_join_part` undoes it.
+   - `print_arrange_beds` lays the printed parts out on the bed and writes one 3MF file per bed. The same button is in the **Print** tab.
 3. Read the parts list's facts with `circuit_get` and `assembly_get`. Point out every `unverified` part.
 4. Write the assembly steps in your message, in the order that a person would build: printed parts, bearings and motors,
    wiring, first test.

@@ -11,6 +11,11 @@ export interface PartPrint {
 }
 export interface PrintReport { plan: PrintPlan; outdated: string[]; parts: PartPrint[]; notes: string[] }
 
+export interface BedPlan {
+  bed_x: Quantity; bed_y: Quantity; left_out: string[]; notes: string[]
+  beds: { path: string; material: string; parts: { part_id: string; name: string; outline: [number, number][]; height: Quantity }[] }[]
+}
+
 export const CHECK: Record<PrintCheck['id'], string> = { bed: 'Size', wall: 'Walls', overhang: 'Support', mesh: 'Surface', material: 'Material' }
 
 /** Grams of all pieces of these parts, or null while the weight of one isn't known. A part that isn't in the assembly counts once. */
