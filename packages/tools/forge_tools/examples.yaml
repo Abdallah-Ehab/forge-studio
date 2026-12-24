@@ -65,8 +65,8 @@
   level: 2
   summary: The classic first program. An Arduino switches a light on and off.
   tips:
-    - Open the Code tab and press Run code. The light at D1 follows your program.
-    - Change the 500 in the code to 100 and run it again.
+    - Press Live with code in the Circuit tab. The light at D1 follows your program.
+    - Open the Code tab, change the 500 to 100, and press Run live.
     - Add a second LED at pin 10, and let the two take turns.
   parts:
     U1: {part: arduino-uno-r3, at: [0, 0]}
@@ -96,7 +96,7 @@
   level: 2
   summary: Three lights that take turns, and a button for people who want to cross.
   tips:
-    - Press Run code in the Code tab. Let it press SW1 at 2 s and see that red comes sooner.
+    - Press Live with code in the Circuit tab, and hold SW1 while the light is green.
     - The names at the top of the code make it easy to read. Try to make yellow longer.
     - Press Check code after every change. It finds typing mistakes.
   parts:
@@ -104,9 +104,9 @@
     R1: {part: resistor-generic, value: 220 ohm, at: [20, -8]}
     D1: {part: kingbright-wp7113id, at: [32, -8]}
     R2: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
-    D2: {part: kingbright-wp7113id, at: [32, 0]}
+    D2: {part: kingbright-wp7113yd, at: [32, 0]}
     R3: {part: resistor-generic, value: 220 ohm, at: [20, 8]}
-    D3: {part: kingbright-wp7113id, at: [32, 8]}
+    D3: {part: kingbright-wp7113gd, at: [32, 8]}
     SW1: {part: pushbutton-generic, at: [22, 18]}
   nets:
     PIN11: U1.D11 R1.1
@@ -156,7 +156,7 @@
   level: 2
   summary: The Arduino measures a voltage and shows it with four lights, like a sound meter.
   tips:
-    - Press Run code and let the knob RV1 move during the run. The lights follow.
+    - Press Live with code and turn the knob RV1. The lights follow.
     - analogRead gives a number from 0 to 1023. The code cuts that in five steps.
     - A sensor for light or heat gives a voltage too. You could put it in the place of the knob.
   parts:
@@ -207,7 +207,8 @@
   level: 3
   summary: A small pin controls a strong motor. A transistor switches it a thousand times a second.
   tips:
-    - Press Live. In the list of controls, set the pin D9 to PWM and move its duty.
+    - Press Live with code. It takes a while, because the motor is switched so often.
+    - Change the 128 in the code to 255 for full speed, and run it again.
     - The diode D1 is important. A motor that is switched off pushes its current on, and D1 gives it a way.
     - Cut one wire of D1 and simulate again. Forge shows the high voltage at the transistor.
   parts:
@@ -241,7 +242,7 @@
   level: 3
   summary: A driver chip turns a motor left, right, or stops it. This is how robots drive.
   tips:
-    - Press Run code. The motor turns one way for a moment, stops, and turns the other way.
+    - Press Live with code. The motor turns one way for a moment, stops, and turns the other way.
     - Look at the current of M1 in the graphs. It changes its sign when the motor turns around.
     - Two motors and one more pair of pins make a small robot car.
   parts:
@@ -285,9 +286,9 @@
   level: 2
   summary: A sensor measures the temperature, and a small display shows it in large digits.
   tips:
-    - Press Run code in the Code tab and watch the display.
-    - Change the temperature of the sensor U2 in the middle of a run.
-    - Send the letter f to the Arduino during the run. It switches to Fahrenheit.
+    - Press Live with code in the Circuit tab and watch the display.
+    - Move the temperature of the sensor U2 meanwhile.
+    - Type the letter f below Serial and send it. The display switches to Fahrenheit.
     - Swap the wires at A4 and A5 and run it again. Forge tells you why the display stays dark.
   parts:
     U1: {part: arduino-uno-r3, at: [0, 0]}

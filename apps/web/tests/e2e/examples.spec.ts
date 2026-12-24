@@ -1,8 +1,11 @@
 // Starting from a ready-made circuit, without any AI, against a real server.
+import { execFileSync } from 'node:child_process'
+import type { Page } from '@playwright/test'
 import { expect, openTab, test } from './helpers'
 import { BASE, ForgeServer, START_MS } from './server'
 
 let server: ForgeServer
+const HAS_ARDUINO = (() => { try { return execFileSync('arduino-cli', ['core', 'list']).includes('arduino:avr') } catch { return false } })()
 test.beforeAll(async () => {
   test.setTimeout(START_MS + 30_000)
   server = await ForgeServer.create()
@@ -26,11 +29,62 @@ test('a ready-made circuit works at once, and says what to try', async ({ page }
 test('an example with code opens in the Code tab', async ({ page }) => {
   await page.goto(BASE)
   await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Traffic light/ }).click()
-  await expect(page.getByTestId('about')).toContainText('SW1 at 2 s')
+  await expect(page.getByTestId('about')).toContainText('hold SW1')
   await openTab(page, 'Code')
   await expect(page.locator('.cm-content')).toContainText('GREEN_TIME')
   await page.screenshot({ path: 'test-results/example-code.png' })
   // It is in the list of projects from now on.
   await page.goto(BASE)
   await expect(page.getByRole('button', { name: /^Traffic light with a button/ }).first()).toBeVisible()
+})
+
+test.describe('live code', () => {
+  test.skip(!HAS_ARDUINO, 'arduino-cli isn’t installed')
+  /** What the page gets from the server: the last value of a channel. */
+  const follow = (page: Page) => {
+    let channels: string[] = []
+    let last: number[] = []
+    page.on('response', async (r) => {
+      if (/firmware_live_start$/.test(r.url())) channels = ((await r.json().catch(() => null)) as { channels: string[] } | null)?.channels ?? []
+      if (!/firmware_live_step$/.test(r.url())) return
+      const bytes = Buffer.from(((await r.json().catch(() => null)) as { samples: string } | null)?.samples ?? '', 'base64')
+      const rows = new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length))
+      if (rows.length) last = [...rows.slice(-channels.length)]
+    })
+    return (channel: string) => last[channels.indexOf(channel)] ?? 0
+  }
+
+  test('code runs live in the circuit, and a button changes what it does', async ({ page }) => {
+    const amps = follow(page)
+    await page.goto(BASE)
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Traffic light/ }).click()
+    await page.getByRole('button', { name: 'Live with code' }).click()
+    const panel = page.getByRole('region', { name: 'Running code' })
+    await expect(panel).toContainText('The code of U1 is running')
+    // The pins belong to the code now, and only the button is left to press.
+    await expect(page.getByText('D11 (PIN11)')).toHaveCount(0)
+    await expect.poll(() => amps('I(D3)'), { timeout: 20_000 }).toBeGreaterThan(0.005)
+    await page.screenshot({ path: 'test-results/live-code.png' })
+    await page.getByRole('switch', { name: /^SW1/ }).click()
+    await expect.poll(() => amps('I(D2)'), { timeout: 5000 }).toBeGreaterThan(0.005) // yellow, long before its time
+    await page.getByRole('switch', { name: /^SW1/ }).click()
+    await expect.poll(() => amps('I(D1)'), { timeout: 8000 }).toBeGreaterThan(0.005)
+    await page.getByRole('button', { name: 'Stop live' }).click()
+    await expect(panel).toHaveCount(0)
+    await expect(page.getByTestId('bench')).toBeVisible()
+  })
+
+  test('a display and Serial work live, from the Code tab', async ({ page }) => {
+    await page.goto(BASE)
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Weather station/ }).click()
+    await openTab(page, 'Code')
+    await page.getByRole('button', { name: 'Run live' }).click()
+    const serial = page.getByTestId('live-serial')
+    await expect(serial).toContainText('25.00 C', { timeout: 20_000 })
+    await page.getByRole('textbox', { name: 'Text for the code' }).fill('f')
+    await page.getByRole('region', { name: 'Running code' }).getByRole('button', { name: 'Send' }).click()
+    await expect(serial).toContainText('77.00 F', { timeout: 10_000 })
+    await expect.poll(() => page.getByRole('img', { name: /^DS1/ }).getAttribute('data-lit').then(Number)).toBeGreaterThan(50)
+    await page.screenshot({ path: 'test-results/live-display.png' })
+  })
 })

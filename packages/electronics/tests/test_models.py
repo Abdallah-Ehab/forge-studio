@@ -75,7 +75,15 @@ def test_mosfet_on_resistance(run: Run, part: str, gate: str, limit: float) -> N
 
 @pytest.mark.parametrize(
     ("part", "amps", "volts"),
-    [("1n4007", 1.0, 0.93), ("1n5819", 1.0, 0.6), ("1n4148", 0.01, 1.0), ("kingbright-wp7113id", 0.01, 1.9)],
+    [
+        ("1n4007", 1.0, 0.93),
+        ("1n5819", 1.0, 0.6),
+        ("1n4148", 0.01, 1.0),
+        ("kingbright-wp7113id", 0.01, 1.9),
+        ("kingbright-wp7113gd", 0.01, 2.0),
+        ("kingbright-wp7113gd", 0.02, 2.2),
+        ("kingbright-wp7113yd", 0.01, 1.95),
+    ],
 )
 def test_diode_forward_voltage(run: Run, part: str, amps: float, volts: float) -> None:
     c = build(

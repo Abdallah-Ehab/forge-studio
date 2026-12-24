@@ -5,6 +5,7 @@ import { Divider, usePaneSize } from '@/components/Panes'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
 import { CodeFile, type BoardCode, type CodeCheck, type CodeProblem } from '@/lib/code'
+import { useUi } from '@/state/ui'
 import { api, useStudio } from '@/state/studio'
 
 /** Files that are open or still being saved, so that coming back to the tab can't show an older version. */
@@ -102,6 +103,7 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
         <span className="ml-auto" />
         {board.can_check && <button className="btn" disabled={busy || !saved} onClick={() => void check()}><Icon name="check" />{busy ? 'Checking…' : 'Check code'}</button>}
         {board.can_check && <button className="btn" aria-expanded={running} disabled={!saved} onClick={() => setRunning(!running)}><Icon name="play" />Run code</button>}
+        {board.can_check && board.in_circuit && <button className="btn" disabled={!saved} title="Watch it in the circuit, and press buttons while it runs" onClick={() => useUi.getState().set({ tab: 'circuit', circuitMode: 'edit', liveCode: board.ref })}><Icon name="loop" />Run live</button>}
         <button className="btn" onClick={() => void download()}><Icon name="download" />Download sketch</button>
       </div>
       {!board.in_circuit && <Note>{board.ref} isn’t in the circuit any more. Its code is kept. To remove it, delete all the text.</Note>}

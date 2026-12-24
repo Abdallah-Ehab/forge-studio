@@ -23,7 +23,7 @@ export function Displays({ runId, playback, className = '' }: { runId: string; p
 const LIT: Record<string, string> = { white: '#e9f6ff', red: '#ff4b3e' }
 const LAMP = 14 // px of one LED of a matrix
 
-function Screen({ d, playback }: { d: Display; playback: Playback }) {
+export function Screen({ d, playback }: { d: Display; playback: Playback }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const lamps = d.width <= 32
   const size = lamps ? LAMP * 2 : 6 // of one pixel, twice as fine as it is shown

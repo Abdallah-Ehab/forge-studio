@@ -41,6 +41,8 @@ interface UiState {
   spot: Pointer | null
   /** The strength test that the 3D model shows. */
   strengthRun: string | null
+  /** A board whose code should start running in the circuit as soon as that is on the screen. */
+  liveCode: string | null
   spiceRun: string | null
   motionRun: string | null
   compareRun: string | null
@@ -50,14 +52,14 @@ interface UiState {
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
   openRun: (run: SimRun) => void
   showSpot: (s: Spot) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, spiceRun: null, motionRun: null, compareRun: null,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null,
   focusProposal: null, scope: null,
 }
 

@@ -210,6 +210,8 @@ class _Session(threading.Thread):
                 self.lock.notify_all()
             ran.serial, ran.pictures = b"", []
             now = time.monotonic()
+            if len(window) == 1 and window[0][0] == 0:  # the first step also starts everything
+                begun, window = now - until, [(until, now)]
             window = [w for w in window if now - w[1] < 1.5] + [(until, now)]
             if now - window[0][1] > 0.2:
                 self.speed = (until - window[0][0]) / (now - window[0][1])

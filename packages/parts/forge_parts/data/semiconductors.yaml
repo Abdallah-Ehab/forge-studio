@@ -202,3 +202,41 @@
   notes:
     - "forward_voltage is typical at 10 mA."
     - "Assumed: model fitted to 1.9 V at 10 mA; the slope (N, RS) is generic."
+
+- id: kingbright-wp7113gd
+  category: semiconductor
+  name: 5 mm green LED
+  description: Green through-hole LED, 25 mA maximum.
+  manufacturer: Kingbright
+  mpn: WP7113GD
+  params: {max_current: !q 25 mA, forward_voltage: !q 2.0 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_WP7113GD
+    text: ".model FORGE_WP7113GD D(IS=3.5e-18 N=2 RS=16)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/WP7113GD.pdf
+  notes:
+    - "forward_voltage is typical at 10 mA."
+    - "Assumed: model fitted to 2.0 V at 10 mA and 2.2 V at 20 mA; N is generic."
+
+- id: kingbright-wp7113yd
+  category: semiconductor
+  name: 5 mm yellow LED
+  description: Yellow through-hole LED, 30 mA maximum.
+  manufacturer: Kingbright
+  mpn: WP7113YD
+  params: {max_current: !q 30 mA, forward_voltage: !q 1.95 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_WP7113YD
+    text: ".model FORGE_WP7113YD D(IS=1.1e-18 N=2 RS=5)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/WP7113YD.pdf
+  notes:
+    - "forward_voltage is typical at 10 mA."
+    - "Assumed: model fitted to 1.95 V at 10 mA; the slope (N, RS) is generic."

@@ -23,7 +23,10 @@ interface PieceFlow {
   phase: number
 }
 interface NetFlow { volt: number | undefined; pieces: PieceFlow[] }
-interface PartPower { ref: string; led: boolean; x: number; y: number; r: number; pins: { v: number; i: number; sign: number }[] }
+type Light = 'red' | 'green' | 'yellow'
+/** The colour is part of the part's name. */
+const lightOf = (id: string): Light => (/wp7113gd/i.test(id) ? 'green' : /wp7113yd/i.test(id) ? 'yellow' : 'red')
+interface PartPower { ref: string; led: Light | null; x: number; y: number; r: number; pins: { v: number; i: number; sign: number }[] }
 
 /** Signed dot velocity in px/s: direction from the sign, speed proportional to |I|, capped at full scale. */
 export function dotVelocity(current: number, fullScale: number): number {
@@ -69,7 +72,7 @@ export class FlowModel {
         return [t && v !== undefined ? { v, i: run.index.get(t.channel)!, sign: t.sign as number } : null]
       })
       if (!pins.length || pins.some((q) => q === null)) return []
-      return [{ ref: p.c.ref, led: p.kind === 'led', x: p.x, y: p.y, r: Math.max(p.box.x1 - p.box.x0, p.box.y1 - p.box.y0) * 0.75 + 14, pins: pins as PartPower['pins'] }]
+      return [{ ref: p.c.ref, led: p.kind === 'led' ? lightOf(p.c.component_id) : null, x: p.x, y: p.y, r: Math.max(p.box.x1 - p.box.x0, p.box.y1 - p.box.y0) * 0.75 + 14, pins: pins as PartPower['pins'] }]
     })
   }
 
@@ -102,7 +105,7 @@ export class FlowModel {
         const light = Math.sqrt(Math.min(1, Math.max(0, i) / LED_FULL))
         if (light < 0.02) continue
         ctx.globalAlpha = light
-        ctx.drawImage(sprites.light, p.x - p.r * 1.4, p.y - p.r * 1.4, p.r * 2.8, p.r * 2.8)
+        ctx.drawImage(sprites.light[p.led], p.x - p.r * 1.4, p.y - p.r * 1.4, p.r * 2.8, p.r * 2.8)
         continue
       }
       const w = this.power(p, t)
@@ -138,7 +141,7 @@ export class FlowModel {
 }
 
 /** Bitmaps, because drawing from a canvas takes a snapshot of it for every one of the thousand dots. */
-export interface Sprites { dot: ImageBitmap; heat: ImageBitmap; light: ImageBitmap }
+export interface Sprites { dot: ImageBitmap; heat: ImageBitmap; light: Record<Light, ImageBitmap> }
 export function makeSprites(): Sprites {
   const radial = (stops: [number, string][]): ImageBitmap => {
     const c = new OffscreenCanvas(64, 64)
@@ -151,7 +154,11 @@ export function makeSprites(): Sprites {
   }
   return {
     dot: radial([[0, 'rgba(255,244,200,1)'], [0.42, 'rgba(240,207,86,1)'], [0.55, 'rgba(240,207,86,.35)'], [1, 'rgba(240,207,86,0)']]),
-    light: radial([[0, 'rgba(255,235,225,1)'], [0.12, 'rgba(255,90,70,.95)'], [0.35, 'rgba(255,45,40,.45)'], [1, 'rgba(255,30,30,0)']]),
+    light: {
+      red: radial([[0, 'rgba(255,235,225,1)'], [0.12, 'rgba(255,90,70,.95)'], [0.35, 'rgba(255,45,40,.45)'], [1, 'rgba(255,30,30,0)']]),
+      green: radial([[0, 'rgba(235,255,230,1)'], [0.12, 'rgba(120,255,90,.95)'], [0.35, 'rgba(60,220,60,.45)'], [1, 'rgba(30,200,40,0)']]),
+      yellow: radial([[0, 'rgba(255,250,225,1)'], [0.12, 'rgba(255,215,60,.95)'], [0.35, 'rgba(255,190,20,.45)'], [1, 'rgba(255,170,0,0)']]),
+    },
     heat: radial([[0, 'rgba(255,140,60,.75)'], [0.45, 'rgba(255,120,50,.35)'], [1, 'rgba(255,110,40,0)']]),
   }
 }

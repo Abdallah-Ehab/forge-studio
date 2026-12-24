@@ -181,6 +181,10 @@ Forge bends the part, colours it by how much of its strength is used, marks the 
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
 doesn't check impacts, heat or loads that last for months, so never rely on it where somebody could get hurt.
 
+**Live with code** in the Circuit tab runs your Arduino program and the circuit side by side, for as long as you like. Press buttons, turn
+knobs, change what a sensor measures, watch displays, and send text to the program while it runs. Fast signals such as `analogWrite` with a
+motor go slower than real time, and Forge shows how much. It needs `arduino-cli`, and works for the Arduino Uno and Nano.
+
 New parts and wires draw themselves while the agent works, and a 3D model that is new to you comes together once. A click
 skips it. The menu at the top sets how much moves on the screen: full, few or no effects.
 
