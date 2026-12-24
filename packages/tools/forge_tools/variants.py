@@ -122,6 +122,7 @@ def cad_offer_variants(ctx: ToolContext, inp: OfferIn) -> VariantsOut:
                 mass=v.mass,
                 holes=part.holes,
                 snaps=part.snaps,
+                mirrored=part.mirrored,
                 edges=part.edges,
                 hollow=part.hollow,
             )

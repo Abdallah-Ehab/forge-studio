@@ -389,7 +389,7 @@ class Ground:
 
     def inside(self, at: list[float] | None = None) -> list[str]:
         """What stands where the machine is."""
-        x, y, turn = at or self.at
+        x, y, turn = at or self.put or self.at
         c, s = cos(turn), sin(turn)
         here = [(x + c * a - s * b, y + s * a + c * b) for a, b in self.outline]
         close = np.hypot(self.middles[:, 0] - x, self.middles[:, 1] - y) < self.reach + self.radii

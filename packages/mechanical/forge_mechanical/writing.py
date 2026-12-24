@@ -15,9 +15,15 @@ def _volume(shape: Shape | None) -> float:
     return float(sum(s.volume for s in shape.solids())) if shape else 0.0
 
 
-def on_face(shape: Shape, letters: Shape, place: np.ndarray, *, raised: bool) -> np.ndarray:
+def on_face(
+    shape: Shape, letters: Shape, place: np.ndarray, *, raised: bool, below: int | None = None
+) -> tuple[np.ndarray, int]:
     """The place of the letters, moved straight out or in until they are on the face again, because the part
-    may have another size now. Refuses it if not all of them have material around or below them."""
+    may have another size now. Refuses it if not all of them have material around or below them.
+
+    Also gives how many faces lie further out there, such as the lid of a hollow box above its floor.
+    With that as `below`, they find their face again however much the part grows. Without it, it is the
+    nearest one."""
     box = letters.bounding_box()
     normal = place[:3, 2]
     level = BEYOND_MM if raised else box.max.Z - BEYOND_MM  # of the face, in the letters
@@ -27,7 +33,10 @@ def on_face(shape: Shape, letters: Shape, place: np.ndarray, *, raised: bool) ->
     if not tops:
         raise ValidationFailed("there is no face any more below the letters")
     out = place.copy()
-    out[:3, 3] += normal * (min(tops, key=lambda t: abs(t - level)) - level)
+    tops.sort(reverse=True)
+    if below is None or below >= len(tops):
+        below = min(range(len(tops)), key=lambda n: abs(tops[n] - level))
+    out[:3, 3] += normal * (tops[below] - level)
 
     whole = _volume(letters)
     share = level / box.max.Z
@@ -45,4 +54,4 @@ def on_face(shape: Shape, letters: Shape, place: np.ndarray, *, raised: bool) ->
                 f"the letters would go in by {level:g} mm, and the part is hollow or ends right behind that. "
                 "Make them less deep, or let them stand out"
             )
-    return out
+    return out, below

@@ -98,7 +98,7 @@ def cad_write_on_part(ctx: ToolContext, inp: WriteIn) -> WriteOut:
         pose = np.eye(4)
         pose[:3, :3] = home[:3, :3].T @ axes
         pose[:3, 3] = spot.point - spot.normal * (BEYOND_MM if inp.raised else depth)
-        pose = on_face(shape, letters, pose, raised=inp.raised)  # tried before anything is saved
+        pose, _ = on_face(shape, letters, pose, raised=inp.raised)  # tried before anything is saved
         ctx.check_cancelled()
 
         parts = {p.id for p in store.list_parts()}

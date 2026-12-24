@@ -585,6 +585,9 @@ class Combined(Model):
     written: bool = Field(
         default=False, description="The second is letters, which stay on their face when a size changes"
     )
+    below: int | None = Field(
+        default=None, description="Letters: how many faces of the first lie further out than theirs"
+    )
 
 
 class Part(Model):

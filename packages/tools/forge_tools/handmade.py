@@ -2,10 +2,11 @@
 Agents write scripts, but they can use these tools too."""
 
 import uuid
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import numpy as np
-from build123d import Vector
+from build123d import Plane, Vector, mirror
+from build123d.topology import Shape
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import EdgeWork, Hollow, Id, Model, Part, PartHole, PartInstance, Side, Stage
 from forge_core.units import Length, LengthVec3, Mass, q
@@ -18,7 +19,7 @@ from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field
 
 from forge_tools.fastenings import BY_HAND, fasten_parts, load_fastenings, set_cuts
-from forge_tools.mechanical import build_part, free_id, part_shape, rebuild, source_of
+from forge_tools.mechanical import PartSource, build_part, free_id, part_shape, rebuild, source_of
 from forge_tools.registry import ToolContext, tool
 
 _BESIDE_MM = 5.0
@@ -264,11 +265,30 @@ def cad_hollow_part(ctx: ToolContext, inp: HollowIn) -> HollowOut:
         _not_bought(part, "it stays as it is")
         if part.piece:
             raise ValidationFailed(f"{part.name} is cut from {part.piece.of!r}; hollow that one out instead")
+        if inp.hollow and part.combined and part.combined.written:
+            raise ValidationFailed(
+                f"hollow out {part.name} before you write on it: take the letters off first"
+            )
         made = rebuild(ctx, part, source_of(store, part).model_copy(update={"hollow": inp.hollow}))
     return HollowOut(part_id=part.id, hollow=inp.hollow, mass=made.part.mass)
 
 
 # --- Mirror --------------------------------------------------------------------------------------
+
+
+def _is_same_mirrored(shape: Shape, axis: Literal["x", "y", "z"]) -> bool:
+    """Stricter than a report on the shape, which overlooks a small hole in a large part."""
+    planes = {"x": Plane.YZ, "y": Plane.XZ, "z": Plane.XY}
+    turned = Plane(shape.bounding_box().center(), x_dir=planes[axis].x_dir, z_dir=planes[axis].z_dir)
+    body: Any = shape
+    common: Any = body & mirror(body, about=turned)
+    volume = sum(s.volume for s in shape.solids())
+    return bool(common) and abs(sum(s.volume for s in common.solids()) - volume) < 0.01 + 1e-7 * volume
+
+
+def _plain(source: PartSource) -> PartSource:
+    """Without the names of its holes, which are new for every copy."""
+    return source.model_copy(update={"holes": [h.model_copy(update={"fastening": ""}) for h in source.holes]})
 
 
 class MirrorIn(Model):
@@ -319,7 +339,7 @@ def assembly_mirror_part(ctx: ToolContext, inp: MirrorIn) -> MirrorOut:
         )
         across = np.eye(4)
         across[k, k], across[k, 3] = -1, 2 * at
-        alike = geometry_report(shape).symmetric_about
+        alike = [axis for axis in geometry_report(shape).symmetric_about if _is_same_mirrored(shape, axis)]
         # Two mirrors in a row are a turn. The second one is the part's own symmetry, or its new mirror image.
         own = np.eye(4)
         if alike:
@@ -355,11 +375,19 @@ def assembly_mirror_part(ctx: ToolContext, inp: MirrorIn) -> MirrorOut:
                 swap: dict[Side, Side] = {"+x": "-x", "-x": "+x"}
                 hollow = hollow.model_copy(update={"open": [swap.get(s, s) for s in hollow.open]})
             change = {"mirrored": not source.mirrored, "holes": holes, "hollow": hollow}
-            taken = {p.id for p in store.list_parts()} | {i.id for i in assembly.instances}
+            source = source.model_copy(update=change)
+            known = {p.id: p for p in store.list_parts()}
+            placed_ids = {i.part_id for i in assembly.instances}
+            taken = {*known, *(i.id for i in assembly.instances)}
             base = f"{part.id[:50]}-mirrored"
-            part_id = next(n for n in (base, *(f"{base}-{m}" for m in range(2, 1000))) if n not in taken)
-            made = build_part(ctx, part_id, f"{part.name}, mirrored", source.model_copy(update=change), None)
-            ctx.emit("cad.part_created", made.part)
+            names = [base, *(f"{base}-{m}" for m in range(2, 1000))]
+            # Taken back and done again, it is the same part again.
+            left = (n for n in names if n in known and n not in placed_ids)
+            part_id = next((n for n in left if _plain(source_of(store, known[n])) == _plain(source)), None)
+            if part_id is None:
+                part_id = next(n for n in names if n not in taken)
+                made = build_part(ctx, part_id, f"{part.name}, mirrored", source, None)
+                ctx.emit("cad.part_created", made.part)
         with store.edit_assembly() as now:
             new = PartInstance(
                 id=free_id(now, part_id), part_id=part_id, transform=from_matrix(across @ place @ own)

@@ -29,6 +29,19 @@
           "title": "Also",
           "type": "array"
         },
+        "below": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Letters: how many faces of the first lie further out than theirs",
+          "title": "Below"
+        },
         "first": {
           "description": "Part whose coordinates and place the combined one has",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
@@ -116,7 +129,8 @@
         "second_instance",
         "held",
         "also",
-        "written"
+        "written",
+        "below"
       ],
       "title": "Combined",
       "type": "object"

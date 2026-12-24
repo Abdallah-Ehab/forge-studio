@@ -184,3 +184,84 @@ def test_combined_parts_are_refused(store: ProjectStore) -> None:
     call(store, "cad_write_on_part", instance_id="hook", point=mm([20, 0, 4]), text="R", size=mm(5))
     with pytest.raises(ValidationFailed, match="Mirror it before"):
         call(store, "assembly_mirror_part", instance_id="hook")
+
+
+# --- What a review found -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("which", ["top", "all"])
+def test_a_rounded_box_really_is_open(store: ProjectStore, which: str) -> None:
+    from build123d import Axis, Vector
+
+    block(store)
+    call(store, "cad_work_edges", part_id="a", edges=[{"kind": "round", "which": which, "size": mm(3)}])
+    call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(2), "open": ["+z"]})
+    line = part_shape(store, "a").intersect(Axis(Vector(1, 1, 0), Vector(0, 0, 1)))
+    heights = sorted(round(v.Z, 3) for e in line.edges() for v in e.vertices())  # pyright: ignore
+    assert heights == [0, 2]
+
+
+@pytest.mark.parametrize("generator", ["tray", "tube"])
+def test_a_part_that_is_thin_already_stays(store: ProjectStore, generator: str) -> None:
+    block(store, generator)
+    with pytest.raises(ValidationFailed, match="can't be hollowed"):
+        call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(1.5)})
+
+
+def test_letters_come_after_hollowing(store: ProjectStore) -> None:
+    block(store)
+    call(store, "cad_write_on_part", instance_id="a", point=mm([0, 0, 30]), text="Sam")
+    with pytest.raises(ValidationFailed, match="before you write on it"):
+        call(
+            store,
+            "cad_hollow_part",
+            part_id=store.load_assembly().instances[0].part_id,
+            hollow={"wall": mm(2)},
+        )
+
+
+@pytest.mark.parametrize("raised", [False, True])
+def test_letters_stay_on_top_of_a_hollow_box_that_grows(store: ProjectStore, raised: bool) -> None:
+    block(store)
+    call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(2)})
+    call(store, "cad_write_on_part", instance_id="a", point=mm([0, 0, 30]), text="Lamp", raised=raised)
+    call(store, "cad_update_part", part_id="a", parameters={"height": mm(90)})
+    made = store.load_part(store.load_assembly().instances[0].part_id).combined
+    assert made and made.place.translation.m_as("mm")[2] == pytest.approx(89.8 if raised else 89.2)
+
+
+@pytest.mark.parametrize("depth", [None, 6])
+def test_a_small_hole_goes_to_the_other_side_too(store: ProjectStore, depth: float | None) -> None:
+    from build123d import Plane, mirror
+
+    sizes = {"length": mm(250), "width": mm(200), "height": mm(10)}
+    call(store, "cad_create_part", part_id="a", name="A", generator="box", parameters=sizes)
+    call(store, "assembly_add_part", id="a", part_id="a", transform={"translation": mm([200, 0, 0])})
+    deep = {"depth": mm(depth)} if depth else {}
+    call(store, "cad_drill_hole", part_id="a", point=mm([100, 70, 10]), diameter=mm(2.5), **deep)
+    out = call(store, "assembly_mirror_part", instance_id="a")
+    assert out["new_part"] is (depth is not None)  # right through, it is the same after it is turned over
+    body: Any = in_place(store, "a")
+    common = mirror(body, about=Plane.YZ) & in_place(store, out["instance_id"])
+    assert volume(common) == pytest.approx(volume(body), abs=0.1)
+
+
+def test_mirrored_again_after_undo_it_is_the_same_part(store: ProjectStore) -> None:
+    hook(store)
+    call(store, "cad_drill_hole", part_id="hook", point=mm([30, 5, 4]), diameter=mm(5))
+    made = [call(store, "assembly_mirror_part", instance_id="hook")]
+    call(store, "assembly_remove", kind="instance", id=made[0]["instance_id"])
+    made.append(call(store, "assembly_mirror_part", instance_id="hook"))
+    assert made[0] == made[1]
+    assert len(store.list_parts()) == 2
+    assert call(store, "assembly_mirror_part", instance_id="hook")["part_id"] == "hook-mirrored-2"
+
+
+def test_a_version_of_a_mirrored_part_is_mirrored(store: ProjectStore) -> None:
+    hook(store)
+    twin = call(store, "assembly_mirror_part", instance_id="hook")["part_id"]
+    longer = {"id": "long", "title": "Long", "script": HOOK.replace("40", "50")}
+    shorter = {"id": "short", "title": "Short", "parameters": {"length": mm(30)}}
+    offer = call(store, "cad_offer_variants", part_id=twin, variants=[longer, shorter])["offer"]
+    call(store, "cad_pick_variant", part_id=twin, offer_id=offer["id"], variant_id="long")
+    assert ends(part_shape(store, twin))[0] == pytest.approx(-50)

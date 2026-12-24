@@ -132,6 +132,8 @@ export interface Combined {
   also: PartInstance[];
   /** The second is letters, which stay on their face when a size changes */
   written: boolean;
+  /** Letters: how many faces of the first lie further out than theirs */
+  below: number | null;
 }
 
 /** A parts-library entry. */

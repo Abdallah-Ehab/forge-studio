@@ -402,6 +402,8 @@ def test_a_box_around_or_onto_the_machine(car: Car) -> None:
     # Also when the machine is put back to a start where a box stands now.
     out = car.run(1, 6, 6, moments=[moment(0.5, floor__b_x=0), moment(0.6, floor__restart=True)])
     assert out["drive"]["put_onto"] == ["b"]
+    out = car.run(1, 6, 6, moments=[moment(0.5, floor__restart=True, floor__b_x=0)])
+    assert out["drive"]["put_onto"] == ["b"]
 
 
 def test_a_swivel_caster_is_not_a_wheel(car: Car) -> None:
