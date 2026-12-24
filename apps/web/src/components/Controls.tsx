@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import type { Control, ControlValue, PinSetting } from '@/lib/bench'
 import { prettyUnit, sig } from '@/lib/units'
 import { Segmented } from './ui'
@@ -14,7 +14,7 @@ export function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => v
       <div className="grid gap-1.5 text-sm">
         <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}</span></span>
         <Segmented label={name} value={pin.level} onChange={(level) => set({ ...pin, level })}
-          options={[{ value: 'off', label: 'Input' }, { value: 'pullup', label: 'Pull-up' }, { value: 'low', label: 'Low' }, { value: 'high', label: 'High' }, { value: 'pwm', label: 'PWM' }]} />
+          options={[{ value: 'off', label: 'Input' }, { value: 'pullup', label: 'Pull-up' }, { value: 'low', label: 'Low' }, { value: 'high', label: 'High' }, { value: 'pwm', label: 'PWM' }]} small />
         {pin.level === 'pwm' && <Slider label={`${name} duty`} value={pin.duty * 100} min={1} max={99} unit="%" onChange={(v) => set({ ...pin, duty: v / 100 })} />}
       </div>
     )
@@ -54,6 +54,9 @@ function Hold({ label, text = 'Hold', lit = false, set }: { label: string; text?
   const down = useRef(false)
   const press = () => { if (!down.current) { down.current = true; set(true) } }
   const release = () => { if (down.current) { down.current = false; set(false) } }
+  const last = useRef(release)
+  last.current = release
+  useEffect(() => () => last.current(), [])
   return (
     <button className={`btn touch-none justify-center px-1 select-none ${lit ? 'btn-on' : ''}`} aria-label={`Hold ${label}`} title="Pressed only while you hold it"
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); press() }} onPointerUp={release} onPointerCancel={release} onBlur={release}

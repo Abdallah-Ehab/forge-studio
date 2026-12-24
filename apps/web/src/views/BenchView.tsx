@@ -35,6 +35,8 @@ const isPwm = (v: ControlValue) => typeof v === 'object' && v.level === 'pwm'
 const CHANGE_AT = 0.1 // like the server: controls move after this share of a run
 const LENGTHS = [5, 20, 100, 500]
 let runs = 0
+/** By project: changes that are on their way although nobody looks at the circuit any more. */
+const leaving = new Map<string, Promise<unknown>>()
 
 /** Talks to the server. While one run is busy, only the newest value of each control waits. */
 function useBench(projectId: string) {
@@ -73,9 +75,29 @@ function useBench(projectId: string) {
     setShown((old) => old && { ...old, done: run.frames ? done : old.done })
 
   }, [])
-  useEffect(() => { alive.current = true; return () => { alive.current = false; live.current?.stop(); live.current = null; benchPlayback.live = null; benchPlayback.setRun(undefined) } }, [])
+  /** Sends what still waits, without waiting for an answer: nothing that the user did may get lost. */
+  const leave = useCallback((closing: boolean) => {
+    const { operations, changes, duration } = queue.current
+    queue.current = { operations: [], changes: new Map(), duration: null, wanted: false, power: false }
+    const calls: [string, object][] = []
+    if (operations.length) calls.push(['bench_edit', { operations }])
+    if (changes.size || duration !== null) calls.push(['bench_simulate', {
+      changes: [...changes].map(([control, value]) => ({ control, value })), ...(duration === null ? {} : { duration: { value: duration, unit: 'ms' } }),
+    }])
+    if (!calls.length) return
+    const sent = Promise.allSettled([leaving.get(projectId), ...calls.map(([tool, args]) => api.callTool(projectId, tool, args, closing))])
+    leaving.set(projectId, sent)
+    void sent.then(() => { if (leaving.get(projectId) === sent) leaving.delete(projectId) })
+  }, [projectId])
+  useEffect(() => {
+    alive.current = true
+    const closing = () => leave(true)
+    window.addEventListener('pagehide', closing)
+    return () => { alive.current = false; window.removeEventListener('pagehide', closing); leave(false); live.current?.stop(); live.current = null; benchPlayback.live = null; benchPlayback.setRun(undefined) }
+  }, [leave])
 
   const pump = useCallback(async () => {
+    if (!alive.current) return leave(false) // a held button is let go when it disappears
     if (running.current) return
     running.current = true
     setBusy(true)
@@ -132,7 +154,7 @@ function useBench(projectId: string) {
     }
     running.current = false
     if (alive.current) setBusy(false)
-  }, [projectId])
+  }, [projectId, leave])
 
   /** The first board whose code Forge can run, if there is any. Its pins do what the code says. */
   const startCode = useCallback((ref: string) => {
@@ -256,6 +278,7 @@ function useBench(projectId: string) {
   const open = useCallback(async (reset: boolean) => {
     stopLive()
     try {
+      await leaving.get(projectId)
       const next = (await api.callTool(projectId, 'bench_open', { reset })) as Bench
       if (!alive.current) return
       setBench(next)

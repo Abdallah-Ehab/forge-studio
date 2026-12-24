@@ -73,6 +73,31 @@ test('the live circuit reacts to its switch and sliders', async ({ page }) => {
   await page.keyboard.up('Space')
   await expect(button).toHaveAttribute('aria-pressed', 'false')
   await expect(current).not.toContainText(/\d mA/)
+  await page.reload() // letting go is saved too, and the next test starts from here
+  await openCircuit(page)
+  await expect(bench).toHaveAttribute('data-busy', 'false')
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('changes that still wait are saved when the user leaves', async ({ page }) => {
+  await page.goto(`${BASE}/?project=button-light`)
+  await openCircuit(page)
+  const button = page.locator('[data-ref=SW1]')
+  const bench = page.getByTestId('bench')
+  await expect(bench).toHaveAttribute('data-busy', 'false')
+  // Every simulation takes long, so that the second change has to wait.
+  await page.route('**/tools/bench_simulate', async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue().catch(() => undefined) })
+  await button.click()
+  await page.getByRole('slider', { name: /^PS1/ }).fill('9')
+  await openTab(page, 'Requirements') // before the first one has finished
+  await openCircuit(page)
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('slider', { name: /^PS1/ })).toHaveValue('9')
+  await page.unroute('**/tools/bench_simulate')
+  await page.getByRole('button', { name: 'Throw away' }).click()
+  await page.getByRole('button', { name: 'Throw away my changes?' }).click()
+  await expect(button).toHaveAttribute('aria-pressed', 'false')
+  await expect(bench).toHaveAttribute('data-busy', 'false')
 })
 
 test('the live circuit drives a motor from controller pins', async ({ page }) => {

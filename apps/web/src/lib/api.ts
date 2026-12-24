@@ -28,11 +28,11 @@ export interface DecisionBody {
 export class Api {
   constructor(private readonly fetcher: Fetcher = (p, i) => fetch(p, i)) {}
 
-  private async req<T>(path: string, body?: unknown): Promise<T> {
+  private async req<T>(path: string, body?: unknown, keepalive = false): Promise<T> {
     let res: Response
     try {
       res = await this.fetcher(path, body === undefined ? undefined : {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(keepalive ? { keepalive } : {}),
       })
     } catch {
       throw new ApiError(0, 'Unreachable', 'Forge isn’t reachable. Check that `forge serve` is running.')
@@ -64,8 +64,9 @@ export class Api {
   startExample(id: string): Promise<Project> { return this.req(`/api/examples/${encodeURIComponent(id)}`, {}) }
   project(id: string): Promise<Project> { return this.req(`/api/projects/${encodeURIComponent(id)}`) }
   tools(): Promise<ToolSpec[]> { return this.req('/api/tools') }
-  callTool(id: string, name: string, args: unknown): Promise<unknown> {
-    return this.req(`/api/projects/${encodeURIComponent(id)}/tools/${name}`, args)
+  /** `keepalive` is for a call while the page is closing: the browser then sends it all the same. */
+  callTool(id: string, name: string, args: unknown, keepalive = false): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/tools/${name}`, args, keepalive)
   }
   decide(id: string, gate: Gate, body: DecisionBody): Promise<unknown> {
     return this.req(`/api/projects/${encodeURIComponent(id)}/gates/${gate}/decision`, body)
