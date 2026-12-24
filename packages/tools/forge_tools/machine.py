@@ -530,14 +530,14 @@ def machine_of(
             continue
         works.remove(link)
         problems.append(
-            f"{link.ref} has nothing to look at until the machine stands on a floor (machine_floor)"
+            f"{link.ref} has nothing to look at until the machine stands on a floor"
         )
     spots = dict[Ref, Eye]()
     for link in [x for x in works if isinstance(x, LineLink)]:
         if ground is None:
             works.remove(link)
             problems.append(
-                f"{link.ref} has nothing to look at until the machine stands on a floor (machine_floor)"
+                f"{link.ref} has nothing to look at until the machine stands on a floor"
             )
             continue
         spots[link.ref] = spot = spot_of(assembly, link.ref, link.instance_id, link.point)
@@ -886,7 +886,7 @@ class MachineOut(Model):
     assumptions: list[str]
     floor: FloorOut | None = Field(default=None, description="For a machine on wheels")
     floor_revision: str = Field(
-        description="Of the floor in the project. Give it to machine_floor, so that nobody else's change is lost"
+        description="Of the floor in the project. With it, machine_floor doesn't overwrite somebody else's change"
     )
 
 
