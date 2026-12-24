@@ -27,6 +27,7 @@ from forge_core.schemas import (
 )
 from forge_core.store import ProjectStore
 from forge_core.units import Length, Quantity, q
+from forge_mechanical.edges import work_edges
 from forge_mechanical.enclosure import BASE, LID
 from forge_mechanical.fastening import Fastening, turn_to
 from forge_mechanical.geometry import mm_vector, to_matrix
@@ -46,6 +47,7 @@ from forge_tools.mechanical import (
     given_mass,
     part_shape,
     rebuild,
+    shape_checks,
 )
 from forge_tools.registry import ToolContext, tool
 
@@ -281,6 +283,7 @@ def _make(ctx: ToolContext, whole: Part, plan: SplitPlan) -> list[str]:
             material=whole.material,
             holes=[*_pin_holes(whole.id, plan, number), *kept],
             snaps=old.snaps if old else [],
+            edges=old.edges if old else [],
             piece=Piece(
                 of=whole.id,
                 number=number,
@@ -439,20 +442,19 @@ def print_join_part(ctx: ToolContext, inp: PartIn) -> SplitOut:
                     i.part_id = part.id
         save_fastenings(store, [f for f in load_fastenings(store) if f.id not in own])
         for piece in pieces:  # holes of joints that are undone must not come back with the next split
-            piece.holes, piece.snaps = [], []
+            piece.holes, piece.snaps, piece.edges = [], [], []
             store.save_part(piece)
     ctx.emit("assembly.changed", store.load_assembly())
     return SplitOut(pieces=[], pin=None, notes=[])
 
 
-def _follow_whole(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[], None] | None:
-    """When a split part changes, its pieces are cut again, at the same share of its length."""
+def _cut_again(ctx: ToolContext, old: Part, shape: Shape) -> SplitPlan | None:
+    """How the pieces of this part are cut when it gets a new shape: at the same share of its length."""
     store = ctx.project
     pieces = _pieces(store, old.id)
     if not pieces or pieces[0].piece is None:
         return None
     first = pieces[0].piece
-    shape = build_shape(ctx, source).shape
     was, now = extent(part_shape(store, old.id), first.axis), extent(shape, first.axis)
     scale = (now[1] - now[0]) / (was[1] - was[0])
     cuts = [
@@ -465,6 +467,23 @@ def _follow_whole(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[
     plan = plan_split(
         shape, first.axis, cuts, material.clearance.m_as("mm"), material.min_wall.m_as("mm"), pin
     )
+    for piece, (low, high) in zip(pieces, plan.bounds, strict=True):
+        if piece.edges:
+            try:
+                work_edges(slab(shape, first.axis, low, high), piece.edges)
+            except ValidationFailed as exc:
+                raise Conflict(f"the edges of {piece.name} can't be made again: {exc.message}") from exc
+    return plan
+
+
+def _follow_whole(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[], None] | None:
+    """When a split part changes, its pieces are cut again."""
+    store = ctx.project
+    if not _pieces(store, old.id):
+        return None
+    plan = _cut_again(ctx, old, build_shape(ctx, source).shape)
+    if plan is None:
+        return None
 
     def cut_again() -> None:
         whole = store.load_part(old.id)
@@ -483,4 +502,9 @@ def _follow_whole(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[
     return cut_again
 
 
+def _check_whole(ctx: ToolContext, part: Part, shape: Shape) -> None:
+    _cut_again(ctx, part, shape)
+
+
 followers.append(_follow_whole)
+shape_checks.append(_check_whole)

@@ -1,5 +1,213 @@
 {
   "$defs": {
+    "Joint": {
+      "additionalProperties": false,
+      "description": "A connection between instances, or (gear, screw, belt) a coupling between two joints.",
+      "properties": {
+        "axis": {
+          "description": "Unit vector, in the assembly frame at the home pose",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Axis",
+          "type": "array"
+        },
+        "backlash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Couplings: play at the output, an angle for gear and belt, a length for screw"
+        },
+        "child": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instance id; required unless this is a coupling",
+          "title": "Child"
+        },
+        "damping": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "driven_joint_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Couplings: the output joint",
+          "title": "Driven Joint Id"
+        },
+        "driver_joint_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Couplings: the input joint",
+          "title": "Driver Joint Id"
+        },
+        "efficiency": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Efficiency",
+          "type": "number"
+        },
+        "friction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dry friction torque or force"
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "revolute",
+            "prismatic",
+            "fixed",
+            "gear",
+            "screw",
+            "belt"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lead": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Quantity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "screw: travel per driver revolution"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JointLimits"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "origin": {
+          "$ref": "#/$defs/QuantityVec3",
+          "description": "Point on the axis, in the assembly frame at the home pose"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Instance id; None means the ground",
+          "title": "Parent"
+        },
+        "ratio": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "gear, belt: driver speed / driven speed; negative reverses direction",
+          "title": "Ratio"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "parent",
+        "child",
+        "origin",
+        "axis",
+        "limits",
+        "damping",
+        "friction",
+        "driver_joint_id",
+        "driven_joint_id",
+        "ratio",
+        "lead",
+        "backlash",
+        "efficiency"
+      ],
+      "title": "Joint",
+      "type": "object"
+    },
+    "JointLimits": {
+      "additionalProperties": false,
+      "description": "Travel limits: angles for revolute joints, lengths for prismatic ones.",
+      "properties": {
+        "lower": {
+          "$ref": "#/$defs/Quantity"
+        },
+        "upper": {
+          "$ref": "#/$defs/Quantity"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "title": "JointLimits",
+      "type": "object"
+    },
     "PartInstance": {
       "additionalProperties": false,
       "properties": {
@@ -115,9 +323,31 @@
       "title": "First",
       "type": "string"
     },
+    "first_instance": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Where the first was in the assembly",
+      "title": "First Instance"
+    },
     "gap": {
       "$ref": "#/$defs/Quantity",
       "description": "Room that a cut leaves around the second"
+    },
+    "held": {
+      "description": "Fixed joints between the two, which come back with take apart",
+      "items": {
+        "$ref": "#/$defs/Joint"
+      },
+      "title": "Held",
+      "type": "array"
     },
     "kept": {
       "description": "The second is still in the assembly as well",
@@ -132,6 +362,19 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
       "title": "Second",
       "type": "string"
+    },
+    "second_instance": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Second Instance"
     },
     "way": {
       "description": "cut: the first without the second. overlap: what both share",
@@ -151,6 +394,9 @@
     "place",
     "gap",
     "kept",
+    "first_instance",
+    "second_instance",
+    "held",
     "also"
   ],
   "title": "Combined",

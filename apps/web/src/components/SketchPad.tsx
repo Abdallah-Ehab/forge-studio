@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { between, crosses, drawable, pathOf, toSvg, type Outline, type Point } from '@/lib/sketch'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { between, crosses, drawable, layers, pathOf, toSvg, type Outline, type Point } from '@/lib/sketch'
 
 /** `outlines` and `size` are for drawing on. `inner` is how far from the left edge it begins. */
 export interface Sketch { svg: string; width: number; spin: boolean; inner: number; outlines: Outline[]; size: number }
@@ -66,11 +66,12 @@ export function SketchPad({ start, onDone, onClose }: { start: Sketch | null; on
     setChosen(null)
   }
   const ready = drawable(outlines)
+  const drawn = useMemo(() => layers(outlines), [outlines])
   const wrong = ready.some(crosses) ? 'The line crosses itself. Drag a point until it doesn’t.' : null
   const use = () => {
     const box = shape.current!.getBBox() // curves go a little beyond their points
     const round = (v: number) => Math.round(v * 100) / 100
-    onDone({ svg: toSvg(outlines, size), width: round(box.width), spin, inner: Math.max(0, round(box.x)), outlines, size })
+    onDone({ svg: toSvg(outlines, size, spin, box), width: round(box.width), spin, inner: Math.max(0, round(box.x)), outlines, size })
   }
   const px = (p: Point): Point => [p[0], size - p[1]]
   const lines = Array.from({ length: 21 }, (_, i) => (i * size) / 20)
@@ -86,8 +87,10 @@ export function SketchPad({ start, onDone, onClose }: { start: Sketch | null; on
         <svg ref={sheet} data-testid="sketch-sheet" viewBox={`0 0 ${size} ${size}`} className="aspect-square h-[min(78vh,640px)] max-w-full shrink-0 cursor-crosshair touch-none rounded border border-edge bg-screen"
           onPointerDown={down} onPointerMove={move} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>
           {lines.map((v, i) => <path key={v} d={`M${v} 0 V${size} M0 ${v} H${size}`} className={i % 2 ? 'stroke-edge/40' : 'stroke-edge'} strokeWidth={size / 800} fill="none" />)}
-          <g ref={shape}>{ready.map((o, i) => <path key={i} d={pathOf(o, px)} className="fill-beam/20 stroke-none" />)}</g>
-          {outlines.map((o, i) => <path key={i} d={pathOf(o, px)} fill="none" className={i === active ? 'stroke-beam' : 'stroke-soft'} strokeWidth={size / 300} />)}
+          <mask id="sketch-holes">{drawn.map((l, i) => <path key={i} d={pathOf(l.outline, px, spin)} fill={l.hole ? 'black' : 'white'} />)}</mask>
+          <rect width={size} height={size} mask="url(#sketch-holes)" className="fill-beam/20" />
+          <g ref={shape}>{drawn.filter((l) => !l.hole).map((l, i) => <path key={i} d={pathOf(l.outline, px, spin)} fill="none" />)}</g>
+          {outlines.map((o, i) => <path key={i} d={pathOf(o, px, spin)} fill="none" className={i === active ? 'stroke-beam' : 'stroke-soft'} strokeWidth={size / 300} />)}
           {spin && <path d={`M0 0 V${size}`} className="stroke-warn" strokeWidth={size / 120} strokeDasharray={`${size / 40} ${size / 80}`} />}
           {now.points.map((p, i) => <circle key={i} cx={p[0]} cy={size - p[1]} r={size / 90} className={i === chosen ? 'fill-warn' : 'fill-ink'} />)}
         </svg>

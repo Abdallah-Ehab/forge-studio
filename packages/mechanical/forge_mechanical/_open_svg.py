@@ -11,8 +11,8 @@ def build(width: float = 50.0, thickness: float = 3.0, wall: float = 0.0, base: 
         raise ValueError("width goes from 1 to 2000 mm, and thickness from 0.1 to 500 mm")
     if not 0 <= wall <= width / 4 or not 0 <= base <= 100:
         raise ValueError("wall goes from 0 to a quarter of the width, and base from 0 to 100 mm")
-    area = drawn_area("/job/input")
-    area = area.scale(width / area.bounding_box().size.X)
+    area, drawn, _ = drawn_area("/job/input")
+    area = area.scale(width / drawn)
     middle = area.bounding_box().center()
     area = area.moved(Location((-middle.X, -middle.Y, 0)))
     if wall:

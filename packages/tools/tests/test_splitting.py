@@ -9,6 +9,7 @@ from forge_core import workflow
 from forge_core.errors import Conflict, ValidationFailed
 from forge_core.schemas import Gate
 from forge_core.store import ProjectStore, Workspace
+from forge_core.units import q
 from forge_tools import ToolContext, call_tool
 from forge_tools.mechanical import mechanical_design_hash, part_shape
 
@@ -165,3 +166,30 @@ def test_own_cuts_and_refusals(store: ProjectStore, call: Call, printer: None) -
 def test_needs_a_printer(call: Call) -> None:
     with pytest.raises(ValidationFailed, match="choose a printer and a material first"):
         call("print_plan_split", part_id="bar")
+
+
+def test_a_refused_size_changes_nothing_behind_it(store: ProjectStore, call: Call, printer: None) -> None:
+    """The bar is part of a combined one, and that is split. The refusal comes before anything is saved."""
+    call("assembly_remove", kind="instance", id="high")
+    call("cad_create_part", part_id="knob", name="Knob", generator="cylinder",
+         parameters={"diameter": mm(10), "height": mm(20)})  # fmt: skip
+    call("assembly_add_part", id="knob", part_id="knob", transform={"translation": at(20, 0, 15)})
+    call("cad_combine_parts", first="low", second="knob", way="join")
+    pieces = call("print_split_part", part_id="bar-joined")["pieces"]
+    call("cad_set_dimensions", part_id="bar", values={"length": mm(320)})
+    before = {p: volume(store, p) for p in ["bar", "bar-joined", *pieces]}
+    with pytest.raises((Conflict, ValidationFailed)):
+        call("cad_set_dimensions", part_id="bar", values={"length": mm(25)})
+    assert {p: volume(store, p) for p in before} == before
+    assert store.load_part("bar").parameters["length"] == q("320 mm")
+
+
+def test_rounded_edges_of_a_piece_stay(store: ProjectStore, call: Call, printer: None) -> None:
+    first = call("print_split_part", part_id="bar")["pieces"][0]
+    call("cad_work_edges", part_id=first, edges=[{"kind": "round", "which": "top", "size": mm(3)}])
+    call("cad_set_dimensions", part_id="bar", values={"length": mm(301)})
+    assert len(store.load_part(first).edges) == 1
+    before = volume(store, "bar", first)
+    with pytest.raises((Conflict, ValidationFailed)):  # 3 mm don't fit any more
+        call("cad_set_dimensions", part_id="bar", values={"width": mm(5)})
+    assert volume(store, "bar", first) == before

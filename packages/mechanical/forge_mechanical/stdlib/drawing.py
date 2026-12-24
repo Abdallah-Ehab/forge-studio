@@ -3,6 +3,7 @@ sandbox; see forge_mechanical/imported.py."""
 
 import re
 from io import StringIO
+from math import isfinite
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
@@ -30,10 +31,23 @@ def _painted(faces: list[Any]) -> Any:
 def _outlined(wires: list[Any]) -> Any:
     """For drawings with lines only: a closed line is an edge of the part, and one inside it is a hole."""
     area: Any = Sketch()
+    done: list[tuple[Any, Any, bool]] = []  # from large to small: the face, its box, and whether it's a hole
     for face in sorted((Face(w) for w in wires if w.is_closed), key=lambda f: -f.area):
-        inside = area.faces() and any(f.is_inside(face.center()) for f in area.faces())
-        area = area - face if inside else area + face
+        box = face.bounding_box()
+        near = [(f, hole) for f, b, hole in done if _touch(b, box)]
+        edge = [face.outer_wire().position_at(n / 8) for n in range(8)]
+        around = next((hole for f, hole in reversed(near) if all(f.is_inside(p) for p in edge)), None)
+        if around is None:
+            hole = any(not h and f.is_inside(face.center()) for f, h in near)
+        else:
+            hole = not around
+        area = area - face if hole else area + face
+        done.append((face, box, hole))
     return area
+
+
+def _touch(a: Any, b: Any) -> bool:
+    return a.min.X <= b.max.X and b.min.X <= a.max.X and a.min.Y <= b.max.Y and b.min.Y <= a.max.Y
 
 
 def _is_zero(value: str) -> bool:
@@ -70,8 +84,11 @@ def _visible(data: bytes) -> StringIO:
     return StringIO(ElementTree.tostring(root, encoding="unicode"))
 
 
-def drawn_area(path: str | Path) -> Any:
-    shapes = import_svg(_visible(Path(path).read_bytes()))
+def drawn_area(path: str | Path) -> tuple[Any, float, float]:
+    """What is drawn, how wide it is, and where its left side is. For a drawing made in Forge that is without
+    its holes, so that one at the edge changes neither."""
+    data = Path(path).read_bytes()
+    shapes = import_svg(_visible(data))
     if len(shapes) > _MOST_SHAPES:
         raise ValueError(f"the drawing has {len(shapes)} shapes, and {_MOST_SHAPES} is the most")
     faces = [s for s in shapes if isinstance(s, Face)]
@@ -81,4 +98,12 @@ def drawn_area(path: str | Path) -> Any:
             "there is no filled shape and no closed line in this drawing. Letters must be turned into paths "
             "first, in the drawing program"
         )
-    return area
+    box = area.bounding_box()
+    try:
+        given = ElementTree.fromstring(data).attrib
+        width, left = float(given["data-width"]), float(given["data-left"])
+        if width >= box.size.X * 0.99 and isfinite(width) and isfinite(left):
+            return area, width, left
+    except (KeyError, ValueError):
+        pass
+    return area, box.size.X, box.min.X

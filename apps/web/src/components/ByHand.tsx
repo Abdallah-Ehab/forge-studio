@@ -142,7 +142,7 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
         </select></label>
       {g && <p className="mt-1.5 text-soft">{g.description}</p>}
       {drawn && sketch && <div className="mt-3 w-40 rounded border border-edge bg-screen [&>svg]:stroke-beam" aria-label="Your drawing" role="img">
-        <svg viewBox={`0 0 ${sketch.size} ${sketch.size}`}>{drawable(sketch.outlines).map((o, i) => <path key={i} d={pathOf(o, ([x, y]) => [x, sketch.size - y])} fill="none" strokeWidth={sketch.size / 80} />)}</svg></div>}
+        <svg viewBox={`0 0 ${sketch.size} ${sketch.size}`}>{drawable(sketch.outlines).map((o, i) => <path key={i} d={pathOf(o, ([x, y]) => [x, sketch.size - y], sketch.spin)} fill="none" strokeWidth={sketch.size / 80} />)}</svg></div>}
       {drawn && <button type="button" className="btn mt-3 self-start" onClick={() => setDrawing(true)}>{sketch ? 'Change the drawing…' : 'Draw…'}</button>}
       {drawing && <SketchPad start={sketch} onClose={() => setDrawing(false)} onDone={(s) => {
         setSketch(s)

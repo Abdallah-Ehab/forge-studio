@@ -123,6 +123,11 @@ export interface Combined {
   gap: Quantity;
   /** The second is still in the assembly as well */
   kept: boolean;
+  /** Where the first was in the assembly */
+  first_instance: string | null;
+  second_instance: string | null;
+  /** Fixed joints between the two, which come back with take apart */
+  held: Joint[];
   /** More copies of the second, with their places in the coordinates of the first */
   also: PartInstance[];
 }

@@ -167,3 +167,12 @@ def test_behind_a_buck_converter_a_board_takes_less(store: ProjectStore, chip: s
     draws = out["boards"][0]["awake"]["value"]
     assert draws == pytest.approx(50 * 5 / 9 / (0.8 if chip.endswith("5.0") else 0.73), rel=0.03)
     assert any(f"draws about {draws:.3g} mA of this" in a for a in out["advice"]), out["advice"]
+
+
+def test_a_motor_driver_feeds_the_board_too(store: ProjectStore) -> None:
+    fill(store, {"BT1": NINE, "U2": ("l298n-module", None), "U1": UNO},
+         {"PLUS": "BT1.V+ U2.+12V", "GND": "BT1.V- U2.GND U1.GND", "FIVE": "U2.+5V U1.5V"})  # fmt: skip
+    out = life(store)
+    assert [b["ref"] for b in out["boards"]] == ["U1"]
+    assert not any("isn't powered" in w for w in out["warnings"])
+    assert out["average_current"]["value"] > 90  # 50 mA for each of the two boards

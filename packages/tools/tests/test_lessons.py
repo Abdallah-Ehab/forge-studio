@@ -4,13 +4,14 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from forge_core.store import ProjectStore, Workspace
 from forge_tools import ToolContext, call_tool
 from forge_tools.bench import replace_draft
 from forge_tools.coderuns import RUNNER
 from forge_tools.examples import build
-from forge_tools.lessons import _Lesson, _State, lessons
+from forge_tools.lessons import _flashes, _Lesson, _State, lessons
 
 EVERY = list(lessons().values())
 CAN_RUN = (
@@ -97,3 +98,47 @@ def test_the_answer_can_be_undone_and_never_replaces_the_program(tmp_path: Path)
 def test_other_projects_have_no_lesson(tmp_path: Path) -> None:
     store = Workspace(tmp_path / "projects").create("Mine")
     assert call(store, "lesson_check", check=True)["lesson"] is None
+
+
+def step_one(lesson: str, **nets: str) -> _State:
+    return lessons()[lesson].steps[0].show.model_copy(update={"nets": nets})
+
+
+@pytest.mark.parametrize(
+    ("lesson", "nets", "right"),
+    [
+        ("blink", {"A": "U1.5V R1.1", "B": "R1.2 D1.A", "GND": "U1.GND D1.K"}, False),
+        ("blink", {"A": "U1.D8 R1.1", "B": "R1.2 D1.A", "GND": "U1.GND D1.K"}, False),
+        ("blink", {"A": "U1.D9 D1.A", "B": "D1.K R1.1", "GND": "U1.GND R1.2"}, True),
+        ("ask-button", {"A": "U1.D2 SW1.1", "GND": "U1.GND D1.K"}, False),
+        ("ask-button", {"A": "U1.D2 SW1.1", "B": "U1.5V SW1.2", "GND": "U1.GND D1.K"}, False),
+        ("ask-button", {"A": "U1.D2 SW1.2", "GND": "U1.GND D1.K SW1.1"}, True),
+        ("transistor", {"5V": "PS1.V+ R1.1", "A": "R1.2 D1.A", "B": "D1.K Q1.B", "GND": "PS1.V-"}, False),
+        ("transistor", {"5V": "PS1.V+ R1.1", "A": "R1.2 D1.A Q1.C", "GND": "PS1.V- Q1.E"}, False),
+        ("melody", {"A": "R1.2 BZ1.+", "GND": "U1.GND"}, False),
+        ("melody", {"A": "U1.D8 BZ1.-", "B": "BZ1.+ R1.1", "GND": "U1.GND R1.2"}, True),
+    ],
+)
+def test_the_wiring_must_be_right_before_the_program(
+    tmp_path: Path, lesson: str, nets: dict[str, str], right: bool
+) -> None:
+    store = start(tmp_path, lesson)
+    put(store, step_one(lesson, **nets))
+    out = call(store, "lesson_check", check=True)
+    assert (out["done"] == 1) is right and bool(out["missing"]) is not right
+
+
+def test_a_flash_that_nobody_can_see_does_not_count() -> None:
+    def seen(*parts: tuple[float, float]) -> int:
+        """Each part is a time in s and a current in mA."""
+        at, axis, values = 0.0, [], []
+        for long, amps in parts:
+            axis += [at, at + long - 1e-7]
+            values += [amps / 1000] * 2
+            at += long
+        return _flashes(np.array(axis), np.array(values))
+
+    assert seen(*[(0.5, 10), (0.5, 0)] * 5) == 5
+    assert seen(*[(0.5, 10), (4e-6, 0)] * 5) == 1  # without the second delay
+    assert seen(*[(4e-6, 10), (0.5, 0)] * 5) == 0  # without the first one
+    assert seen((0.5, 0), (0.5, 10), (1e-5, 0), (1e-5, 10), (0.5, 0), (0.5, 10)) == 2

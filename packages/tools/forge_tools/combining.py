@@ -42,6 +42,7 @@ from forge_tools.mechanical import (
     part_shape,
     places_of,
     rebuild,
+    shape_checks,
     source_of,
 )
 from forge_tools.registry import ToolContext, tool
@@ -99,6 +100,17 @@ def _held_by(assembly: Assembly, gone: PartInstance, other: Id) -> list[str]:
 
 def _between(j: Joint, a: Id, b: Id) -> bool:
     return j.kind == "fixed" and {j.parent, j.child} == {a, b}
+
+
+def _join_again(assembly: Assembly, made: Combined, first: Id, back_as: dict[Id, Id]) -> None:
+    """The fixed joints between the parts, which went away when they became one."""
+    if made.first_instance != first:
+        return  # a copy of the combined part, which never had them
+    names = {**back_as, first: first}
+    for j in made.held:
+        new = j.model_copy(update={"parent": names[j.parent or first], "child": names[j.child or first]})
+        if not any(x.id == j.id or x.child == new.child for x in assembly.joints):
+            assembly.joints.append(new)
 
 
 def _refuse_joined(store: ProjectStore, instances: list[PartInstance], parts: dict[Id, Part]) -> None:
@@ -159,7 +171,7 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
         for part in (a, b):
             if part.piece:
                 raise ValidationFailed(f"{part.name} is a piece of a split part; put that together first")
-        if a.id in (BASE, LID) and load_contents(store):
+        if (a.id in (BASE, LID) or (b.id in (BASE, LID) and not inp.keep)) and load_contents(store):
             raise ValidationFailed("the case is made and checked from its own sizes, so it can't be combined")
         copies = [i for i in assembly.instances if i.part_id == b.id and i.id not in (first.id, second.id)]
         copies = copies if inp.copies else []
@@ -171,11 +183,17 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
                         f"{', '.join(held)} hold on to {b.name}; move them to {a.name} first"
                     )
 
+        between = [second.id, *(i.id for i in copies)]
+        held_joints = [j for j in assembly.joints if any(_between(j, first.id, x) for x in between)]
+        held_joints = [] if inp.keep else held_joints
+
         def seen_from_first(i: PartInstance) -> Transform:
             return from_matrix(np.linalg.inv(to_matrix(first.transform)) @ to_matrix(i.transform))
 
         combined = Combined(
             way=inp.way, first=a.id, second=b.id, place=seen_from_first(second), gap=inp.gap, kept=inp.keep,
+            held=held_joints,
+            first_instance=first.id, second_instance=second.id,
             also=[PartInstance(id=i.id, part_id=b.id, transform=seen_from_first(i)) for i in copies],
         )  # fmt: skip
         live, base, number = live_parts(store), f"{a.id}-{_ENDING[inp.way]}", 1
@@ -232,12 +250,15 @@ def cad_take_apart(ctx: ToolContext, inp: ApartIn) -> ApartOut:
             back = None
             if not made.kept:
                 here = to_matrix(instance.transform)
+                back_as: dict[Id, Id] = {}
                 once = [PartInstance(id=inp.second or made.second, part_id=made.second, transform=made.place)]
                 for i in once + made.also:
                     at = from_matrix(here @ to_matrix(i.transform))
                     new = PartInstance(id=free_id(assembly, i.id), part_id=made.second, transform=at)
                     assembly.instances.append(new)
                     back = back or new.id
+                    back_as[made.second_instance or i.id if i is once[0] else i.id] = new.id
+                _join_again(assembly, made, instance.id, back_as)
     ctx.emit("assembly.changed", store.load_assembly())
     return ApartOut(first=instance.id, second=back)
 
@@ -266,6 +287,8 @@ def _follow_parts(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[
         except ValidationFailed as exc:
             raise Conflict(f"{part.name} is made of it, and then {exc.message}") from exc
         new[part.id] = finished(shape, source_of(store, part))
+        for check in shape_checks:
+            check(ctx, part, new[part.id])
         todo += [p for p in store.list_parts() if p.id in live and part.id in _uses(p)]
 
     def make_again() -> None:

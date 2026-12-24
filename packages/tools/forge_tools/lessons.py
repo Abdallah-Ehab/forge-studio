@@ -4,6 +4,7 @@ so any circuit that does what the step asks is right, not only the one in `lesso
 import functools
 import json
 import shutil
+from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -40,6 +41,7 @@ from forge_tools.firmware import code_path
 from forge_tools.registry import ToolContext, tool
 
 _FILE = Path(__file__).with_name("lessons.yaml")
+_SEEN_S = 0.03  # a shorter flash or pause is hard to see
 Thing = Literal["supply", "led", "resistor", "button", "transistor", "board", "buzzer", "node"]
 _NAMES = {
     "supply": "supply", "led": "LED", "resistor": "resistor", "button": "button", "transistor": "transistor",
@@ -67,9 +69,19 @@ class _Want(Model):
     otherwise: str = Field(alias="else")
 
 
+class _Wired(Model):
+    """One of these things has its pins connected to these places, directly or through resistors."""
+
+    of: Thing
+    pins: list[str]
+    to: list[str]
+    either: bool = Field(default=False, description="The other way round is right as well")
+    otherwise: str = Field(alias="else")
+
+
 class _Check(Model):
     parts: dict[Thing, int] = Field(default_factory=dict)
-    joined: tuple[Thing, Thing] | None = Field(default=None, description="Wired to each other")
+    wired: list[_Wired] = Field(default_factory=list)
     code: bool = False
     press: list[tuple[float, bool]] = Field(default_factory=list, description="All buttons, at these times")
     seconds: float = 0.02
@@ -140,14 +152,18 @@ def _signals(circuit: Circuit, thing: Thing) -> list[str]:
     ]
 
 
-def _flashes(values: Array) -> int:
-    """How often a light goes on. It must clearly go off in between."""
-    count, on = 0, False
-    for v in values:
-        if not on and v > 2e-3:
-            count, on = count + 1, True
-        elif on and v < 0.2e-3:
-            on = False
+def _flashes(axis: Array, values: Array) -> int:
+    """How often a light goes on, as somebody sees it. It must clearly go off in between."""
+    moments: list[tuple[float, bool]] = [(float(axis[0]), False)]
+    for at, v in zip(axis, values, strict=True):
+        on = moments[-1][1]
+        if (not on and v > 2e-3) or (on and v < 0.2e-3):
+            moments.append((float(at), not on))
+    moments.append((float(axis[-1]), not moments[-1][1]))
+    count, lit = 0, False
+    for (start, on), (end, _) in pairwise(moments):
+        if on != lit and end - start >= _SEEN_S:
+            count, lit = count + on, on
     return count
 
 
@@ -164,7 +180,7 @@ def _judge(
         return None if most >= want.tones else f"{want.otherwise} It plays {most} now."
     names = [n for n in _signals(circuit, want.of) if n in channels]
     if want.flashes is not None:
-        counts = [_flashes(np.abs(channels[n])) for n in names]
+        counts = [_flashes(axis, np.abs(channels[n])) for n in names]
         if any(want.flashes <= n <= want.at_most for n in counts):
             return None
         return f"{want.otherwise} It goes on {max(counts, default=0)} times now."
@@ -184,13 +200,42 @@ def _judge(
     return f"{want.otherwise} Now {found}."
 
 
-def _joined(circuit: Circuit, a: Thing, b: Thing) -> bool:
-    ones, others = set(_refs(circuit, a)), set(_refs(circuit, b))
-    return any(
-        {p.ref for p in n.pins} & ones and {p.ref for p in n.pins} & others
-        for n in circuit.nets
-        if n.kind != "ground"
-    )
+def _reached(circuit: Circuit, ref: Ref, pin: str) -> set[str]:
+    """What this pin is connected to, also through resistors: pins such as "board.D9", and "ground" or
+    "power", where the way ends."""
+    net_of = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins}
+    instances = {c.ref: c for c in circuit.components}
+    resistors = set(_refs(circuit, "resistor"))
+    names = {r: thing for thing in ("board", "led", "transistor") for r in _refs(circuit, thing)}
+    found: set[str] = set()
+    todo, seen = [net_of.get((ref, pin))], set()
+    while todo:
+        net = todo.pop()
+        if net is None or net.name in seen:
+            continue
+        seen.add(net.name)
+        found |= {f"{names[p.ref]}.{p.pin}" for p in net.pins if p.ref in names}
+        kinds = {k.kind for p in net.pins for k in instances[p.ref].pins if k.id == p.pin}
+        if net.kind == "ground" or "power_out" in kinds:
+            found.add("ground" if net.kind == "ground" else "power")
+            continue
+        for p in net.pins:
+            if p.ref in resistors:
+                todo += [
+                    net_of.get((p.ref, other.id)) for other in instances[p.ref].pins if other.id != p.pin
+                ]
+    return found
+
+
+def _is_wired(circuit: Circuit, wired: _Wired) -> bool:
+    for c in (c for c in circuit.components if c.ref in _refs(circuit, wired.of)):
+        ids = {p.id for p in c.pins}
+        pins = [next((p for p in names.split("|") if p in ids), "") for names in wired.pins]
+        ends = [_reached(circuit, c.ref, p) for p in pins]
+        orders = [wired.to, wired.to[::-1]] if wired.either else [wired.to]
+        if any(all(t in e for t, e in zip(to, ends, strict=True)) for to in orders):
+            return True
+    return False
 
 
 def _measure(ctx: ToolContext, check: _Check) -> str | None:
@@ -201,9 +246,8 @@ def _measure(ctx: ToolContext, check: _Check) -> str | None:
         if (there := len(_refs(circuit, thing))) < count:
             more = "another" if there else "an" if thing == "led" else "a"
             return f"There is no {_NAMES[thing]} yet." if not there else f"It needs {more} {_NAMES[thing]}."
-    if check.joined and not _joined(circuit, *check.joined):
-        a, b = check.joined
-        return f"The {_NAMES[a]} and the {_NAMES[b]} aren't connected to each other yet."
+    if wrong := next((w.otherwise for w in check.wired if not _is_wired(circuit, w)), None):
+        return wrong
     if not check.want:
         return None
     buttons = [c.id for c in controls(circuit, bench.pins) if c.kind == "button"]

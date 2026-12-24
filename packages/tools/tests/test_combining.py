@@ -191,6 +191,21 @@ def test_a_copy_of_the_project_still_follows(store: ProjectStore) -> None:
 # --- Edges ---
 
 
+def test_the_joint_between_them_comes_back(store: ProjectStore) -> None:
+    block(store, "foot", at(0, 0, 0), 40, 20, 5)
+    block(store, "post", at(0, 0, 3), 10, 10, 30)
+    call(store, "assembly_add_joint", id="glue", kind="fixed", parent="foot", child="post")
+    before = store.load_assembly()
+    for second in (None, "post", "pole"):
+        call(store, "cad_combine_parts", first="foot", second="post", way="join")
+        assert not store.load_assembly().joints
+        call(store, "cad_take_apart", instance_id="foot", second=second)
+        after = store.load_assembly()
+        assert [(j.id, j.parent, j.child) for j in after.joints] == [("glue", "foot", second or "post")]
+        if second != "pole":
+            assert after.joints == before.joints
+
+
 def edges(which: str, size: float, kind: str = "round") -> dict[str, object]:
     return {"which": which, "size": mm(size), "kind": kind}
 

@@ -223,3 +223,41 @@ def test_what_nobody_sees_is_no_material(store: ProjectStore, look: str) -> None
     assert [a + b for a, b in zip(box["min"]["value"], box["max"]["value"], strict=True)][:2] == (
         pytest.approx([0, 0], abs=1e-3)
     )
+
+
+def test_a_smooth_bowl_touches_its_axis(store: ProjectStore) -> None:
+    """As the page draws it: the curve goes on along the axis, and doesn't bulge over it."""
+    line = (
+        "M0 50 C10 50 23.333 56.667 30 50 C36.667 43.333 39 16.667 40 10 C41 3.333 38.333 4.333 36 10 "
+        "C33.667 15.667 32 38.333 26 44 C20 49.667 8.667 44 0 44 Z"
+    )
+    drawing = SVG.format(f'<path fill="black" d="{line}"/>')
+    sizes = {"width": mm(40.6), "inner_radius": mm(0)}
+    call(store, "cad_import_file", part_id="b", name="B", drawing=drawing, spin=True, parameters=sizes)
+    assert volume(store, "b") == pytest.approx(65887, rel=1e-3)
+    call(store, "cad_set_dimensions", part_id="b", values={"width": mm(20.3)})
+    assert volume(store, "b") == pytest.approx(65887 / 8, rel=1e-3)
+    call(store, "cad_set_dimensions", part_id="b", values={"inner_radius": mm(5)})
+    assert size(store.load_part("b").model_dump(mode="json"))[0] == pytest.approx(2 * 25.3, abs=0.01)
+
+
+def test_a_hole_at_the_edge_keeps_the_scale(store: ProjectStore) -> None:
+    drawing = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" data-width="80" data-left="10">'
+        '<path fill="black" d="M10 90 L90 90 L90 10 L10 10 Z"/>'
+        '<path fill="white" d="M5 95 L20 95 L20 5 L5 5 Z"/></svg>'
+    )
+    sizes = {"width": mm(80), "thickness": mm(3)}
+    out = call(store, "cad_import_file", part_id="p", name="P", drawing=drawing, parameters=sizes)
+    assert size(out["part"]) == pytest.approx([70, 80, 3], abs=0.01)
+
+
+def test_lines_that_overlap_in_a_drawing_with_lines_only(store: ProjectStore) -> None:
+    lines = [
+        "M10 10 h80 v80 h-80 Z", "M20 20 h40 v40 h-40 Z", "M30 30 h45 v25 h-45 Z",
+        "M65 65 h20 v20 h-20 Z", "M70 70 h5 v5 h-5 Z",
+    ]  # fmt: skip
+    paths = "".join(f'<path fill="none" stroke="black" d="{x}"/>' for x in lines)
+    sizes = {"width": mm(80), "thickness": mm(1)}
+    call(store, "cad_import_file", part_id="p", name="P", drawing=SVG.format(paths), parameters=sizes)
+    assert volume(store, "p") == pytest.approx(4425 - 400 + 25, rel=1e-4)

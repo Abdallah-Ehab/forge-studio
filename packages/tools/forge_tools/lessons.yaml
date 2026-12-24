@@ -170,7 +170,10 @@
       hint: Nothing lights up yet. The transistor is closed as long as no current goes into its base B.
       check:
         parts: {transistor: 1}
-        joined: [led, transistor]
+        wired:
+          - {of: transistor, pins: [C|D], to: [led.K], else: "K of the LED isn't connected to the collector C of the transistor yet."}
+          - {of: transistor, pins: [E|S], to: [ground], else: "The emitter E of the transistor isn't connected to ground yet."}
+          - {of: led, pins: [A], to: [power], else: "A of the LED must stay connected to plus, through its resistor."}
       show:
         parts:
           PS1: {part: usb-c-5v-supply, at: [0, 0]}
@@ -222,7 +225,9 @@
   steps:
     - say: Connect pin D9 of the Arduino to the free end of the resistor.
       hint: Drag from D9 to the open pin of R1.
-      check: {joined: [board, resistor]}
+      check:
+        wired:
+          - {of: led, pins: [A, K], to: [board.D9, ground], else: "There is no way yet from pin D9 through the resistor and the LED to ground."}
       show: &wired
         parts:
           U1: {part: arduino-uno-r3, at: [0, 0]}
@@ -253,7 +258,7 @@
       check:
         code: true
         seconds: 5
-        want: [{of: led, flashes: 3, at_most: 12, else: "The LED should go on and off 3 to 12 times in 5 seconds."}]
+        want: [{of: led, flashes: 3, at_most: 12, else: "The LED should clearly go on and off 3 to 12 times in 5 seconds. Does the program wait after switching it on, and also after switching it off?"}]
       show:
         <<: *wired
         code: |
@@ -296,7 +301,9 @@
   steps:
     - say: Connect one side of the button to pin D2 and the other side to ground.
       hint: Pressing it then connects pin D2 with ground.
-      check: {joined: [board, button]}
+      check:
+        wired:
+          - {of: button, pins: ["1", "2"], to: [board.D2, ground], either: true, else: "One side of the button should go to pin D2, and the other one to ground."}
       show: &asked
         parts:
           U1: {part: arduino-uno-r3, at: [0, 0]}
@@ -354,7 +361,8 @@
       hint: Take the passive one. The active one can only make its own tone.
       check:
         parts: {buzzer: 1, resistor: 1}
-        joined: [resistor, buzzer]
+        wired:
+          - {of: buzzer, pins: ["+", "-"], to: [board.D8, ground], either: true, else: "There is no way yet from pin D8 through the resistor and the buzzer to ground."}
       show: &sounds
         parts:
           U1: {part: arduino-uno-r3, at: [0, 0]}

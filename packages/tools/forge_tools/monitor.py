@@ -28,7 +28,8 @@ _WAITING = 200_000  # characters that the page hasn't asked for yet
 _WAIT_S = 0.4
 _LEFT_ALONE_S = 15.0
 _SAVE_S = 2.0
-_BEGIN = re.compile(r"\bSerial\s*\.\s*begin\s*\(\s*(\w+)")
+_BEGIN = re.compile(r"\bSerial\s*\.\s*begin\s*\(([^,()]+)")
+_OFF = re.compile(r"^\s*#\s*if\s+0\b.*?^\s*#\s*(?:endif|else|elif)\b", re.S | re.M)
 
 
 _NO_CODE = re.compile(
@@ -39,17 +40,18 @@ _NO_CODE = re.compile(
 def speed_in(code: str) -> int | None:
     """The speed that the code sets, also if it is a constant with a name. None if that can't be told."""
     code = _NO_CODE.sub(lambda m: m[0] if m[0].startswith('"') else " ", code)
+    code = _OFF.sub(" ", code)
     found = _BEGIN.search(code)
     if found is None:
         return None
-    word = found[1]
-    if not word[0].isdigit():
-        named = re.search(rf"\b{re.escape(word)}\s*[={{(]?\s*(\d+)", code)
+    word = found[1].strip()
+    if re.fullmatch(r"[A-Za-z_]\w*", word):
+        named = re.search(rf"\b{re.escape(word)}(?:\s*=\s*|\s*[{{(]\s*|[ \t]+)([^;,\n}})]+)", code)
         if named is None:
             return None
-        word = named[1]
-    digits = re.fullmatch(r"(\d+)[uUlL]*", word)
-    return int(digits[1]) if digits else None
+        word = named[1].strip()
+    digits = re.fullmatch(r"(\d+(?:'\d+)*)[uUlL]*", word)
+    return int(digits[1].replace("'", "")) if digits else None
 
 
 def serial_path(store: ProjectStore, ref: Ref) -> Path:

@@ -215,6 +215,9 @@ def _fed(circuit: Circuit, ref: Ref, volts_at: Callable[[str], float | None] = l
                 if part.params["regulator_type"] == "buck" and made and volts:
                     behind *= made / volts / float(str(part.params.get("efficiency", 1)))
                 todo += [(nets[pin.ref, o], False, behind) for o in outputs]
+            elif part.params.get("regulator_jumper"):  # a motor driver that also makes 5 V for a board
+                if pin.pin == part.params.get("motor_supply_pin") and (made := nets.get((pin.ref, "+5V"))):
+                    todo.append((made, False, ratio))
             elif part.category in _PASSES:
                 ways = _through(instance, part, pin.pin)
                 todo += [(nets[pin.ref, w], direct, ratio) for w in ways if (pin.ref, w) in nets]

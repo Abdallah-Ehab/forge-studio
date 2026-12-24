@@ -382,6 +382,8 @@ def whole_of(store: ProjectStore, part: Part) -> Part:
 # Looks at a part that is about to be made anew, may refuse, and returns what to do after it was saved.
 Follow = Callable[[ToolContext, Part, PartSource], Callable[[], None] | None]
 followers: list[Follow] = []
+# Looks at the new shape of a part that is made of others, before anything is saved, and may refuse.
+shape_checks: list[Callable[[ToolContext, Part, Shape], None]] = []
 # Called after an instance was moved, with its id and its old and new pose.
 move_followers: list[Callable[[ToolContext, str, Transform, Transform], None]] = []
 
