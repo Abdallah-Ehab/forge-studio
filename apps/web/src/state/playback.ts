@@ -114,6 +114,9 @@ export class Playback {
 
 export const spicePlayback = new Playback()
 export const motionPlayback = new Playback()
+/** The whole machine, live. */
+export const machinePlayback = new Playback()
+machinePlayback.loop = false
 /** What displays showed while code ran. */
 export const codePlayback = new Playback()
 codePlayback.loop = false

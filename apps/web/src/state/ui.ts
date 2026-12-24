@@ -46,20 +46,22 @@ interface UiState {
   spiceRun: string | null
   motionRun: string | null
   compareRun: string | null
+  /** The motion tab: the machine that runs live, instead of recorded runs. */
+  motionLive: boolean
   focusProposal: string | null
   /** Scope channels the user picked, or null for the defaults. Shared by runs, so before and after compare directly. */
   scope: { volts: Trace[]; amps: Trace[] } | null
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'motionLive' | 'focusProposal' | 'tab' | 'scope'>>) => void
   openRun: (run: SimRun) => void
   showSpot: (s: Spot) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null, motionLive: false,
   focusProposal: null, scope: null,
 }
 
@@ -76,7 +78,7 @@ export const useUi = create<UiState>()((set) => ({
     const selection = { kind: 'run' as const, id: run.id }
     if (isSpice(run)) set({ tab: 'circuit', circuitMode: 'runs', spiceRun: run.id, selection, follow: false })
     else if (run.kind === 'mujoco' || run.kind === 'cosim') {
-      set({ tab: 'motion', motionRun: run.id, compareRun: null, selection, follow: false })
+      set({ tab: 'motion', motionRun: run.id, compareRun: null, motionLive: false, selection, follow: false })
     } else if (run.kind === 'geometry') set({ tab: 'cad', selection, follow: false })
     else if (run.kind === 'strength') set({ tab: 'cad', strengthRun: run.id, selection, follow: false })
     else set({ selection, follow: false })
@@ -93,6 +95,7 @@ export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type === 'firmware.changed') return e.actor === 'user' ? null : 'code'
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed' || e.type === 'variants.changed') return 'cad'
   if (e.type === 'print.changed') return e.actor === 'user' ? null : 'print'
+  if (e.type === 'sim.started' && e.data.kind === 'cosim') return 'motion'
   if (e.type === 'sim.started' && e.data.circuit) return null // the user saved a run of their draft
   if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : e.data.kind === 'geometry' || e.data.kind === 'strength' ? 'cad' : null
   if (e.type === 'proposal.created') {

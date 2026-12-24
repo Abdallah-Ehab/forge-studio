@@ -1,26 +1,42 @@
 import { useThree } from '@react-three/fiber'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ConeGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, Quaternion, Vector3 } from 'three'
 import { Instances, makeSharedView, Stage3D, type SharedView, type Tone } from '@/components/Scene3D'
 import { GraphStack } from '@/components/Panes'
 import { Scope, useZoom } from '@/components/Scope'
 import { Transport } from '@/components/Transport'
-import { Empty, Icon, VerdictMark, verdictText } from '@/components/ui'
+import { Empty, Icon, Segmented, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
 import { assemblyBounds, jointPositions, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { shownFrom } from '@/lib/markers'
 import { si } from '@/lib/units'
-import { motionPlayback } from '@/state/playback'
+import { motionPlayback, type Playback } from '@/state/playback'
 import type { RunView } from '@/state/reducer'
 import { useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import type { Actuator, Assembly, Load } from '@/types/forge'
 import { RunPicker } from './CircuitSimView'
+import { MachineView } from './MachineView'
 
 const none = {}
 
+/** Switches the motion tab between recorded runs and the machine that runs live. */
+function MotionModes() {
+  const live = useUi((s) => s.motionLive)
+  return (
+    <Segmented label="Show" value={live ? 'live' : 'runs'} onChange={(v) => useUi.getState().set({ motionLive: v === 'live' })}
+      options={[{ value: 'runs', label: 'Recordings' }, { value: 'live', label: 'Live' }]} />
+  )
+}
+
 export default function MotionView() {
+  const live = useUi((s) => s.motionLive)
+  const replaying = useStudio((s) => s.replay !== null)
+  return live && !replaying ? <MachineView modes={<MotionModes />} /> : <Recordings modes={replaying ? null : <MotionModes />} />
+}
+
+function Recordings({ modes }: { modes: ReactNode }) {
   const runs = useStudio((s) => s.view.runs)
   const order = useStudio((s) => s.view.runOrder)
   const wanted = useUi((s) => s.motionRun)
@@ -38,11 +54,15 @@ export default function MotionView() {
   const clock = fb && fa && fb.duration > fa.duration ? fb : fa
   useEffect(() => { motionPlayback.setRun(clock) }, [clock])
   useEffect(() => { motionPlayback.kick() }, [version])
-  if (!a) return <Empty title="No motion simulation yet">When the agent tests the mechanism, it moves here, with the load on each motor.</Empty>
+  if (!a) return (
+    <div className="flex h-full flex-col">{modes && <div className="border-b border-edge bg-panel px-3 py-1.5">{modes}</div>}
+      <div className="min-h-0 flex-1"><Empty title="No motion simulation yet">When the agent tests the mechanism, it moves here, with the load on each motor.</Empty></div></div>
+  )
   const others = list.filter((r) => r !== a)
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-edge bg-panel px-3 py-1.5">
+        {modes}
         <RunPicker label="Run" runs={list} value={a.run.id} onChange={(id) => useUi.getState().set({ motionRun: id, compareRun: null })} />
         {b ? (
           <>
@@ -202,7 +222,7 @@ function makeArrow(dir: Vector3, len: number): Group {
 }
 
 /** Moves the parts and force arrows on every playback tick, without rendering React. */
-function Driver({ kin, assembly, frames, groups }: { kin: Kinematics; assembly: Assembly; frames: RunFrames; groups: React.RefObject<Map<string, Group>> }) {
+export function Driver({ kin, assembly, frames, groups, playback = motionPlayback }: { playback?: Playback; kin: Kinematics; assembly: Assembly; frames: RunFrames; groups: React.RefObject<Map<string, Group>> }) {
   const invalidate = useThree((s) => s.invalidate)
   const arrows = useMemo(() => {
     const loads = assembly.loads.flatMap((l) => { const f = loadForce(l); return f && f.newtons > 0 ? [{ l, ...f }] : [] })
@@ -214,11 +234,11 @@ function Driver({ kin, assembly, frames, groups }: { kin: Kinematics; assembly: 
     })
   }, [assembly])
   useEffect(() => () => arrows.forEach((a) => a.arrow.children.forEach((m) => { if (m instanceof Mesh) { m.geometry.dispose(); (m.material as MeshBasicMaterial).dispose() } })), [arrows])
-  useEffect(() => motionPlayback.onTick((t) => {
+  useEffect(() => playback.onTick((t) => {
     const pose = kin.pose(jointPositions(assembly, frames, Math.min(t, frames.duration)))
     for (const [id, g] of groups.current) { const m = pose.get(id); if (m) { g.matrix.copy(m); g.matrixWorldNeedsUpdate = true } }
     for (const a of arrows) { const m = pose.get(a.id); if (m) a.arrow.position.copy(a.point).applyMatrix4(m) }
     invalidate()
-  }), [kin, assembly, frames, groups, arrows, invalidate])
+  }), [kin, assembly, frames, groups, arrows, invalidate, playback])
   return arrows.map((a, i) => <primitive key={i} object={a.arrow} />)
 }

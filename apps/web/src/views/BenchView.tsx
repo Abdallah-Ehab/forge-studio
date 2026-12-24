@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AssessDraft } from '@/components/AssessDraft'
+import { ControlRow } from '@/components/Controls'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { Transport } from '@/components/Transport'
@@ -11,14 +12,14 @@ import { addTrace, type Trace } from '@/components/Scope'
 import { Icon, Segmented } from '@/components/ui'
 import { seenBefore } from '@/lib/effects'
 import { ApiError, errorText } from '@/lib/api'
-import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type Control, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
+import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
 import { FlowModel } from '@/lib/flow'
 import type { RunFrames } from '@/lib/frames'
 import { LiveRun, toArgs, toFrames, type Performance } from '@/lib/live'
 import { LiveCode, type CodeState } from '@/lib/livecode'
 import { LiveCodePanel } from '@/components/LiveCodePanel'
 import { layoutCircuit, type Route } from '@/lib/graph'
-import { prettyUnit, sig, toBase } from '@/lib/units'
+import { toBase } from '@/lib/units'
 import { benchPlayback } from '@/state/playback'
 import { api, useStudio } from '@/state/studio'
 import { useUi, type Selection } from '@/state/ui'
@@ -600,60 +601,5 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
       </details>
       {reopening && <Reopen gate="G2" onClose={() => setReopening(false)} onDone={() => void send()} />}
     </section>
-  )
-}
-
-function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => void }) {
-  const name = `${c.ref} ${c.label}`
-  if (c.kind === 'pin') {
-    const pin = c.value as PinSetting
-    return (
-      <div className="grid gap-1.5 text-sm">
-        <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}</span></span>
-        <Segmented label={name} value={pin.level} onChange={(level) => set({ ...pin, level })}
-          options={[{ value: 'off', label: 'Input' }, { value: 'pullup', label: 'Pull-up' }, { value: 'low', label: 'Low' }, { value: 'high', label: 'High' }, { value: 'pwm', label: 'PWM' }]} />
-        {pin.level === 'pwm' && <Slider label={`${name} duty`} value={pin.duty * 100} min={1} max={99} unit="%" onChange={(v) => set({ ...pin, duty: v / 100 })} />}
-      </div>
-    )
-  }
-  if (c.kind === 'slider') {
-    return (
-      <div className="grid gap-1 text-sm">
-        <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && ', which only code notices'}</span></span>
-        <Slider label={name} value={c.value as number} min={c.minimum ?? 0} max={c.maximum ?? 1} unit={c.unit} onChange={set} />
-      </div>
-    )
-  }
-  const on = c.value === true
-  return (
-    <div className="grid gap-1.5 text-sm">
-      <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}</span></span>
-      <div className="flex gap-2">
-        <button role="switch" aria-checked={on} aria-label={name} className={`btn flex-1 ${on ? 'btn-on' : ''}`} onClick={() => set(!on)}>{c.names?.[on ? 1 : 0] ?? (on ? 'On' : 'Off')}</button>
-        {c.kind === 'button' && <Hold label={name} set={set} />}
-      </div>
-    </div>
-  )
-}
-
-/** Pressed only while the mouse or key is down, like a real push button. */
-function Hold({ label, set }: { label: string; set: (v: boolean) => void }) {
-  const down = useRef(false)
-  const press = () => { if (!down.current) { down.current = true; set(true) } }
-  const release = () => { if (down.current) { down.current = false; set(false) } }
-  return (
-    <button className="btn touch-none select-none" aria-label={`Hold ${label}`} title="Pressed only while you hold it"
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); press() }} onPointerUp={release} onPointerCancel={release} onBlur={release}
-      onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); press() } }}
-      onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') release() }}>Hold</button>
-  )
-}
-
-function Slider({ label, value, min, max, unit, onChange }: { label: string; value: number; min: number; max: number; unit: string; onChange: (v: number) => void }) {
-  return (
-    <div className="flex items-center gap-2">
-      <input type="range" aria-label={label} aria-valuetext={`${sig(value, 3)} ${unit}`} className="min-w-0 flex-1 accent-beam" min={min} max={max} step={(max - min) / 200} value={value} onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value))))} />
-      <span className="w-20 text-right font-read text-xs whitespace-nowrap">{sig(value, 3)} {unit === '%' ? '%' : prettyUnit(unit)}</span>
-    </div>
   )
 }

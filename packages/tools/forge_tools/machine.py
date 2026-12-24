@@ -25,6 +25,7 @@ from forge_core.schemas import (
     Actuator,
     Assembly,
     Circuit,
+    Component,
     Id,
     Joint,
     Model,
@@ -160,22 +161,25 @@ def _length(joint: Joint, value: float) -> Quantity:
     return q(round(q(value, _unit(joint)).m_as(_shown(joint)), 2) + 0.0, _shown(joint))
 
 
+def _linkable(part: Component) -> Literal["switch", "knob", "angle", "servo"] | None:
+    """How a joint can operate this part, if it can."""
+    if isinstance(part.params.get("active"), bool):
+        return "switch"
+    if part.params.get("motor_type") == "hobby_servo":
+        return "servo"
+    return "knob" if part.id.startswith("potentiometer") else "angle" if part.id == "as5600" else None
+
+
 def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint]) -> str | None:
     """Why a link can't work, in words."""
     part = next((get_part(c.component_id) for c in circuit.components if c.ref == link.ref), None)
     if part is None:
         return f"{link.ref} isn't in the circuit"
-    wanted = {
-        "switch": isinstance(part.params.get("active"), bool),
-        "knob": part.id.startswith("potentiometer"),
-        "angle": part.id == "as5600",
-        "servo": part.params.get("motor_type") == "hobby_servo",
-    }
     words = {
         "switch": "a switch, a button or a Hall sensor", "knob": "a potentiometer",
         "angle": "an AS5600 angle sensor", "servo": "a hobby servo",
     }  # fmt: skip
-    if not wanted[link.kind]:
+    if link.kind != _linkable(part):
         return f"{link.ref} is {part.name}, not {words[link.kind]}"
     if isinstance(link, ServoLink):
         if not link.per_degree.is_compatible("s") or link.per_degree.value == 0:
@@ -527,11 +531,20 @@ class MachineJoint(Model):
     upper: Quantity | None
 
 
+class Linkable(Model):
+    """A part of the circuit that a joint can operate."""
+
+    ref: Ref
+    kind: Literal["switch", "knob", "angle", "servo"]
+    name: str
+
+
 class MachineOut(Model):
     motors: list[MachineMotor]
     joints: list[MachineJoint]
     links: list[Link]
     says: list[str] = Field(description="The links in words")
+    linkable: list[Linkable] = Field(description="Parts of the circuit that machine_link can link")
     code: Ref | None = Field(description="The board whose code runs, if there is any")
     controls: list[Control] = Field(description="What a person can operate; joints operate the others")
     problems: list[str] = Field(description="What isn't simulated, by name and with the reason")
@@ -595,6 +608,12 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
         ],
         links=machine.links,
         says=[_link_words(link) for link in machine.links],
+        linkable=[
+            Linkable(ref=c.ref, kind=kind, name=part.name)
+            for c in machine.circuit.components
+            for part in [get_part(c.component_id)]
+            if (kind := _linkable(part))
+        ],
         code=board,
         controls=[
             c

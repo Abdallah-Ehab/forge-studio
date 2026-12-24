@@ -1,0 +1,319 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ControlRow } from '@/components/Controls'
+import { LiveCodePanel } from '@/components/LiveCodePanel'
+import { Divider, GraphStack, usePaneSize } from '@/components/Panes'
+import { Instances, makeSharedView, Stage3D, type SharedView, type Tone } from '@/components/Scene3D'
+import { Scope } from '@/components/Scope'
+import { Empty, Icon, Segmented } from '@/components/ui'
+import { errorText } from '@/lib/api'
+import type { ControlValue } from '@/lib/bench'
+import type { RunFrames } from '@/lib/frames'
+import { assemblyBounds, jointPositions, Kinematics } from '@/lib/kinematics'
+import { humanize } from '@/lib/labels'
+import { LiveMachine, linkText, type Link, type Machine, type MachineJoint, type MachineState } from '@/lib/machine'
+import { si, sig, toBase } from '@/lib/units'
+import { machinePlayback } from '@/state/playback'
+import { api, useStudio } from '@/state/studio'
+import type { Assembly } from '@/types/forge'
+import { Driver } from './MotionView'
+import type { Group } from 'three'
+
+const none = {}
+const noTones = new Map<string, Tone>()
+
+/** The whole machine live: code, circuit and moving parts, while the user presses the buttons. */
+export function MachineView({ modes }: { modes: ReactNode }) {
+  const projectId = useStudio((s) => s.projectId)
+  const assembly = useStudio((s) => s.live.assembly)
+  if (!projectId || !assembly?.instances.length) {
+    return (
+      <div className="flex h-full flex-col"><div className="border-b border-edge bg-panel px-3 py-1.5">{modes}</div>
+        <div className="min-h-0 flex-1"><Empty title="Nothing to move yet">When the project has 3D parts with joints and motors, they move here, driven by the circuit and its code.</Empty></div></div>
+    )
+  }
+  return <Live key={projectId} projectId={projectId} assembly={assembly} modes={modes} />
+}
+
+function useMachine(projectId: string, assembly: Assembly) {
+  const [machine, setMachine] = useState<Machine | null>(null)
+  const [state, setState] = useState<MachineState | null>(null)
+  const [frames, setFrames] = useState<{ motion: RunFrames; circuit: RunFrames } | null>(null)
+  const [version, setVersion] = useState(0)
+  const [running, setRunning] = useState<'no' | 'starting' | 'yes'>('no')
+  const [error, setError] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const live = useRef<LiveMachine | null>(null)
+  const alive = useRef(true)
+
+  const stop = useCallback(() => {
+    live.current?.stop()
+    live.current = null
+    machinePlayback.live = null
+    machinePlayback.pause()
+    if (alive.current) setRunning('no')
+  }, [])
+  useEffect(() => { alive.current = true; return () => { alive.current = false; stop(); machinePlayback.setRun(undefined) } }, [stop])
+
+  // Everything that a run is made of. After a change the old run says nothing any more.
+  const design = useStudio((s) => s.live.circuit)
+  const code = useStudio((s) => s.live.code)
+  const draft = useStudio((s) => s.live.fresh.draft)
+  const look = useCallback(async () => {
+    try {
+      const found = (await api.callTool(projectId, 'machine_get', {})) as Machine
+      if (alive.current) { setMachine(found); setError(null) }
+    } catch (e) { if (alive.current) { setMachine(null); setError(errorText(e, 'The machine wasn’t read.')) } }
+  }, [projectId])
+  useEffect(() => { stop(); void look() }, [look, stop, design, code, draft, assembly])
+
+  const start = useCallback((useCode: boolean) => {
+    live.current?.stop()
+    setNote(null)
+    setError(null)
+    setState(null)
+    setFrames(null)
+    machinePlayback.setRun(undefined)
+    setRunning('starting')
+    const run: LiveMachine = new LiveMachine({
+      useCode, call: (tool, args) => api.callTool(projectId, tool, args),
+      onSamples: (motion, speed) => {
+        if (live.current !== run) return
+        const p = machinePlayback
+        p.live = Math.min(1, Math.max(0.01, speed))
+        if (p.run !== motion) { p.setRun(motion); setFrames({ motion, circuit: run.circuit! }); setRunning('yes') }
+        // The picture stays a little behind, so that it doesn't stop between two answers of the server.
+        if (motion.duration - p.t > 0.5) p.seek(motion.duration - 0.1)
+        p.kick()
+      },
+      onState: (next) => { if (live.current === run) { setState(next); setVersion((v) => v + 1) } },
+      onEnd: (why) => {
+        if (live.current !== run) return
+        stop()
+        if (typeof why === 'string') setNote(why)
+        else setError(errorText(why, 'The machine couldn’t be started.'))
+      },
+    })
+    live.current = run
+  }, [projectId, stop])
+  const operate = useCallback((id: string, value: ControlValue) => live.current?.change(id, value), [])
+  const send = useCallback((text: string) => live.current?.send(text), [])
+  /** Resolves to what went wrong, or null. */
+  const link = useCallback(async (args: { links?: Link[]; remove?: string[] }): Promise<string | null> => {
+    stop()
+    try {
+      setMachine((await api.callTool(projectId, 'machine_link', args)) as Machine)
+      return null
+    } catch (e) { return errorText(e, 'The link wasn’t saved.') }
+  }, [projectId, stop])
+  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link }
+}
+
+function Live({ projectId, assembly, modes }: { projectId: string; assembly: Assembly; modes: ReactNode }) {
+  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link } = useMachine(projectId, assembly)
+  const [shared] = useState<SharedView>(makeSharedView)
+  const [fitKey, setFitKey] = useState(0)
+  const [byHand, setByHand] = useState(false)
+  const width = usePaneSize('machine')
+  const on = running !== 'no'
+  const works = machine?.motors.some((m) => m.works) ?? false
+  const shown = state && on ? state.machine : machine
+  const problems = [...new Set([...(state?.problems ?? []), ...(shown?.problems ?? [])])]
+  const coded = !!machine?.code && !byHand
+  return (
+    <div className="flex h-full" data-testid="machine" data-running={running}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-edge bg-panel px-3 py-1.5 text-sm">
+          {modes}
+          {machine?.code && !on && <Segmented label="Who sets the pins" value={byHand ? 'hand' : 'code'} onChange={(v) => setByHand(v === 'hand')}
+            options={[{ value: 'code', label: `Code of ${machine.code}` }, { value: 'hand', label: 'Pins by hand' }]} />}
+          <button className={`btn ${on ? 'btn-on' : 'btn-main'}`} disabled={!on && !works} onClick={() => (on ? stop() : start(!byHand))}
+            title={coded ? 'Runs the code, the circuit and the motors together' : 'Runs the circuit and the motors together'}>
+            <Icon name={on ? 'cross' : 'play'} />{on ? 'Stop' : 'Start'}</button>
+          {running === 'starting' && <span role="status" className="text-soft">{coded ? 'Compiling the code and starting…' : 'Starting…'}</span>}
+          {running === 'yes' && state && <Clock speed={state.code.speed} />}
+          <button className="btn ml-auto" onClick={() => setFitKey(fitKey + 1)}><Icon name="fit" />Fit</button>
+        </div>
+        {error && <p role="alert" className="border-b border-edge px-3 py-1.5 text-sm text-bad">{error}</p>}
+        {note && <p role="status" className="border-b border-edge px-3 py-1.5 text-sm text-soft">{note}</p>}
+        <div className="relative min-h-0 flex-1"><Scene assembly={assembly} frames={frames?.motion ?? null} view={shared} fitKey={fitKey} />
+          {!!state?.notes.length && on && <p role="status" className="absolute bottom-3 left-3 max-w-72 rounded bg-warn px-3 py-1.5 text-sm font-semibold text-screen">{state.notes[0]}</p>}
+        </div>
+        {frames && shown && <Graphs machine={shown} motion={frames.motion} circuit={frames.circuit} version={version} on={on} speed={state?.code.speed ?? 1} />}
+      </div>
+      <Divider id="machine" label="Width of the panel" axis="x" sizes="after" min={220} rest={320} />
+      <aside aria-label="Machine" style={{ width }} className="flex min-h-0 w-[300px] max-w-[70%] shrink-0 flex-col overflow-y-auto border-l border-edge bg-panel text-sm">
+        {!!problems.length && (
+          <section aria-label="Problems" className="border-b border-edge p-3" aria-live="polite">
+            <h3 className="flex items-center gap-1.5 font-semibold text-warn"><Icon name="warn" />{problems.length === 1 ? '1 problem' : `${problems.length} problems`}</h3>
+            <ul className="mt-1 grid gap-1.5">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+          </section>
+        )}
+        {on && shown && (
+          <section aria-label="Controls" className="grid gap-4 border-b border-edge p-3">
+            {shown.controls.length ? shown.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
+          </section>
+        )}
+        {shown && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
+          <h3 className="font-semibold">Joints</h3>
+          {shown.joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} />)}
+        </section>}
+        {shown && <section aria-label="Motors" className="grid gap-2 border-b border-edge p-3">
+          <h3 className="font-semibold">Motors</h3>
+          {shown.motors.map((m) => (
+            <div key={m.actuator_id}>
+              <p className="flex justify-between gap-2"><span><b className="font-semibold">{m.ref ?? humanize(m.actuator_id)}</b> <span className="text-soft">turns {humanize(m.joint_id)}</span></span>
+                {m.works && frames && <Amps name={m.ref!} frames={frames.circuit} />}</p>
+              {!m.works && <p className="mt-0.5 flex gap-1.5 text-warn"><Icon name="warn" className="mt-0.5 shrink-0" />Not simulated: {m.message}</p>}
+            </div>
+          ))}
+          {!shown.motors.length && <p className="text-soft">No motor drives a joint yet. Ask your AI to add one.</p>}
+        </section>}
+        {machine && <Links machine={machine} pressed={on ? (state?.pressed ?? none) : none} link={link} />}
+        {on && state?.machine.code && <LiveCodePanel state={state.code} send={send} playback={machinePlayback} />}
+        {shown && <details className="p-3 text-soft"><summary>What this leaves out</summary><ul className="mt-1 grid gap-1.5">{shown.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>}
+      </aside>
+    </div>
+  )
+}
+
+function Clock({ speed }: { speed: number }) {
+  const time = useRef<HTMLSpanElement>(null)
+  useEffect(() => machinePlayback.onReadout((t) => { if (time.current) time.current.textContent = `${t.toFixed(1)} s` }), [])
+  return (
+    <span className="flex items-center gap-2" data-testid="machine-clock"><span className="busy size-2.5 rounded-full bg-live" /><span ref={time} className="w-14 font-read text-xs" />
+      <span className="text-soft" title="Fast signals such as analogWrite take long to calculate">{speed > 0.95 ? 'Real time' : `${Math.max(1, Math.round(speed * 100))} % of real time`}</span></span>
+  )
+}
+
+function Scene({ assembly, frames, view, fitKey }: { assembly: Assembly; frames: RunFrames | null; view: SharedView; fitKey: number }) {
+  const parts = useStudio((s) => s.live.parts)
+  const versions = useStudio((s) => s.live.partVersion)
+  const groups = useRef(new Map<string, Group>())
+  const kin = useMemo(() => new Kinematics(assembly), [assembly])
+  const bounds = useMemo(() => assemblyBounds(assembly, parts), [assembly, parts])
+  const place = useCallback((id: string) => (frames && kin.pose(jointPositions(assembly, frames, machinePlayback.t)).get(id)) || kin.home.get(id)!, [kin, assembly, frames])
+  return (
+    <Stage3D bounds={bounds} view={view} fitKey={fitKey} label="The machine, live">
+      <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={noTones} clip={null} fresh={none} place={place} />
+      {frames && <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} playback={machinePlayback} />}
+    </Stage3D>
+  )
+}
+
+/** The position of a joint, between its end stops if it has any. */
+function JointRow({ j, frames }: { j: MachineJoint; frames: RunFrames | null }) {
+  const text = useRef<HTMLSpanElement>(null)
+  const dot = useRef<HTMLSpanElement>(null)
+  const low = j.lower && toBase(j.lower)
+  const high = j.upper && toBase(j.upper)
+  const show = useCallback((x: number) => {
+    if (text.current) text.current.textContent = j.turns ? `${sig((x * 180) / Math.PI, 4)}°` : `${sig(x * 1000, 4)} mm`
+    if (dot.current && low !== null && high !== null) dot.current.style.left = `${Math.min(100, Math.max(0, ((x - low) / (high - low || 1)) * 100))}%`
+  }, [j, low, high])
+  useEffect(() => {
+    if (!frames) { show(toBase(j.start)); return }
+    return machinePlayback.onReadout((t) => show(frames.value(`q(${j.joint_id})`, t)))
+  }, [frames, j, show])
+  return (
+    <div data-testid={`joint-${j.joint_id}`}>
+      <p className="flex justify-between gap-2"><span>{humanize(j.joint_id)}</span><span ref={text} className="font-read text-xs" /></p>
+      {low !== null && high !== null && <div className="relative mx-1.5 mt-1.5 h-1 rounded bg-screen" title={`From ${j.lower!.value} to ${j.upper!.value} ${j.upper!.unit}`}>
+        <span ref={dot} className="absolute -top-1 size-3 -translate-x-1/2 rounded-full bg-beam" /></div>}
+    </div>
+  )
+}
+
+const currentOf = (name: string, frames: RunFrames) => [`I(${name}.VCC)`, `I(${name}.A+)`, `I(${name})`].find((c) => frames.index.has(c)) ?? `I(${name})`
+
+function Amps({ name, frames }: { name: string; frames: RunFrames }) {
+  const text = useRef<HTMLSpanElement>(null)
+  useEffect(() => machinePlayback.onReadout((t) => { if (text.current) text.current.textContent = si(frames.value(currentOf(name, frames), t), 'A') }), [name, frames])
+  return <span ref={text} className="font-read text-xs" />
+}
+
+function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Machine; motion: RunFrames; circuit: RunFrames; version: number; on: boolean; speed: number }) {
+  const moved = machine.motors.filter((m) => m.works)
+  // The joint with end stops says more than the shaft that drives it.
+  const joint = machine.joints.find((j) => j.lower && j.upper) ?? machine.joints.find((j) => moved.some((m) => m.joint_id === j.joint_id)) ?? machine.joints[0]!
+  const currents = moved.map((m, slot) => ({ channel: currentOf(m.ref!, circuit), slot }))
+  const shared = { version, playback: machinePlayback, follow: on ? Math.max(1, speed * 8) : undefined }
+  return (
+    <GraphStack id="machine-graphs">
+      <Scope title={humanize(joint.joint_id)} unit={joint.turns ? '°' : 'mm'} scale={joint.turns ? 180 / Math.PI : 1000} run={motion} traces={[{ channel: `q(${joint.joint_id})`, slot: 3 }]} {...shared} />
+      <Scope title="Current" unit="A" run={circuit} traces={currents} {...shared} />
+    </GraphStack>
+  )
+}
+
+/** Which joint presses which switch, with a form to add one. */
+function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<string, boolean | number>; link: (args: { links?: Link[]; remove?: string[] }) => Promise<string | null> }) {
+  const [adding, setAdding] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const free = machine.linkable.filter((l) => l.kind !== 'servo' && !machine.links.some((x) => x.ref === l.ref))
+  const run = async (args: { links?: Link[]; remove?: string[] }) => {
+    const problem = await link(args)
+    setError(problem)
+    if (!problem) setAdding(false)
+  }
+  if (!machine.links.length && !free.length) return null
+  return (
+    <section aria-label="Pressed by the machine" className="border-b border-edge p-3">
+      <h3 className="font-semibold">Pressed by the machine</h3>
+      <ul className="mt-1 grid gap-1.5">
+        {machine.links.map((l) => {
+          const now = pressed[l.ref]
+          return (
+            <li key={l.ref} className="flex items-start gap-2" data-testid={`link-${l.ref}`} data-pressed={now === true}>
+              <span className={`mt-1 size-2.5 shrink-0 rounded-full border border-edge2 ${now === true ? 'bg-live' : ''}`} />
+              <span className="min-w-0 flex-1"><b className="font-semibold">{l.ref}</b> <span className="text-soft">{linkText(l)}</span></span>
+              <button className="btn px-1.5 py-0.5" aria-label={`Remove the link of ${l.ref}`} onClick={() => void run({ remove: [l.ref] })}><Icon name="cross" size={12} /></button>
+            </li>
+          )
+        })}
+      </ul>
+      {!machine.links.length && <p className="mt-1 text-soft">No joint presses a switch or turns a sensor yet.</p>}
+      {adding ? <LinkForm machine={machine} free={free} save={(l) => void run({ links: [l] })} cancel={() => setAdding(false)} />
+        : !!free.length && <button className="btn mt-2" onClick={() => setAdding(true)}>Link a switch or sensor</button>}
+      {error && <p role="alert" className="mt-1.5 text-bad">{error}</p>}
+    </section>
+  )
+}
+
+function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Machine['linkable']; save: (l: Link) => void; cancel: () => void }) {
+  const [ref, setRef] = useState(free[0]?.ref ?? '')
+  const part = free.find((l) => l.ref === ref)
+  const joints = machine.joints.filter((j) => part?.kind !== 'angle' || j.turns)
+  const [joint, setJoint] = useState(machine.joints[0]?.joint_id ?? '')
+  const j = joints.find((x) => x.joint_id === joint) ?? joints[0]
+  const [side, setSide] = useState<'above' | 'below'>('above')
+  const [at, setAt] = useState('')
+  const [full, setFull] = useState('')
+  const unit = j?.turns ? 'deg' : 'mm'
+  const number = (text: string) => (text.trim() && Number.isFinite(Number(text.replace(',', '.'))) ? Number(text.replace(',', '.')) : null)
+  const a = number(at)
+  const b = number(full)
+  const made: Link | null = !part || !j ? null
+    : part.kind === 'angle' ? { kind: 'angle', ref, joint_id: j.joint_id, at_home: { value: a ?? 0, unit: 'deg' }, turns: 1 }
+    : a === null ? null
+    : part.kind === 'switch' ? { kind: 'switch', ref, joint_id: j.joint_id, pressed: side, at: { value: a, unit } }
+    : b === null ? null : { kind: 'knob', ref, joint_id: j.joint_id, at_zero: { value: a, unit }, at_full: { value: b, unit } }
+  const field = (label: string, value: string, set: (v: string) => void) => (
+    <label className="flex items-center justify-between gap-2"><span className="text-soft">{label}</span>
+      <span className="flex items-center gap-1.5"><input className="field w-20 py-1" inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} />{part?.kind === 'angle' || j?.turns ? '°' : 'mm'}</span></label>
+  )
+  return (
+    <form aria-label="New link" className="mt-2 grid gap-2 rounded border border-edge2 p-2" onSubmit={(e) => { e.preventDefault(); if (made) save(made) }}>
+      <label className="flex items-center justify-between gap-2"><span className="text-soft">Part</span>
+        <select className="field w-40 py-1" value={ref} onChange={(e) => setRef(e.target.value)}>{free.map((l) => <option key={l.ref} value={l.ref}>{l.ref}, {l.name}</option>)}</select></label>
+      <label className="flex items-center justify-between gap-2"><span className="text-soft">Joint</span>
+        <select className="field w-40 py-1" value={j?.joint_id ?? ''} onChange={(e) => setJoint(e.target.value)}>{joints.map((x) => <option key={x.joint_id} value={x.joint_id}>{humanize(x.joint_id)}</option>)}</select></label>
+      {part?.kind === 'switch' && <>
+        <Segmented label="Pressed" value={side} onChange={setSide} options={[{ value: 'above', label: 'Pressed above' }, { value: 'below', label: 'Pressed below' }]} />
+        {field('Position', at, setAt)}
+      </>}
+      {part?.kind === 'knob' && <>{field('At 0', at, setAt)}{field('At full', full, setFull)}</>}
+      {part?.kind === 'angle' && field('Measures at 0', at, setAt)}
+      <div className="flex gap-1.5"><button className="btn btn-main" disabled={!made}>Save</button><button type="button" className="btn" onClick={cancel}>Cancel</button></div>
+    </form>
+  )
+}
