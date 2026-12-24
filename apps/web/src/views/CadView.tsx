@@ -284,9 +284,11 @@ export default function CadView() {
         {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
         {canPoint && <GoOnByHand kind="mechanical" />}
         {!past && <UndoButton />}
-        <button className="btn ml-auto px-2" aria-label="Save a picture" title="Save a picture of the model" onClick={() => void picture.take?.().then((p) => { if (p) saveFile('model.png', p) })}><Icon name="camera" /></button>
-        <ShareButton assembly={assembly} parts={view.parts} order={view.partOrder} />
-        <button className="btn" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button className="btn px-2" aria-label="Save a picture" title="Save a picture of the model" onClick={() => void picture.take?.().then((p) => { if (p) saveFile('model.png', p) })}><Icon name="camera" /></button>
+          <ShareButton assembly={assembly} parts={view.parts} order={view.partOrder} />
+          <button className="btn" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
+        </div>
       </div>
       <div className="flex min-h-0 flex-1">
       <div className={`relative min-w-0 flex-1 ${(pointing || (setup && !tested)) && canPoint ? 'cursor-crosshair' : ''}`} onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>

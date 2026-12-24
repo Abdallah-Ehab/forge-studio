@@ -7,6 +7,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { along, base, travel, type Way } from '@/lib/joints'
 import { coupled, explodeOffsets, Kinematics } from '@/lib/kinematics'
+import { humanize } from '@/lib/labels'
 import type { Joint, Part } from '@/types/forge'
 import type { Shared } from './page'
 
@@ -77,7 +78,8 @@ async function show({ assembly, parts }: Shared): Promise<void> {
   for (const g of groups.values()) box.union(new Box3().setFromObject(g))
   const middle = box.getCenter(new Vector3())
   const size = Math.max(box.getSize(new Vector3()).length(), 0.01)
-  const cell = 10 ** Math.round(Math.log10(size / 5))
+  const round = 10 ** Math.floor(Math.log10(size / 8)) // squares of 1, 2, 5, 10, 20 … mm
+  const cell = round * (size / 8 / round >= 5 ? 5 : size / 8 / round >= 2 ? 2 : 1)
   const grid = new GridHelper(cell * 40, 40, '#2f6d86', '#173c4d')
   grid.position.set(middle.x, box.min.y - size * 0.001, middle.z)
   scene.add(grid)
@@ -103,7 +105,12 @@ async function show({ assembly, parts }: Shared): Promise<void> {
   fit()
   place()
 
-  const nameOf = (j: Joint) => parts[assembly.instances.find((i) => i.id === j.child)?.part_id ?? '']?.name ?? j.id
+  const nameOf = (j: Joint) => {
+    const part = assembly.instances.find((i) => i.id === j.child)?.part_id
+    const name = parts[part ?? '']?.name
+    if (!name) return humanize(j.id)
+    return assembly.instances.filter((i) => i.part_id === part).length > 1 ? `${humanize(j.child!)} (${name})` : name
+  }
   const done = new Set<string>()
   for (const j of assembly.joints) {
     if ((j.kind !== 'revolute' && j.kind !== 'prismatic') || done.has(j.id)) continue
