@@ -64,7 +64,8 @@ pressed too late, a motor that stalls.
    as a caster, in `rests`. Give it a `room` or `walls` and `boxes`. A distance sensor on the machine sees them with a `machine_link` of the
    kind `sight`. A TCRT5000 sees dark `lines` with one of the kind `line`; it has to sit 1 to 8 mm above the floor. The motors then feel the mass of the whole machine, and the wheels slip when the floor can't hold them. The grip of the
    floor is assumed unless the user knows it, so say so. `machine_run` returns the path, the bumps and the slipping. Its `moments` can move a
-   box or put the machine back at the start.
+   box or put the machine back at the start. A line gets round bends with `smooth`, and `closed` makes it a circuit. The user can draw the
+   floor too: change what `machine_get` returns instead of starting anew, and send its `floor_revision` as `revision`.
 4. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
 5. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
    `events`, `positions` and Serial with what the code should do. End stops that were hit, stalls and lost steps are mistakes to repair.

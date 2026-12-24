@@ -223,6 +223,10 @@ in the motor turns the shaft, and the 3D model moves. A part that arrives at the
 press the buttons, and watch positions, currents and Serial beside the model. Under **Pressed by the machine** you say which joint
 presses which switch, turns which knob or moves which angle sensor. Without code, or without `arduino-cli`, set the controller's pins by hand.
 
+A machine with wheels drives over a floor. **Put it on a floor** guesses which joints are its wheels, and **Edit the floor** shows the floor
+from above: draw a track or walls with clicks, place boxes, and drag the machine to its start. **Keep the boxes here** saves boxes that you
+dragged while it ran.
+
 What moves is calculated, never drawn from a script: gearmotors, hobby servos and steppers follow from their current, their library data
 and the weight of your parts. If Forge can't simulate a motor, it says which one and why, and that joint stands still. Parts don't bump
 into each other; only the limits of a joint stop it. Forge shows how fast it runs. Fast signals such as `analogWrite` with a motor
