@@ -14,6 +14,8 @@ from forge_electronics.board import (
     fingerprint,
     follow,
     net_needs,
+    overlap,
+    part_boxes,
     placed_pads,
     placement_problems,
     track_width,
@@ -189,6 +191,18 @@ def test_pan_tilt(tmp_path: Path) -> None:
     assert not report.missing and not report.shorts and not report.tight
     if shutil.which("kicad-cli"):
         assert not [v for v in drc(board, tmp_path) if v.startswith("error")]
+
+
+def test_nothing_stands_on_the_sockets_of_an_uno() -> None:
+    circuit = Circuit()
+    add_component(circuit, "arduino-uno-r3", "U1")
+    add_component(circuit, "generic-dc-source", "PS1")
+    add_component(circuit, "towerpro-sg90", "M1")
+    wire(circuit, {"5V": "PS1.V+ U1.5V M1.VCC", "GND": "PS1.V- U1.GND M1.GND", "SIG": "U1.D9 M1.SIG"})
+    board = finished(circuit)
+    uno, *others = (part_boxes(board)[ref] for ref in ("U1", "PS1", "M1"))
+    assert len(uno) == 4
+    assert not any(overlap(a, b) > 0.01 for a in uno for other in others for b in other)
 
 
 def test_etched_at_home() -> None:

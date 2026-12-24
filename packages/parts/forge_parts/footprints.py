@@ -51,6 +51,9 @@ class Footprint(Model):
     dot: tuple[float, float] | None = Field(default=None, description="A mark next to pad 1")
     name_at: tuple[float, float] = Field(description="Middle of the printed name, such as R12")
     courtyards: list[Box] = Field(description="Room that no other part may enter")
+    keep_clear: list[Box] = Field(
+        default_factory=list, description="More room without other parts; it may lie outside the board"
+    )
     labels: list[Label] = Field(default_factory=list, description="Printed next to the pads")
     leaves_board: bool = Field(description="Wires or a plug come here, so it belongs at the edge")
     for_wires: bool = Field(description="A place for the wires of a part that isn't on the board")
@@ -166,7 +169,9 @@ def _name_at(pads: list[Pad], body: Box) -> tuple[float, float] | None:
 def _drawing(shape: dict[str, Any], body: Box) -> list[list[tuple[float, float]]]:
     x0, y0, x1, y1 = body
     kind = shape.get("outline")
-    if kind is None:
+    if kind == "none":
+        lines = []
+    elif kind is None:
         lines = [[(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]]
     else:
         cx, r = (x0 + x1) / 2, (x1 - x0) / 2
@@ -221,7 +226,11 @@ def _build(part_id: str, footprint_id: str) -> Footprint:
         courts = [_around([courts[0], (dot[0] - 0.3, dot[1], dot[0], dot[1])])]
     if len(courts) == 1:
         courts = [_around([courts[0], *(_reach(t) for t in labels)])]
-    name_at = _name_at(pads, body)
+    else:  # headers with room between them: everything belongs to the nearest one
+        for t in labels:
+            near = min(range(len(courts)), key=lambda n: abs((courts[n][0] + courts[n][2]) / 2 - t.x))
+            courts[near] = _around([courts[near], _reach(t)])
+    name_at = _name_at(pads, body) if len(courts) == 1 else None
     if name_at is None:
         x0, _, x1, y1 = courts[0]
         name_at = (x0 + x1) / 2, y1 + 0.5
@@ -250,6 +259,7 @@ def _build(part_id: str, footprint_id: str) -> Footprint:
         name_at=at(name_at),
         courtyards=[moved(c) for c in courts],
         labels=labels,
+        keep_clear=[moved(tuple(c)) for c in shape.get("keep_clear", [])],
         leaves_board=wires is not None or part.category == "connector",
         for_wires=wires is not None and part.category != "connector",
         sources=[*shape.get("sources", []), *entry.get("sources", [])],

@@ -309,7 +309,7 @@ def _describe(store: ProjectStore, board: Board | None, drawing: bool) -> BoardO
                 ],
                 lines=shape.drawing,
                 dot=shape.dot,
-                room=shape.courtyards,
+                room=shape.courtyards + shape.keep_clear,
                 labels=[(t.x, t.y, t.text, t.upright) for t in shape.labels],
                 name_at=shape.name_at,
             )  # fmt: skip

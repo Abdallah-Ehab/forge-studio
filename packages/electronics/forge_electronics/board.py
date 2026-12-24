@@ -256,7 +256,7 @@ def _supply_load(
             p.id in pins and p.kind in ("power_in", "input", "output", "bidirectional") for p in c.pins
         ):
             return None
-    return total
+    return total if math.isfinite(total) else None
 
 
 def net_needs(board: Board) -> dict[str, NetNeed]:
@@ -433,7 +433,11 @@ def unroute(board: Board, nets: Iterable[str | None]) -> None:
 
 
 def part_boxes(board: Board) -> dict[str, list[Box]]:
-    return {p.ref: courtyards(p) for p in board.parts}
+    """Where no other part may be, also outside the board."""
+    return {
+        p.ref: courtyards(p) + [shifted(turned_box(c, p.rotation), p.x, p.y) for c in shape_of(p).keep_clear]
+        for p in board.parts
+    }
 
 
 def placement_problems(board: Board) -> list[tuple[str, list[str]]]:
@@ -447,10 +451,10 @@ def placement_problems(board: Board) -> list[tuple[str, list[str]]]:
                 out.append((f"{a} and {b} are too close together", [a, b]))
         if any(overlap(x, hole_box(h)) > 0.01 for x in boxes[a] for h in board.holes):
             out.append((f"{a} is too close to a mounting hole", [a]))
+        own = boxes[a][: len(shape_of(board.parts[n]).courtyards)]
         # A connector may reach over the edge, but its pads may not.
         if any(
-            x[0] < -0.8 or x[1] < -0.8 or x[2] > board.width + 0.8 or x[3] > board.height + 0.8
-            for x in boxes[a]
+            x[0] < -0.8 or x[1] < -0.8 or x[2] > board.width + 0.8 or x[3] > board.height + 0.8 for x in own
         ):
             out.append((f"{a} sticks out over the edge of the board", [a]))
     edge = RULES[board.rules].edge

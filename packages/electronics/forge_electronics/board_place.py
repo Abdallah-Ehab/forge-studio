@@ -36,6 +36,7 @@ class _Item:
     part: BoardPart
     free: bool
     boxes: list[list[Box]]  # for each rotation / 90
+    inside: int  # how many of these boxes have to be on the board
     pads: list[list[tuple[int, float, float]]]
     front: list[tuple[int, int]] | None  # the side that has to face the edge
     pull: float  # how strongly
@@ -101,7 +102,11 @@ class _Table:
                 _Item(
                     part=part,
                     free=only is None or part.ref in only,
-                    boxes=[[turned_box(c, r) for c in shape.courtyards] for r in (0, 90, 180, 270)],
+                    boxes=[
+                        [turned_box(c, r) for c in shape.courtyards + shape.keep_clear]
+                        for r in (0, 90, 180, 270)
+                    ],
+                    inside=len(shape.courtyards),
                     pads=[
                         [
                             (number[net], *turned(p.x, p.y, r))
@@ -176,6 +181,7 @@ class _Table:
                             total += 15 + 25 * (d + _SPACE) if d > 0.01 else 6 * (d + _SPACE)
             for a in mine:
                 total += sum(15 + 25 * overlap(a, h) for h in self.holes if overlap(a, h) > 0.01)
+            for a in mine[: item.inside]:
                 out = max(0, -a[0]) + max(0, -a[1]) + max(0, a[2] - width) + max(0, a[3] - height)
                 total += 15 + 30 * out if out > 0.3 else 0
             if item.front:

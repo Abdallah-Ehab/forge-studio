@@ -80,6 +80,9 @@ def test_uno_from_above() -> None:
     ys = sorted(p.y for p in shape("arduino-uno-r3").pads if p.x > 0)
     # The famous odd gap between D7 and D8.
     assert round(ys[10] - ys[9], 2) == 4.06
+    # The sockets are beyond the end with SCL: USB on the side of the digital pins, power next to it.
+    usb, power = shape("arduino-uno-r3").keep_clear
+    assert usb[0] > 0 > power[2] and max(usb[3], power[3]) < ys[0]
 
 
 def test_pico_and_esp32_from_above() -> None:
