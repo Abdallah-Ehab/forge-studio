@@ -199,6 +199,7 @@ class ComponentCategory(StrEnum):
     PASSIVE = "passive"
     SEMICONDUCTOR = "semiconductor"
     SENSOR = "sensor"
+    DISPLAY = "display"
     SWITCH = "switch"
     POWER = "power"
     CONNECTOR = "connector"

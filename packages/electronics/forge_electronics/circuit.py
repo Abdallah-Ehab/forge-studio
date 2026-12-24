@@ -27,6 +27,7 @@ _PREFIX = {
     ComponentCategory.POWER: "PS",
     ComponentCategory.MOTOR: "M",
     ComponentCategory.SEMICONDUCTOR: "Q",
+    ComponentCategory.DISPLAY: "DS",
     ComponentCategory.SWITCH: "SW",
     ComponentCategory.CONNECTOR: "J",
     ComponentCategory.PASSIVE: "R",

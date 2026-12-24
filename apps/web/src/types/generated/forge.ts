@@ -120,7 +120,7 @@ export interface Component {
   notes: string[];
 }
 
-export type ComponentCategory = "mcu" | "driver" | "motor" | "passive" | "semiconductor" | "sensor" | "switch" | "power" | "connector" | "mechanical";
+export type ComponentCategory = "mcu" | "driver" | "motor" | "passive" | "semiconductor" | "sensor" | "display" | "switch" | "power" | "connector" | "mechanical";
 
 /** A library component placed in a circuit. */
 export interface ComponentInstance {

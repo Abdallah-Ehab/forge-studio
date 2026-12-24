@@ -1,4 +1,5 @@
-"""What a person can operate in a circuit: switches, knobs, supplies, motor loads and controller pins."""
+"""What a person can operate in a circuit: switches, knobs, supplies, motor loads, controller pins, and what
+sensors measure."""
 
 from collections.abc import Mapping
 from typing import Annotated, Literal
@@ -10,6 +11,7 @@ from forge_parts import get_part
 from pydantic import Field, FiniteFloat
 
 from forge_electronics.circuit import find_component, net_of, param
+from forge_electronics.devices import DEVICES
 from forge_electronics.netlist import Stimulus
 
 DEFAULT_PWM = Quantity(value=1000, unit="Hz")
@@ -35,6 +37,9 @@ class Control(Model):
     maximum: FiniteFloat | None = None
     unit: str = ""
     names: tuple[str, str] | None = Field(default=None, description="Words for off and on")
+    reading: bool = Field(
+        default=False, description="What a sensor measures. Only code notices it, not the circuit"
+    )
 
 
 ControlValue = bool | FiniteFloat | PinSetting
@@ -47,17 +52,17 @@ def _number(instance: ComponentInstance, part: Component, name: str, unit: str) 
     return float(value) if isinstance(value, (int, float)) else 0.0
 
 
-def _part_control(instance: ComponentInstance, part: Component) -> tuple[str, Control] | None:
-    """The parameter that a person can change, with its control."""
+def _part_controls(instance: ComponentInstance, part: Component) -> list[tuple[str, Control]]:
+    """The parameters that a person can change, with their controls."""
     ref, own = instance.ref, part.params
 
-    def slider(name: str, label: str, low: float, high: float, unit: str = "") -> tuple[str, Control]:
+    def slider(name: str, label: str, low: float, high: float, unit: str = "") -> list[tuple[str, Control]]:
         value = _number(instance, part, name, unit)
         control = Control(
             id=f"{ref}.{name}", ref=ref, label=label, kind="slider", value=value,
             minimum=min(low, value), maximum=max(high, value), unit=unit,
         )  # fmt: skip
-        return name, control
+        return [(name, control)]
 
     if isinstance(own.get("active"), bool):
         button = part.id.startswith("pushbutton")
@@ -66,7 +71,7 @@ def _part_control(instance: ComponentInstance, part: Component) -> tuple[str, Co
             id=f"{ref}.active", ref=ref, label=part.name, kind="button" if button else "switch",
             value=bool(param(instance, part, "active")), names=names,
         )  # fmt: skip
-        return "active", control
+        return [("active", control)]
     if part.id.startswith("potentiometer"):
         return slider("position", "Position", 0, 1)
     if own.get("supply_kind") == "source":
@@ -78,7 +83,12 @@ def _part_control(instance: ComponentInstance, part: Component) -> tuple[str, Co
         return slider("friction_torque", "Load, with its own friction", free, stall, "mN*m")
     if own.get("motor_type") == "hobby_servo":
         return slider("load_fraction", "Load, as a share of its strongest", 0, 1)
-    return None
+    readings = DEVICES[part.id].readings if part.id in DEVICES else ()
+    return [
+        (name, control.model_copy(update={"reading": True}))
+        for r in readings
+        for name, control in slider(r.name, r.label, r.low, r.high, r.unit)
+    ]
 
 
 def controls(circuit: Circuit, pins: Mapping[str, PinSetting]) -> list[Control]:
@@ -86,8 +96,7 @@ def controls(circuit: Circuit, pins: Mapping[str, PinSetting]) -> list[Control]:
     found: list[Control] = []
     for instance in circuit.components:
         part = get_part(instance.component_id)
-        if entry := _part_control(instance, part):
-            found.append(entry[1])
+        found += [control for _, control in _part_controls(instance, part)]
         if part.category != "mcu":
             continue
         for pin in instance.pins:
@@ -155,12 +164,12 @@ def keep_controls(circuit: Circuit, current: Circuit) -> None:
     now = {c.ref: c for c in current.components}
     for instance in circuit.components:
         other, part = now.get(instance.ref), get_part(instance.component_id)
-        entry = _part_control(instance, part)
-        if entry is None or other is None or other.component_id != instance.component_id:
+        if other is None or other.component_id != instance.component_id:
             continue
-        value = param(other, part, entry[0])
-        if value is not None and value != param(instance, part, entry[0]):
-            instance.params = {**instance.params, entry[0]: value}
+        for name, _ in _part_controls(instance, part):
+            value = param(other, part, name)
+            if value is not None and value != param(instance, part, name):
+                instance.params = {**instance.params, name: value}
 
 
 def without_trials(circuit: Circuit, design: Circuit) -> Circuit:
@@ -170,17 +179,14 @@ def without_trials(circuit: Circuit, design: Circuit) -> Circuit:
     originals = {c.ref: c for c in design.components}
     for instance in out.components:
         part = get_part(instance.component_id)
-        entry = _part_control(instance, part)
-        if entry is None:
-            continue
-        name = entry[0]
         original = originals.get(instance.ref)
         if original is None or original.component_id != instance.component_id:
             original = instance.model_copy(update={"params": {}})
-        if name == "output_voltage" and param(instance, part, name) != param(original, part, name):
-            continue
-        params = {k: v for k, v in instance.params.items() if k != name}
-        if name in original.params:
-            params[name] = original.params[name]
-        instance.params = params
+        for name, _ in _part_controls(instance, part):
+            if name == "output_voltage" and param(instance, part, name) != param(original, part, name):
+                continue
+            params = {k: v for k, v in instance.params.items() if k != name}
+            if name in original.params:
+                params[name] = original.params[name]
+            instance.params = params
     return out

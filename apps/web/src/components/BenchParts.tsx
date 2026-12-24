@@ -10,7 +10,7 @@ import { Icon } from './ui'
 export interface LibraryPart { id: string; category: string; name: string; description: string; params: Params; can_simulate: boolean }
 
 const GROUPS: [string, string][] = [
-  ['power', 'Supplies and regulators'], ['passive', 'Resistors, capacitors, coils'], ['semiconductor', 'LEDs, diodes, transistors'],
+  ['power', 'Supplies and regulators'], ['passive', 'Resistors, capacitors, coils'], ['semiconductor', 'LEDs, diodes, transistors'], ['display', 'Displays'],
   ['switch', 'Switches and buttons'], ['motor', 'Motors'], ['driver', 'Motor drivers'], ['mcu', 'Microcontrollers'], ['sensor', 'Sensors'], ['connector', 'Connectors'],
 ]
 

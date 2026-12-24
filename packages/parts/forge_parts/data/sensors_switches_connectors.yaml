@@ -30,7 +30,13 @@
   description: 12-bit contactless rotary position sensor with I2C and analog/PWM output.
   manufacturer: ams
   mpn: AS5600
-  params: {supply_voltage_min: !q 3.0 V, supply_voltage_max: !q 3.6 V, supply_current: !q 6.5 mA, resolution_bits: 12}
+  params:
+    supply_voltage_min: !q 3.0 V
+    supply_voltage_max: !q 3.6 V
+    supply_current: !q 6.5 mA
+    resolution_bits: 12
+    i2c_address: "0x36"
+    angle: !q 0 deg
   pins: [VDD5V power_in 1, VDD3V3 power_in 2, OUT output 3, GND ground 4, PGO input 5, SDA bidirectional 6, SCL input 7,
          DIR input 8]
   spice:
@@ -43,7 +49,70 @@
   datasheet_url: https://files.seeedstudio.com/wiki/Grove-12-bit-Magnetic-Rotary-Position-Sensor-AS5600/res/Magnetic%20Rotary%20Position%20Sensor%20AS5600%20Datasheet.pdf
   notes:
     - "Supply limits are for 3.3 V mode, with VDD5V tied to VDD3V3; 5 V mode takes 4.5-5.5 V on VDD5V."
+    - "It has no pull-up resistors: add 4.7 kohm from SDA and SCL to its supply."
+    - "angle is what it measures when code runs in Forge."
     - "Assumed: only its supply current is simulated, not its signals."
+- id: adafruit-2652
+  category: sensor
+  name: BME280 weather sensor board
+  description: Temperature, humidity and air pressure sensor on a breakout board for 3-5 V, on I2C.
+  manufacturer: Adafruit
+  mpn: "2652"
+  params:
+    supply_voltage_min: !q 3 V
+    supply_voltage_max: !q 5 V
+    supply_current: !q 0.714 mA
+    i2c_address: "0x77"
+    bus_pull_up: !q 10 kohm
+    temperature: !q 25 degC
+    humidity: !q 50 percent
+    pressure: !q 1013.25 hPa
+  pins: [VIN power_in, 3VO power_out, GND ground, SCK input, SDO output, SDI bidirectional, CS bidirectional]
+  spice:
+    kind: behavioral
+    name: forge_i2c_module
+    path: spice/forge_models.lib
+    pin_order: [VIN, GND, SDI, SCK]
+    params: {RPU: $bus_pull_up, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://www.bosch-sensortec.com/media/boschsensortec/downloads/datasheets/bst-bme280-ds002.pdf
+  source_urls:
+    - https://learn.adafruit.com/adafruit-bme280-humidity-barometric-pressure-temperature-sensor-breakout/pinouts
+    - https://learn.adafruit.com/working-with-i2c-devices/pull-up-resistors
+  notes:
+    - "On I2C, SCK is SCL and SDI is SDA. The address is 0x77, or 0x76 with SDO on ground. Leave CS open."
+    - "temperature, humidity and pressure are what it measures when code runs in Forge."
+    - "supply_current is the sensor's peak while it measures pressure; the board's regulator isn't included."
+    - "Unverified: Adafruit writes that its I2C boards have pull-ups, but the 10 kohm of this one wasn't confirmed."
+    - "Assumed: only its supply current and its pull-ups are simulated, not its signals."
+- id: adafruit-3013
+  category: sensor
+  name: DS3231 clock board
+  description: Precise real-time clock with calendar and thermometer on a breakout board, on I2C, with a place for a battery.
+  manufacturer: Adafruit
+  mpn: "3013"
+  params:
+    supply_voltage_min: !q 2.3 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 0.65 mA
+    i2c_address: "0x68"
+    bus_pull_up: !q 10 kohm
+    temperature: !q 25 degC
+  pins: [VIN power_in, GND ground, SCL input, SDA bidirectional, BAT bidirectional, 32K output, SQW output, RST bidirectional]
+  spice:
+    kind: behavioral
+    name: forge_i2c_module
+    path: spice/forge_models.lib
+    pin_order: [VIN, GND, SDA, SCL]
+    params: {RPU: $bus_pull_up, IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://cdn-shop.adafruit.com/product-files/3013/DS3231.pdf
+  source_urls:
+    - https://learn.adafruit.com/adafruit-ds3231-precision-rtc-breakout/pinouts
+  notes:
+    - "supply_current is the chip's highest at 5.5 V, while it measures the temperature. It does that every 64 s."
+    - "temperature is what it measures when code runs in Forge. firmware_run can also set its time."
+    - "Assumed: only its supply current and its pull-ups are simulated, not its signals. That includes SQW, 32K and RST."
 - id: ina219
   category: sensor
   name: INA219 current and power monitor

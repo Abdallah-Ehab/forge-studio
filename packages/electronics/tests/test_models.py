@@ -391,7 +391,17 @@ def test_switches_and_sensor(run: Run, active: bool) -> None:
     assert last(waves, "V(NC)") == (high if active else low)
 
 
-@pytest.mark.parametrize(("part", "pin", "amps"), [("as5600", "VDD3V3", 0.0065), ("ina219", "VS", 0.001)])
+@pytest.mark.parametrize(
+    ("part", "pin", "amps"),
+    [
+        ("as5600", "VDD3V3", 0.0065),
+        ("ina219", "VS", 0.001),
+        ("adafruit-2652", "VIN", 0.000714),
+        ("adafruit-3013", "VIN", 0.00065),
+        ("oled-ssd1306-128x64-generic", "VCC", 0.02),
+        ("led-matrix-max7219-8x8-generic", "VCC", 0.33),
+    ],
+)
 def test_sensor_supply_current(run: Run, part: str, pin: str, amps: float) -> None:
     c = build({"PS1": supply("3.3 V"), "U1": (part, {})}, {"3V3": f"PS1.V+ U1.{pin}", "GND": "PS1.V- U1.GND"})
     assert last(run(c), f"I(U1.{pin})") == pytest.approx(amps, rel=0.02)

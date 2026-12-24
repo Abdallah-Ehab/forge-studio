@@ -1,0 +1,53 @@
+# Modules with a display. Their supply current depends on what they show, so it is the highest one here.
+- id: oled-ssd1306-128x64-generic
+  category: display
+  name: OLED display 128x64 (SSD1306)
+  description: Small white OLED module with 128x64 pixels and an SSD1306 controller, on I2C, for 3-5 V. Usually 0.96 inch.
+  params:
+    supply_voltage_min: !q 3 V
+    supply_voltage_max: !q 5 V
+    supply_current: !q 20 mA
+    i2c_address: "0x3C"
+    bus_pull_up: !q 4.7 kohm
+    resolution: 128x64
+  pins: [GND ground, VCC power_in, SCL input, SDA bidirectional]
+  spice:
+    kind: behavioral
+    name: forge_i2c_module
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, SDA, SCL]
+    params: {RPU: $bus_pull_up, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/SSD1306.pdf
+  source_urls:
+    - https://lastminuteengineers.com/oled-display-arduino-tutorial/
+    - https://learn.adafruit.com/monochrome-oled-breakouts/power-requirements
+  notes:
+    - "Generic: many makers sell this module, some with another order of pins. Look at yours before you connect it."
+    - "Unverified: the 4.7 kohm pull-ups are the usual ones, but weren't confirmed for any module."
+    - "Some modules have the address 0x3D: then set i2c_address."
+    - "Assumed: only its supply current and its pull-ups are simulated, not its signals."
+- id: led-matrix-max7219-8x8-generic
+  category: display
+  name: LED matrix 8x8 (MAX7219)
+  description: Module with 8x8 red LEDs and a MAX7219 driver, on SPI, for 5 V. Several can be connected in a row.
+  params:
+    supply_voltage_min: !q 4 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 330 mA
+    resolution: 8x8
+  pins: [VCC power_in, GND ground, DIN input, CS input, CLK input, DOUT output]
+  spice:
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND]
+    params: {IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/MAX7219.pdf
+  source_urls:
+    - https://lastminuteengineers.com/max7219-dot-matrix-arduino-tutorial/
+  notes:
+    - "Generic: many makers sell this module. Which row is at the top depends on how it is built."
+    - "supply_current is for all LEDs on at full brightness, with 40 mA per segment. Usually it's far less."
+    - "Assumed: only its supply current is simulated, not its signals."
