@@ -47,7 +47,7 @@ from pydantic import AwareDatetime, Field, FiniteFloat, NaiveDatetime
 
 from forge_tools.bench import Bench, BenchChange, BenchMoment, current_bench, describe_check
 from forge_tools.busparts import BusPart, Display, describe, shown, strangers
-from forge_tools.coderuns import TypedText
+from forge_tools.coderuns import TypedText, Values
 from forge_tools.firmware import code_for, sketches
 from forge_tools.livecode import (
     Engine,
@@ -74,6 +74,7 @@ MAX_RUN_S = 60.0
 WALL_S = 240.0
 _CALM_S = 6e-5
 """Switches that a joint presses change this long after an exchange, so that the next step needn't be tiny."""
+_LOOKS = 5
 _PIECE_S = 0.5  # the limits of the parts are checked on pieces of this length
 _STUCK_S = 0.1
 _POSITIONS = 21  # of each joint, in the facts
@@ -283,7 +284,8 @@ def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link],
         )
         notes.append(
             f"{instance.ref}: its own control is ideal, only limited by the torque, speed and supply voltage "
-            "in the library. Without pulses for 0.1 s it lets go"
+            "in the library. Without pulses for 0.1 s it lets go "
+            "and turns freely, where a real one still has some friction"
         )
     elif kind.startswith("stepper"):
         notes.append(
@@ -391,6 +393,9 @@ class MachineEngine(Engine):
         self.names += [f"tau({d.actuator.id})" for d in machine.drives]
         self.where = {n: k for k, n in enumerate(ids)}
         self.told: dict[str, Any] = {}
+        self._impulse = [0.0] * len(machine.drives)
+        if any(isinstance(link, KnobLink | AngleLink) for link in machine.links):
+            self.step_s = EXCHANGE_S  # code that steers by what it measures needs to know sooner
         self.sent = 0, 0, 0
         """How much of `motion`, `happened` and `hits` the page has."""
         bench = bench.model_copy(deep=True)
@@ -440,9 +445,10 @@ class MachineEngine(Engine):
 
     def _log(self) -> None:
         joints = self.machine.joints
-        torque = self.live.shafts.torque or [0.0] * len(self.machine.drives)
+        now, before = self.live.shafts.impulse or self._impulse, self._impulse
         ratios = [d.motor.ratio for d in self.machine.drives]
-        turned = [t * r for t, r in zip(torque, ratios, strict=True)]
+        turned = [(a - b) / SAMPLE_S * r for a, b, r in zip(now, before, ratios, strict=True)]
+        self._impulse = now
         self.motion.append([*joints.positions(self.x), *joints.positions(self.v), *turned])
 
     def _linked(self) -> dict[str, Any]:
@@ -462,6 +468,18 @@ class MachineEngine(Engine):
             else:
                 angle = (link.at_home.m_as("rad") + link.turns * x) % (2 * pi)
                 out[f"{link.ref}.angle"] = degrees(angle)
+        return out
+
+    def _readings(self, program: Program) -> Values:
+        """An angle sensor follows its joint also between two steps, at the speed that the joint has now."""
+        out = super()._readings(program)
+        speeds = self.machine.joints.positions(self.v)
+        for link in self.machine.links:
+            if isinstance(link, AngleLink) and link.ref in out:
+                (t, value), *_ = out[link.ref]["angle"]
+                rate = degrees(speeds[self.where[link.joint_id]]) * link.turns
+                ahead = [n * self.step_s / _LOOKS for n in range(_LOOKS)]
+                out[link.ref]["angle"] = [(t + h, (value + rate * h) % 360) for h in ahead]
         return out
 
     def _press(self) -> list[list[Any]]:
@@ -878,7 +896,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
             if time.monotonic() - begun > WALL_S:
                 shortened = True
                 break
-            soon = engine.t + STEP_S
+            soon = engine.t + engine.step_s
             while moments and moments[0][0] < soon - 1e-9:
                 now += moments.pop(0)[1]
             texts = [x for x in typed if x[0] < soon - 1e-9]
@@ -917,7 +935,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     assumptions = [
         "This is a run of the draft, so it proves nothing about the design",
         "Winding currents come from ngspice, the movement from the inertia and loads of the assembly",
-        f"Switches, sensors and code hear of each other within {STEP_S * 1000:g} ms",
+        f"Switches, sensors and code hear of each other within {engine.step_s * 1000:g} ms",
         *(["The code ran in an emulator of the ATmega328P chip (avr8js)"] if program else []),
         *machine.assumptions,
         *engine.live.netlist.assumptions,

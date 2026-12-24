@@ -102,7 +102,7 @@ def test_no_energy_appears_or_vanishes() -> None:
 
 
 def test_a_turned_motor_brakes_and_never_makes_energy() -> None:
-    """A load turns a motor whose ends are joined. It settles where friction, gears and winding take all of it."""
+    """A load turns a motor whose ends are joined, until friction, gears and winding take all of it."""
     motor, push = "pololu-1101", 0.08
     c = powered(motor, 0)
     turned = joint(1e-4, -push)

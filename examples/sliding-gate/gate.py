@@ -10,10 +10,13 @@ from math import pi
 from pathlib import Path
 from typing import Any
 
-from forge_core.schemas import Circuit
+from forge_core import workflow
+from forge_core.schemas import Circuit, Gate, Proposal
+from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
 from forge_electronics.circuit import add_component
 from forge_electronics.reference import rail, wire
+from forge_tools import ToolContext, call_tool
 
 SKETCH = (Path(__file__).parent / "gate.ino").read_text()
 MOTOR = "pololu-994"
@@ -122,3 +125,31 @@ def press(at: float, control: str = "SW1.active") -> list[dict[str, Any]]:
         {"at": qty(at, "s"), "changes": [{"control": control, "value": True}]},
         {"at": qty(at + 0.2, "s"), "changes": [{"control": control, "value": False}]},
     ]
+
+
+def for_tests(workspace: Workspace, name: str = "Sliding gate") -> tuple[ProjectStore, Call]:
+    """The finished gate, for tests in a TEMPORARY folder only: it plays the user who approves the gates, and
+    skips their evidence."""
+    store = workspace.create(name)
+
+    def call(tool: str, /, **args: Any) -> dict[str, Any]:
+        return call_tool(tool, args, ToolContext(workspace, store.id))
+
+    design = circuit()
+    with store.edit_circuit() as target:
+        target.components, target.nets, target.rails = design.components, design.nets, design.rails
+    options = [{"id": "a", "title": "One"}, {"id": "b", "title": "Two"}]
+    check, workflow._check_evidence = workflow._check_evidence, lambda *_: None
+    try:
+        for gate, stage in (("G1", "CONCEPT"), ("G2", "ELECTRONICS_SIM"), ("G3", "ACTUATION_SELECTION")):
+            made = {"id": f"prop-{gate}", "gate": gate, "stage": stage, "title": gate, "options": options}
+            workflow.create_proposal(store, Proposal.model_validate(made), "agent")
+            workflow.request_approval(store, made["id"], "agent")
+            workflow.decide(store, Gate(gate), "approve", made["id"], "a")
+    finally:
+        workflow._check_evidence = check
+    parts(call)
+    joints(call)
+    call("firmware_set", ref="U1", code=SKETCH)
+    call("machine_link", links=LINKS)
+    return store, call

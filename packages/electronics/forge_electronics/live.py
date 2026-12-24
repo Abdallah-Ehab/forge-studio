@@ -63,6 +63,8 @@ class ShaftState:
     v: list[float] = field(default_factory=list)
     torque: list[float] = field(default_factory=list)
     """Of each motor before the losses in its gears, at its output shaft."""
+    impulse: list[float] = field(default_factory=list)
+    """The same torque times the time, added up."""
     electric: list[float] = field(default_factory=list)
     """What each motor has taken from the circuit without the heat of its winding."""
     slipped: list[int] = field(default_factory=list)
@@ -283,12 +285,12 @@ def shaft_job(builder: Builder, motor: ShaftMotor) -> dict[str, Any]:
             return job | windings | {
                 "k": number("holding_torque") / (math.sqrt(2) * number("rated_current")),
                 "poles": math.pi / 2 / step, "phase": math.pi / 4,
-                "currents": [current("A+"), current("B+")],
+                "currents": [current("A+"), current("B+")], "way": 1.0,
             }  # fmt: skip
         # Its step_angle is a half step at the motor, before its gears; the torque is at the output.
         amps = number("rated_voltage") / number("winding_resistance")
         return job | windings | {
             "k": number("pull_in_torque") / amps, "poles": math.pi / 4 / step * number("gear_ratio"),
-            "phase": 0.0, "currents": [current(p) for p in "ABCD"],
+            "phase": 0.0, "currents": [current(p) for p in "ABCD"], "way": -1.0,
         }  # fmt: skip
     raise ValidationFailed(f"{ref} ({part.id}) can't move a joint in a live run")

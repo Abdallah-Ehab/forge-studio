@@ -71,6 +71,7 @@ class Stepper(Motor):
     def __init__(self, job: dict[str, Any]) -> None:
         super().__init__(job)
         self.currents: list[str | None] = job["currents"]
+        self.way: float = job["way"]  # -1 if the measured current is the one that leaves the winding
         self.poles: float = job["poles"]
         self.phase: float = job["phase"]
         self.offsets = [n * pi / 2 for n in range(len(self.currents))]
@@ -97,7 +98,7 @@ class Stepper(Motor):
         for n, name in enumerate(self.currents):
             if name is None:
                 continue
-            a, b = old[name], new[name]
+            a, b = self.way * old[name], self.way * new[name]
             along += b * cos(self.offsets[n])
             across += b * sin(self.offsets[n])
             self.electric += h * (emf[n][0] * a + emf[n][1] * b) / 2
@@ -171,8 +172,12 @@ class Servo:
         pull = _BANDWIDTH**2 * (target - angle) - 2 * _BANDWIDTH * speed
         wanted = pull / shafts.inverse[j][j] + shafts.load[j]
         way = 1.0 if wanted >= 0 else -1.0
-        left = max(0.0, min(share, share - way * speed * self.ratio / self.fastest))
-        most = self.stall * left * self.ratio * self.efficiency
+        # The torque that is left at the speed after this step, not at the one before it: a light arm reaches
+        # its speed within a step.
+        strongest = self.stall * self.ratio * self.efficiency
+        slope, gain = self.ratio / self.fastest, h * shafts.inverse[j][j]
+        left = share - way * slope * (speed - gain * shafts.load[j])
+        most = strongest * min(max(left / (1 + strongest * slope * gain), 0.0), share)
         torque = way * min(abs(wanted), most)
         self.torque = abs(torque) / (self.ratio * self.efficiency)
         return torque, 0.0, 0.0
@@ -194,6 +199,7 @@ class Shafts:
             for motor, m in zip(self.motors, job["motors"], strict=True)
             for n, name in enumerate(m["sources"])
         }
+        self.impulse = [0.0] * len(self.motors)  # torque x time, at the shaft of each motor
         self.names = [list(m["sources"]) for m in job["motors"]]
         self.told = [[(self.level(n, 0.0),) * 2 for n in names] for names in self.names]
         self.t = 0.0
@@ -234,13 +240,14 @@ class Shafts:
         count = range(len(self.x))
         torque = [0.0] * len(self.x)
         plus, minus = list(self.friction), list(self.friction)
-        for motor, names, told in zip(self.motors, self.names, self.told, strict=True):
+        for n, (motor, names, told) in enumerate(zip(self.motors, self.names, self.told, strict=True)):
             j = motor.joint
             if isinstance(motor, Servo):
                 motor.listen(self.t, t, old, new)
             felt = [(a[1], self.level(name, t)) for a, name in zip(told, names, strict=True)]
             force, towards, back = motor.drive(h, self.x[j], self.v[j], old, new, felt, self)
             torque[j] += force
+            self.impulse[n] += h * force / motor.ratio
             plus[j] += towards
             minus[j] += back
         before = self.v
@@ -308,6 +315,7 @@ class Shafts:
             "x": self.x,
             "v": self.v,
             "torque": [m.torque for m in self.motors],
+            "impulse": self.impulse,
             "electric": [m.electric for m in self.motors],
             "slipped": [getattr(m, "slipped", 0) for m in self.motors],
             "target": [getattr(m, "target", None) for m in self.motors],
