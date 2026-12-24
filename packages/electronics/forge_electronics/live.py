@@ -135,7 +135,7 @@ class LiveCircuit:
         if frozen is not None:
             job["shafts"] = {"x": list(positions), "motors": told, "frozen": _finite(frozen)}
         self._tell(job)
-        self.changing = {k for k in changing if self._setting(k[0]) in sources}
+        self.changing = {k for k in changing if self._setting(*k) in sources}
         """The parameters that really can change. A sensor's reading means nothing to the circuit."""
         try:
             self.last = self._go(0.0, [])[1]
@@ -183,14 +183,14 @@ class LiveCircuit:
             [t, f"v_{word}_{end}", self._steps.sources[f"v_{word}_{end}"][n], over] for end in ("en", "dc")
         ]
 
-    def _setting(self, ref: Ref) -> str:
-        return f"vx_{self._builder.words[ref]}_setting"
+    def _setting(self, ref: Ref, name: str) -> str:
+        return f"vx_{self._builder.setting_word(ref, name)}"
 
     def value_edges(self, t: float, ref: Ref, name: str, value: ParamValue) -> list[list[Any]]:
         """The same for a parameter, such as the position of a switch."""
         instance = next(c for c in self._builder.circuit.components if c.ref == ref)
         level = self._builder.level_of(instance, self._builder.parts[ref], name, value)
-        return [[t, self._setting(ref), level, 1e-5]]
+        return [[t, self._setting(ref, name), level, 1e-5]]
 
     # --- Time ---
 

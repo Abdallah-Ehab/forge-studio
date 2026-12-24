@@ -1,0 +1,61 @@
+# Other words that people use for a part, for searching. The names and descriptions are searched too.
+battery-9v-block: battery 9v volt pp3 square cell power
+battery-2xaa: battery batteries mignon aa pack box 3v cell power
+battery-3xaa: battery batteries mignon aa pack box 4.5v cell power
+battery-4xaa: battery batteries mignon aa pack box 6v cell power
+battery-18650-samsung-25r: battery akku accu li-ion lipo rechargeable 3.7v cell power bank
+battery-cr2032: battery button cell coin watch 3v power
+usb-c-5v-supply: power charger phone plug adapter
+kingbright-wp7113id: light lamp red led
+kingbright-wp7113gd: light lamp green led
+kingbright-wp7113yd: light lamp yellow led
+kingbright-wp7113qbc-d: light lamp blue led
+kingbright-wp7113qwc-d: light lamp white led
+kingbright-wp154a4: light lamp colour color multicolour multicolor rainbow rgb led ky-016
+led-strip-12v-5050-white: light lamp tape stripe leds
+buzzer-active-tmb12a05: beeper beep alarm sound speaker piezo tone ky-012
+buzzer-passive-cem-1203: beeper beep sound speaker piezo tone melody music notes tone ky-006
+pushbutton-generic: button key push switch tactile
+slide-switch-generic: on off toggle power switch spdt
+tilt-switch-generic: tilt angle position ball sw-520d ky-020 vibration
+reed-switch-generic: magnet magnetic door window contact ky-021
+relay-songle-srd-05vdc: relay relais switch
+relay-module-5v-1ch: relay relais switch lamp ky-019
+photoresistor-gl5528: light sensor brightness darkness dark ldr photocell photo cell ky-018
+thermistor-ntc-10k: temperature sensor heat thermometer ntc ky-013
+tmp36: temperature sensor heat thermometer analog
+pir-hc-sr501: motion sensor movement detector person presence infrared alarm
+joystick-ky-023: joystick thumb stick gamepad controller
+pn2222a: transistor npn 2n2222 switch
+bc547b: transistor npn switch
+2n3906: transistor pnp high side switch
+bc557b: transistor pnp high side switch
+irlb8721: transistor mosfet switch motor fet
+irfz44n: transistor mosfet switch motor fet
+irf520n: transistor mosfet switch motor fet module
+hc-sr04: distance sensor ultrasonic ultrasound range parking sonar
+dht11-module-generic: temperature humidity sensor moisture weather climate ky-015
+dht22-am2302: temperature humidity sensor moisture weather climate
+ds18b20: temperature sensor heat thermometer one wire 1-wire waterproof probe ky-001
+ir-receiver-tsop38238: infrared ir remote control receiver vs1838b ky-022
+rotary-encoder-ky-040: rotary encoder knob dial turn wheel
+keypad-4x4: keypad keyboard number pad code lock keys matrix
+ws2812b-strip-8: neopixel neopixels rgb led strip colour color light rainbow addressable ws2811 ws2812
+ws2812b-ring-12: neopixel neopixels rgb led ring circle colour color light rainbow addressable ws2811 ws2812
+seven-segment-sc56-11ewa: seven segment digit number display 7segment 5161as
+tm1637-4-digit: seven segment digits number display clock 7segment 7-segment
+lcd-1602-i2c: lcd text screen character display 1602 letters liquid crystal
+mpu6050-gy-521: gyroscope gyro accelerometer imu motion tilt angle acceleration sensor
+adafruit-815: servo driver controller pwm robot arm pca9685
+at24c32: eeprom memory storage chip
+oled-ssd1306-128x64-generic: screen display graphic
+led-matrix-max7219-8x8-generic: screen display dots light
+adafruit-2652: temperature humidity pressure weather sensor barometer
+adafruit-3013: clock time real time rtc
+as5600: angle rotation magnet encoder sensor
+drv5023bi: magnet magnetic hall sensor
+potentiometer-generic: knob dial turn volume pot
+resistor-generic: resistance ohm
+capacitor-electrolytic-generic: condenser elko
+towerpro-sg90: servo motor arm small
+arduino-uno-r3: arduino board microcontroller

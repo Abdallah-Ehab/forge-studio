@@ -88,8 +88,15 @@ def _check_pins(d: _Design) -> None:
             elif pin.kind == "passive" and part.category != "connector" and pin.id != "COM":
                 if pin.id == "ILIM" or pin.id in ("AISEN", "BISEN"):
                     continue  # these have a safe default when open
-                # An SPDT switch or a potentiometer can work with one end open.
-                spare = len(instance.pins) == 3 and part.category in ("switch", "passive")
+                # An SPDT switch or a potentiometer can work with one end open, and so can parts that hold
+                # several things, such as a keypad, a joystick with a button, or an LED with three colours.
+                spare = (
+                    len(instance.pins) > 2
+                    and (
+                        part.category in ("switch", "passive", "sensor", "display") or len(instance.pins) > 3
+                    )
+                    and pin.id not in ("CC", "K", "A1", "A2")
+                )
                 d.add(
                     "floating_pin", "warning" if spare else "error", f"{name} isn't connected", [instance.ref]
                 )

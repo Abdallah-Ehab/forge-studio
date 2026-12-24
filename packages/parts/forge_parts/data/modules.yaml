@@ -1,0 +1,359 @@
+# Parts with signals of their own, which code reads and writes with exact timing. Those signals are imitated beside the
+# microcontroller (see forge_electronics/devices.py), because they are far too fast for a circuit simulation.
+- id: hc-sr04
+  category: sensor
+  name: Distance sensor HC-SR04 (ultrasonic)
+  description: Measures distance with sound, 2 to 400 cm. Code sends a short pulse to TRIG and measures how long ECHO stays high.
+  params:
+    supply_voltage_min: !q 4.5 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 15 mA
+    distance: !q 50 cm
+  pins: [VCC power_in 1, TRIG input 2, ECHO output 3, GND ground 4]
+  spice: &load
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND]
+    params: {IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf
+  notes:
+    - "cm = microseconds / 58. Wait 60 ms between two measurements, or the old sound disturbs the new one."
+    - "distance is what it measures when code runs in Forge. Above 400 cm it hears no echo."
+    - "Real ones have trouble with soft or slanted surfaces such as clothes. ECHO gives 5 V, too much for a 3.3 V board."
+    - "Assumed: the datasheet only says 5 V, so 4.5 to 5.5 V are allowed here."
+    - &quiet "Assumed: only its supply current is simulated, not its signals."
+- id: dht11-module-generic
+  category: sensor
+  name: DHT11 temperature and humidity sensor (module)
+  description: Simple sensor for temperature and humidity on a small board with three pins. One wire carries the numbers.
+  params:
+    supply_voltage_min: !q 3 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 2.5 mA
+    data_pull_up: !q 10 kohm
+    temperature: !q 25 degC
+    humidity: !q 50 percent
+  pins: [DATA bidirectional 1, VCC power_in 2, GND ground 3]
+  spice:
+    kind: behavioral
+    name: forge_pulled_up
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, DATA]
+    params: {RPU: $data_pull_up, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://ece-classes.usc.edu/ee459/library/datasheets/DHT11.pdf
+  notes:
+    - "It measures 0 to 50 degrees C and 20 to 90 percent, in whole numbers. Read it at most once a second."
+    - "The order of the three pins differs between makers. The names are printed on the board."
+    - "Unverified: that the board has a pull-up resistor of 10 kohm. The bare sensor with four pins has none. The sensor's own data are from its datasheet."
+    - *quiet
+- id: dht22-am2302
+  category: sensor
+  name: DHT22 temperature and humidity sensor (AM2302)
+  description: More exact sensor for temperature and humidity in a white housing with four pins. One wire carries the numbers.
+  manufacturer: Aosong
+  mpn: DHT22
+  params:
+    supply_voltage_min: !q 3.3 V
+    supply_voltage_max: !q 6 V
+    supply_current: !q 1.5 mA
+    temperature: !q 25 degC
+    humidity: !q 50 percent
+  pins: [VCC power_in 1, DATA bidirectional 2, NC bidirectional 3, GND ground 4]
+  spice: *load
+  verification: verified
+  datasheet_url: https://cdn.sparkfun.com/assets/f/7/d/9/c/DHT22.pdf
+  notes:
+    - "It measures -40 to 80 degrees C and 0 to 100 percent, in steps of 0.1. Read it at most once every 2 s."
+    - "Put 4.7 to 10 kohm from DATA to VCC. Pin 3 stays open. On a small board with three pins, the resistor is already there."
+    - *quiet
+- id: ds18b20
+  category: sensor
+  name: DS18B20 temperature sensor
+  description: Exact digital thermometer on one wire (1-Wire), -55 to 125 degrees C, also as a waterproof probe. Several can share a pin.
+  manufacturer: Maxim Integrated (Analog Devices)
+  mpn: DS18B20
+  params:
+    supply_voltage_min: !q 3 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 1.5 mA
+    temperature: !q 25 degC
+  pins: [GND ground 1, DQ bidirectional 2, VDD power_in 3]
+  spice:
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VDD, GND]
+    params: {IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://cdn.sparkfun.com/datasheets/Sensors/Temp/DS18B20.pdf
+  notes:
+    - "Put 4.7 kohm from DQ to its supply, once for all sensors on the wire. A measurement takes 750 ms."
+    - "85 degrees C means that no measurement was made yet."
+    - "Getting its power from the data wire (parasite power) isn't imitated: connect VDD."
+    - "Many cheap ones are copies that behave a little differently."
+    - *quiet
+- id: ir-receiver-tsop38238
+  category: sensor
+  name: Infrared receiver (for a remote control)
+  description: Receives the signals of an infrared remote control, 38 kHz. Its output goes low for each flash of light.
+  manufacturer: Vishay
+  mpn: TSOP38238
+  params:
+    supply_voltage_min: !q 2 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 0.45 mA
+    key: ""
+  pins: [OUT output 1, GND ground 2, VS power_in 3]
+  spice:
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VS, GND]
+    params: {IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://www.vishay.com/docs/82491/tsop382.pdf
+  source_urls:
+    - https://www.vishay.com/docs/80071/dataform.pdf
+    - https://docs.wokwi.com/parts/wokwi-ir-remote
+  notes:
+    - "key is the button that somebody presses on the remote. Forge sends it in the NEC code with address 0 and the numbers of the common small remote; other remotes send other numbers."
+    - "The VS1838B of many kits works alike. Compare the order of its pins before you connect it."
+    - *quiet
+- id: rotary-encoder-ky-040
+  category: sensor
+  name: Rotary encoder with button (KY-040)
+  description: Knob that turns without an end in 20 steps a turn, and a button when you press it. Code counts the steps.
+  params:
+    supply_voltage_min: !q 3 V
+    supply_voltage_max: !q 5.5 V
+    data_pull_up: !q 10 kohm
+    supply_current: !q 1 mA
+    position: 0
+    pressed: false
+  pins: [CLK output, DT output, SW passive, +5V power_in, GND ground]
+  spice:
+    kind: behavioral
+    name: forge_encoder
+    path: spice/forge_models.lib
+    pin_order: [+5V, GND, CLK, DT]
+    params: {RPU: $data_pull_up}
+  verification: unverified
+  source_urls:
+    - https://sensorkit.joy-it.net/en/sensors/ky-040
+    - https://docs.wokwi.com/parts/wokwi-ky-040
+  notes:
+    - "position counts the clicks. Clockwise, CLK goes low first and then DT. Move the slider, and it turns there at 50 clicks a second."
+    - "SW needs INPUT_PULLUP: it is connected to GND while pressed."
+    - "Unverified: the 10 kohm at CLK and DT are the usual ones. Real contacts bounce for some milliseconds, which isn't imitated."
+    - *quiet
+- id: keypad-4x4
+  category: switch
+  name: Keypad 4x4
+  description: Sixteen keys, 0 to 9, A to D, star and hash, on eight wires in rows and columns.
+  params: {key: ""}
+  pins: [R1 passive 1, R2 passive 2, R3 passive 3, R4 passive 4, C1 passive 5, C2 passive 6, C3 passive 7, C4 passive 8]
+  spice:
+    kind: behavioral
+    name: forge_open_8
+    path: spice/forge_models.lib
+    pin_order: [R1, R2, R3, R4, C1, C2, C3, C4]
+  verification: unverified
+  source_urls:
+    - https://docs.wokwi.com/parts/wokwi-membrane-keypad
+    - https://learn.adafruit.com/matrix-keypad/pinouts
+  notes:
+    - "Make one row LOW after the other, and read the columns with INPUT_PULLUP: a pressed key pulls its column LOW."
+    - "key is the one that somebody presses, such as 5. One at a time."
+    - "The order of the wires differs between makers, and some have rows and columns the other way round. Find them with a multimeter."
+    - "Assumed: only code notices the keys. The circuit simulation sees eight open wires."
+- id: ws2812b-strip-8
+  category: display
+  name: RGB LED strip, 8 pixels (WS2812, NeoPixel)
+  description: Eight LEDs in a row, each with its own colour, all on one data wire. Cut from a longer strip.
+  params: &pixel8
+    supply_voltage_min: !q 3.5 V
+    supply_voltage_max: !q 5.3 V
+    current_per_pixel: !q 60 mA
+    logic_high_min_ratio: 0.7
+    logic_low_max_ratio: 0.3
+    logic_supply_pin: 5V
+    pixels: 8
+  pins: &pixelpins [5V power_in, GND ground, DIN input, DOUT output]
+  spice: &pixelspice
+    kind: behavioral
+    name: forge_pixels
+    path: spice/forge_models.lib
+    pin_order: [5V, GND]
+    params: {N: $pixels, IP: $current_per_pixel}
+  verification: verified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf
+  source_urls: ["https://learn.adafruit.com/adafruit-neopixel-uberguide?view=all"]
+  notes: &pixelnotes
+    - "Set pixels for another number, at most 256. For several in a row, connect DOUT to the next DIN."
+    - "Its data must be exact to 0.15 us, so digitalWrite is too slow. The playbook has code that works without a library."
+    - "The current is for all LEDs white and at full brightness: 60 mA each. An Arduino's 5 V pin is enough for about eight. Put 330 ohm in the data wire and a large capacitor at the supply."
+    - "A 3.3 V board gives too little voltage for the data at 5 V."
+    - "Assumed: the highest supply current, all the time. Its signals aren't simulated."
+- id: ws2812b-ring-12
+  category: display
+  name: RGB LED ring, 12 pixels (WS2812, NeoPixel)
+  description: Twelve LEDs in a circle, each with its own colour, all on one data wire. Good for clocks and dials.
+  params: {<<: *pixel8, pixels: 12, ring: true}
+  pins: *pixelpins
+  spice: *pixelspice
+  verification: verified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/WS2812B.pdf
+  source_urls: ["https://learn.adafruit.com/adafruit-neopixel-uberguide?view=all"]
+  notes: *pixelnotes
+- id: seven-segment-sc56-11ewa
+  category: display
+  name: 7-segment display, 1 digit
+  description: One red digit of seven LEDs and a dot, common cathode, 14 mm high.
+  manufacturer: Kingbright
+  mpn: SC56-11EWA
+  params: {max_current: !q 30 mA, forward_voltage: !q 1.9 V}
+  pins: [E passive 1, D passive 2, CC passive 3, C passive 4, DP passive 5, B passive 6, A passive 7, F passive 9, G passive 10]
+  spice:
+    kind: behavioral
+    name: forge_7_segment
+    path: spice/forge_models.lib
+    pin_order: [A, B, C, D, E, F, G, DP, CC]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/SC56-11EWA.pdf
+  notes:
+    - "Each segment needs its own resistor, such as 330 ohm. Pins 3 and 8 are both CC, which goes to ground."
+    - "Others have a common anode: the shared pin goes to plus and LOW lights a segment. This one has a common cathode."
+    - "Assumed: model fitted to 1.9 V at 10 mA; the slope is generic."
+- id: tm1637-4-digit
+  category: display
+  name: 4-digit display (TM1637)
+  description: Clock display with four red digits and a colon on two wires, CLK and DIO.
+  params:
+    supply_voltage_min: !q 4.5 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 80 mA
+    data_pull_up: !q 10 kohm
+  pins: [CLK input, DIO bidirectional, VCC power_in, GND ground]
+  spice:
+    kind: behavioral
+    name: forge_i2c_module
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, DIO, CLK]
+    params: {RPU: $data_pull_up, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://www.makerguides.com/wp-content/uploads/2019/08/TM1637-Datasheet.pdf
+  source_urls: [https://docs.wokwi.com/parts/wokwi-tm1637-7segment]
+  notes:
+    - "It looks like I2C but isn't: it has no address, and the lowest bit comes first. Move the two wires with digitalWrite."
+    - "Unverified: supply_current is the least that the chip gives to one digit, and the pull-ups on the module are the usual ones."
+    - "Its clock is at most 250 kHz. Reading buttons isn't imitated, because the module has none."
+    - *quiet
+
+# --- On I2C
+- id: lcd-1602-i2c
+  category: display
+  name: LCD 16x2 with I2C board
+  description: Character display with 2 lines of 16 letters, white on blue, and a small I2C board (PCF8574) at its back, so it needs only two pins.
+  params:
+    supply_voltage_min: !q 4.5 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 30 mA
+    i2c_address: "0x27"
+    bus_pull_up: !q 4.7 kohm
+  pins: [GND ground, VCC power_in, SDA bidirectional, SCL input]
+  spice: &i2c
+    kind: behavioral
+    name: forge_i2c_module
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, SDA, SCL]
+    params: {RPU: $bus_pull_up, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://cdn.sparkfun.com/assets/9/5/f/7/b/HD44780.pdf
+  source_urls:
+    - https://docs.sunfounder.com/projects/sf-components/en/latest/component_i2c_lcd.html
+    - https://www.ti.com/lit/ds/symlink/pcf8574.pdf
+  notes:
+    - "Some have the address 0x3F: then set i2c_address."
+    - "The I2C board moves the display's pins: bit 0 is RS, 1 is RW, 2 is E, 3 the light, and 4 to 7 the data D4 to D7."
+    - "If a real one shows only boxes or nothing, turn the small screw at its back. That sets the contrast."
+    - "Unverified: the current, mostly of its light, and the pull-ups are usual values."
+    - *quiet
+- id: mpu6050-gy-521
+  category: sensor
+  name: Motion sensor MPU6050 (GY-521)
+  description: Measures acceleration and rotation in three directions, on I2C. For balancing robots, tilt and gestures.
+  params:
+    supply_voltage_min: !q 4.5 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 5 mA
+    i2c_address: "0x68"
+    bus_pull_up: !q 4.7 kohm
+    acceleration_x: 0.0
+    acceleration_y: 0.0
+    acceleration_z: 1.0
+    rotation_x: !q 0 deg/s
+    rotation_y: !q 0 deg/s
+    rotation_z: !q 0 deg/s
+    temperature: !q 25 degC
+  pins: [VCC power_in, GND ground, SCL input, SDA bidirectional, XDA bidirectional, XCL bidirectional, AD0 input, INT output]
+  spice: *i2c
+  verification: unverified
+  datasheet_url: https://cdn.sparkfun.com/datasheets/Sensors/Accelerometers/RM-MPU-6000A.pdf
+  source_urls:
+    - https://protosupplies.com/product/mpu-6050-gy-521-3-axis-accel-gryo-sensor-module/
+    - https://components101.com/sensors/mpu6050-module
+  notes:
+    - "It sleeps after power-on: write 0 to register 0x6B first. The results begin at 0x3B, in 14 bytes."
+    - "Lying flat it measures 1 g upwards, because of gravity. acceleration is in g, 9.81 m/s2 each."
+    - "The address is 0x68, or 0x69 with AD0 at the supply."
+    - "Unverified: supply current and pull-ups. On the real board the pull-ups go to its own 3.3 V, here to VCC."
+    - "The values have no noise or drift here. A real gyroscope drifts by some degrees a minute. INT, the memory (FIFO) and the motion processor aren't imitated."
+    - *quiet
+- id: adafruit-815
+  category: driver
+  name: Servo driver for 16 servos (PCA9685)
+  description: Board that makes 16 PWM signals for servos or LEDs over I2C, so that an Arduino needs only two pins.
+  manufacturer: Adafruit
+  mpn: "815"
+  params:
+    supply_voltage_min: !q 2.3 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 10 mA
+    i2c_address: "0x40"
+    bus_pull_up: !q 10 kohm
+    peak_current: !q 25 mA
+  pins: [VCC power_in, GND ground, SCL input, SDA bidirectional, OE input, V+ passive, PWM0 output, PWM1 output, PWM2 output,
+         PWM3 output, PWM4 output, PWM5 output, PWM6 output, PWM7 output, PWM8 output, PWM9 output, PWM10 output, PWM11 output,
+         PWM12 output, PWM13 output, PWM14 output, PWM15 output]
+  spice: *i2c
+  verification: unverified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/PCA9685.pdf
+  source_urls: [https://learn.adafruit.com/16-channel-pwm-servo-driver/pinouts]
+  notes:
+    - "Give the servos their own 5 to 6 V supply at V+, with a common ground."
+    - "After a run, Forge tells the pulse length on each output. Connected servos don't move: these outputs aren't part of the circuit simulation."
+    - "Unverified: 10 kohm; the maker only writes that there is a weak pull-up. The chip's data are from its datasheet."
+    - *quiet
+- id: at24c32
+  category: sensor
+  name: Memory chip 24C32 (EEPROM, 4 kB)
+  description: Chip that keeps 4096 bytes without power, on I2C. For measurements and settings. It is also on many clock modules.
+  manufacturer: Microchip (Atmel)
+  mpn: AT24C32
+  params:
+    supply_voltage_min: !q 1.8 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 3 mA
+    i2c_address: "0x50"
+  pins: [A0 input 1, A1 input 2, A2 input 3, GND ground 4, SDA bidirectional 5, SCL input 6, WP input 7, VCC power_in 8]
+  spice: *load
+  verification: verified
+  datasheet_url: https://ww1.microchip.com/downloads/en/devicedoc/doc0336.pdf
+  notes:
+    - "The address is 0x50, plus 1, 2 and 4 for A0, A1 and A2 at the supply. It has no pull-ups: add 4.7 kohm at SDA and SCL."
+    - "Write at most 32 bytes at once and stay inside a block of 32. Then it is busy for up to 10 ms and doesn't answer."
+    - "It starts empty (all 255) in each run of Forge. With WP at the supply, its last quarter can't be written."
+    - *quiet

@@ -1,0 +1,605 @@
+# What many people have at home already: batteries, lights, buzzers, switches, relays and the sensors of starter kits.
+# Cheap modules have no single maker. Where a number comes from one maker's page, the notes say so.
+
+# --- Batteries: a source behind its internal resistance. They don't run empty here.
+- id: battery-9v-block
+  category: power
+  name: 9 V block battery
+  description: Alkaline 9 V battery (6LR61, PP3) for small loads. It is far weaker than it looks.
+  params:
+    output_voltage: !q 9 V
+    internal_resistance: !q 1.7 ohm
+    supply_kind: source
+  pins: &battery [V+ power_out, V- ground]
+  spice: &cell
+    kind: behavioral
+    name: forge_supply
+    path: spice/forge_models.lib
+    pin_order: [V+, V-]
+    params: {VNOM: $output_voltage, RS: $internal_resistance}
+  verification: unverified
+  datasheet_url: https://data.energizer.com/pdfs/522.pdf
+  notes:
+    - "Unverified: 1.7 ohm is a usual value for a fresh one, but wasn't confirmed. The voltage is Energizer's."
+    - "Energizer's tests go up to 50 mA. Motors, servos and LED strips need stronger batteries, such as 4 x AA."
+    - &empty "Assumed: a fresh battery that never gets weaker. Move its voltage down to see what an old one does."
+- &aa2
+  id: battery-2xaa
+  category: power
+  name: Battery holder 2 x AA (3 V)
+  description: Two alkaline AA cells in a row, 3 V.
+  params:
+    output_voltage: !q 3 V
+    internal_resistance: !q 0.45 ohm
+    supply_kind: source
+  pins: *battery
+  spice: *cell
+  verification: verified
+  datasheet_url: https://courses.egr.uh.edu/ECE/ECE2100/Archive/Spring%202024%20Honors/E91.pdf
+  source_urls: [https://data.energizer.com/pdfs/alkaline_appman.pdf]
+  notes:
+    - &aacell "Energizer gives 1.5 V and 0.15 to 0.3 ohm for a fresh E91 cell. The middle is used for each cell; the holder and its wires aren't counted."
+    - *empty
+- <<: *aa2
+  id: battery-3xaa
+  name: Battery holder 3 x AA (4.5 V)
+  description: Three alkaline AA cells in a row, 4.5 V.
+  params: {output_voltage: !q 4.5 V, internal_resistance: !q 0.675 ohm, supply_kind: source}
+- <<: *aa2
+  id: battery-4xaa
+  name: Battery holder 4 x AA (6 V)
+  description: Four alkaline AA cells in a row, 6 V. Good for small motors and servos.
+  params: {output_voltage: !q 6 V, internal_resistance: !q 0.9 ohm, supply_kind: source}
+  notes:
+    - *aacell
+    - "Four rechargeable NiMH cells give 4.8 V instead: set output_voltage."
+    - *empty
+- id: battery-18650-samsung-25r
+  category: power
+  name: Lithium battery 18650 (3.6 V)
+  description: Rechargeable lithium-ion cell 18650, 3.6 V, 2500 mAh, for strong loads.
+  manufacturer: Samsung SDI
+  mpn: INR18650-25R
+  params:
+    output_voltage: !q 3.6 V
+    max_current: !q 20 A
+    internal_resistance: !q 22.15 mohm
+    capacity: !q 2500 mA*h
+    supply_kind: source
+  pins: *battery
+  spice: *cell
+  verification: verified
+  datasheet_url: https://www.powerstream.com/p/INR18650-25R-datasheet.pdf
+  notes:
+    - "It has 4.2 V when full, 3.6 V most of the time, and is empty at 2.5 V. Its resistance is the measured mean for direct current."
+    - "Danger: a short circuit can start a fire. Use a holder with a protection circuit and a real lithium charger. Other cells allow far less than 20 A."
+    - *empty
+- id: battery-cr2032
+  category: power
+  name: Coin cell CR2032 (3 V)
+  description: Lithium button battery CR2032, 3 V, 240 mAh, for clocks and a single small LED.
+  manufacturer: Energizer
+  mpn: CR2032
+  params:
+    output_voltage: !q 3 V
+    internal_resistance: !q 15 ohm
+    capacity: !q 240 mA*h
+    supply_kind: source
+  pins: *battery
+  spice: *cell
+  verification: verified
+  datasheet_url: https://data.energizer.com/pdfs/cr2032.pdf
+  source_urls: [https://conrad.ba/download/668]
+  notes:
+    - "internal_resistance is read from Energizer's chart for a fresh cell. It rises to over 100 ohm when the cell is nearly empty."
+    - "The maker tests it with 0.19 mA, and pulses of 6.8 mA. An Arduino empties it within hours."
+    - "Danger: children who swallow a coin cell can die. Close its holder with a screw."
+    - *empty
+
+# --- Lights
+- id: kingbright-wp7113qbc-d
+  category: semiconductor
+  name: 5 mm blue LED
+  description: Blue through-hole LED, 30 mA maximum.
+  manufacturer: Kingbright
+  mpn: WP7113QBC/D
+  params: {max_current: !q 30 mA, forward_voltage: !q 3.3 V}
+  pins: &diodepins [A passive, K passive]
+  spice:
+    kind: model
+    name: FORGE_WP7113QBC
+    text: ".model FORGE_WP7113QBC D(IS=3.15e-19 N=3 RS=15)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QBC-D.pdf
+  notes:
+    - "forward_voltage is typical at 20 mA, and at most 4 V. A 3.3 V pin is too weak for it."
+    - "Assumed: model fitted to 3.3 V at 20 mA; the slope (N, RS) is generic."
+- id: kingbright-wp7113qwc-d
+  category: semiconductor
+  name: 5 mm white LED
+  description: White through-hole LED, 30 mA maximum.
+  manufacturer: Kingbright
+  mpn: WP7113QWC/D
+  params: {max_current: !q 30 mA, forward_voltage: !q 3.3 V}
+  pins: *diodepins
+  spice:
+    kind: model
+    name: FORGE_WP7113QWC
+    text: ".model FORGE_WP7113QWC D(IS=3.15e-19 N=3 RS=15)"
+    pin_order: [A, K]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/WP7113QWC-D.pdf
+  notes:
+    - "forward_voltage is typical at 20 mA, and at most 4 V. A 3.3 V pin is too weak for it."
+    - "Assumed: model fitted to 3.3 V at 20 mA; the slope (N, RS) is generic."
+- id: kingbright-wp154a4
+  category: semiconductor
+  name: RGB LED, common cathode
+  description: Red, green and blue LED in one 5 mm housing with four legs. The minus side is shared.
+  manufacturer: Kingbright
+  mpn: WP154A4SUREQBFZGC
+  params: {max_current: !q 25 mA, forward_voltage_red: !q 1.9 V, forward_voltage_green: !q 3.3 V, forward_voltage_blue: !q 3.3 V}
+  pins: [R passive 1, K passive 2, B passive 3, G passive 4]
+  spice:
+    kind: behavioral
+    name: forge_rgb_led
+    path: spice/forge_models.lib
+    pin_order: [R, K, B, G]
+  verification: verified
+  datasheet_url: https://www.kingbrightusa.com/images/catalog/SPEC/WP154A4SUREQBFZGC.pdf
+  notes:
+    - "K is the longest leg. Give each colour its own resistor, such as 220 ohm."
+    - "max_current is that of green; red and blue allow 30 mA. Voltages are typical at 20 mA."
+    - "Many RGB LEDs have green and blue the other way round, and some share the plus side instead (common anode). Try yours."
+    - "Assumed: models fitted to the typical voltages at 20 mA; the slopes are generic."
+- id: led-strip-12v-5050-white
+  category: semiconductor
+  name: LED strip 12 V, white
+  description: Flexible strip with 60 white 5050 LEDs per metre for 12 V. One colour, all on together. Needs a transistor to switch it.
+  manufacturer: LEDYi
+  mpn: LY60-S5050W30-W24-IP20
+  params: {rated_voltage: !q 12 V, current_per_metre: !q 1.2 A, length: !q 1 m}
+  pins: ["+ passive", "- passive"]
+  spice:
+    kind: behavioral
+    name: forge_led_strip
+    path: spice/forge_models.lib
+    pin_order: [+, "-"]
+    params: {LEN: $length, IM: $current_per_metre}
+  verification: verified
+  datasheet_url: https://www.ledyilighting.com/wp-content/uploads/2021/10/5050smd-60leds-10mm-specification.pdf
+  notes:
+    - "Set length for another length. It can be cut every 50 mm. Other strips take more or less current: look for the watts per metre."
+    - "Assumed: groups of three LEDs with 3 V each and a resistor, fitted to 1.2 A per metre at 12 V. The resistance of the strip itself isn't counted."
+
+# --- Sound
+- id: buzzer-active-tmb12a05
+  category: display
+  name: Active buzzer 5 V
+  description: Beeper with its own electronics. It beeps as soon as it gets 5 V, always with the same tone.
+  manufacturer: Jiangsu Huawha Electronics
+  mpn: TMB12A05
+  params: {rated_voltage: !q 5 V, sounds_from: !q 3 V, running_current: !q 30 mA, frequency: !q 2400 Hz}
+  pins: ["+ passive", "- passive"]
+  spice:
+    kind: behavioral
+    name: forge_active_buzzer
+    path: spice/forge_models.lib
+    pin_order: [+, "-"]
+    params: {IRUN: $running_current, VNOM: $rated_voltage, VMIN: $sounds_from}
+  verification: verified
+  datasheet_url: https://www.electrokit.com/upload/quick/0a/0c/a15b_41037353-tds.pdf
+  notes:
+    - "running_current is the most it takes at 5 V. That is more than an Arduino pin should give (20 mA), so a transistor is better."
+    - "tone() doesn't play notes on it. For notes, take the passive buzzer. The two look alike: an active one usually has a closed black bottom."
+    - "Works from 3 to 7 V. Other makers' buzzers have other tones, 2300 to 2700 Hz."
+    - "Assumed: it starts at 3 V, and its current grows in proportion to the voltage."
+- id: buzzer-passive-cem-1203
+  category: display
+  name: Passive buzzer
+  description: Small speaker (beeper) without electronics. Code plays notes on it with tone().
+  manufacturer: Same Sky (CUI Devices)
+  mpn: CEM-1203(42)
+  params: {max_voltage: !q 5 V, coil_resistance: !q 42 ohm, rated_frequency: !q 2048 Hz}
+  pins: ["+ passive", "- passive"]
+  spice:
+    kind: behavioral
+    name: forge_passive_buzzer
+    path: spice/forge_models.lib
+    pin_order: [+, "-"]
+    params: {RC: $coil_resistance}
+  verification: verified
+  datasheet_url: https://www.cuidevices.com/product/resource/cem-1203-42-.pdf
+  notes:
+    - "Its coil has only 42 ohm. Put 100 ohm in series on an Arduino pin, or use a transistor for a loud sound."
+    - "It is loudest near 2048 Hz. Low notes are quiet."
+    - "Assumed: only the coil's resistance, not its inductance, which the maker doesn't give."
+
+# --- Switches and relays
+- id: slide-switch-generic
+  category: switch
+  name: Slide switch
+  description: Small on-off or changeover switch with three legs that stays where you put it.
+  params: {max_current: !q 200 mA, max_voltage: !q 30 V, contact_resistance: !q 100 mohm, active: false}
+  pins: [COM passive 2, NO passive 3, NC passive 1]
+  spice: &spdt
+    kind: behavioral
+    name: forge_spdt
+    path: spice/forge_models.lib
+    pin_order: [COM, NO, NC]
+    params: {RC: $contact_resistance, ON: $active}
+  verification: unverified
+  source_urls: [https://www.digikey.com/en/products/detail/e-switch/EG1218/101726]
+  notes:
+    - "Generic. The ratings are those that shops give for the E-Switch EG1218; the contact resistance is a placeholder."
+    - "COM is the middle leg. As an on-off switch, use COM and one other leg, and leave the third one open."
+- id: tilt-switch-generic
+  category: switch
+  name: Tilt switch
+  description: Small tube with a ball inside (SW-520D). It makes contact while it stands upright, and opens when tilted.
+  params: {max_current: !q 5 mA, max_voltage: !q 24 V, contact_resistance: !q 10 ohm, active: false}
+  pins: &two [1 passive, 2 passive]
+  spice:
+    kind: behavioral
+    name: forge_spst_nc
+    path: spice/forge_models.lib
+    pin_order: ["1", "2"]
+    params: {RC: $contact_resistance, ON: $active}
+  verification: unverified
+  source_urls: ["https://learn.adafruit.com/tilt-sensor?view=all"]
+  notes:
+    - "Voltage and current are those of the one in Adafruit's shop. The contact resistance is a placeholder."
+    - "Set active: true to simulate it tilted. Which way it closes depends on how you mount it."
+    - "The ball rattles, so real code should wait about 50 ms before it believes a change. That isn't simulated."
+- id: reed-switch-generic
+  category: switch
+  name: Reed switch
+  description: Glass tube with a contact that closes near a magnet, for doors, windows and wheels.
+  params: {max_current: !q 0.5 A, max_voltage: !q 200 V, contact_resistance: !q 150 mohm, active: false}
+  pins: *two
+  spice:
+    kind: behavioral
+    name: forge_spst
+    path: spice/forge_models.lib
+    pin_order: ["1", "2"]
+    params: {RC: $contact_resistance, ON: $active}
+  verification: unverified
+  source_urls: [https://www.digikey.com/en/products/detail/standex-meder-electronics/KSK-1A66-3-2030/3131696]
+  notes:
+    - "Generic. The ratings are those that shops give for the Standex KSK-1A66, a common one of 14 mm; its datasheet couldn't be opened."
+    - "It may switch at most 10 W. Set active: true to simulate a magnet near it. The glass breaks easily when you bend the legs."
+- id: relay-songle-srd-05vdc
+  category: switch
+  name: Relay 5 V (bare)
+  description: Switch that a coil moves, for loads that a pin can't switch. Needs a transistor and a diode at the coil.
+  manufacturer: Songle
+  mpn: SRD-05VDC-SL-C
+  params:
+    max_current: !q 7 A
+    max_voltage: !q 28 V
+    coil_voltage: !q 5 V
+    coil_resistance: !q 70 ohm
+    pull_in_voltage: !q 3.75 V
+    drop_out_voltage: !q 0.5 V
+    coil_inductance: !q 100 mH
+    contact_resistance: !q 100 mohm
+  pins: [A1 passive 2, A2 passive 5, COM passive 1, NO passive 3, NC passive 4]
+  spice:
+    kind: behavioral
+    name: forge_relay
+    path: spice/forge_models.lib
+    pin_order: [A1, A2, COM, NO, NC]
+    params: {RCOIL: $coil_resistance, LCOIL: $coil_inductance, VON: $pull_in_voltage, VOFF: $drop_out_voltage, RC: $contact_resistance}
+  verification: verified
+  datasheet_url: https://www.circuitbasics.com/wp-content/uploads/2015/11/SRD-05VDC-SL-C-Datasheet.pdf
+  notes:
+    - "The coil takes 71 mA, which is too much for a pin of an Arduino. Drive it with a transistor, and put a diode across the coil (K at plus)."
+    - "The ratings are for direct current. Forge doesn't design circuits for mains voltage, though the relay can switch it."
+    - "The datasheet's drawing doesn't number the legs. Measure 70 ohm to find the coil."
+    - "Assumed: 100 mH in the coil, 100 mohm in the contact, and about 5 ms to switch. The datasheet doesn't give the first two."
+- id: relay-module-5v-1ch
+  category: switch
+  name: Relay module 5 V
+  description: Relay on a small board with transistor, diode and lamps. A pin of an Arduino can switch it. It is on when IN is low.
+  params:
+    supply_voltage_min: !q 4.5 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 80 mA
+    max_current: !q 10 A
+    max_voltage: !q 30 V
+    input_resistance: !q 1 kohm
+    contact_resistance: !q 100 mohm
+  pins: [VCC power_in, GND ground, IN input, COM passive, NO passive, NC passive]
+  spice:
+    kind: behavioral
+    name: forge_relay_module
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, IN, COM, NO, NC]
+    params: {RIN: $input_resistance, RC: $contact_resistance}
+  verification: unverified
+  source_urls: [https://shillehtek.com/blogs/shillehtek-product-manuals/1-channel-5v-relay-module-manual]
+  notes:
+    - "Generic: this one switches on when IN is LOW, as most do. Others need HIGH, or have a jumper for it."
+    - "With an input that needs LOW, write HIGH to the pin before pinMode, or it clicks when the Arduino starts."
+    - "Unverified: supply current and input resistance are guesses from the relay's coil and the usual circuit. Sellers give 5 to 20 mA for IN."
+    - "Danger: at more than 30 V the board has bare metal that can kill. Forge doesn't design for mains voltage."
+
+# --- Transistors
+- id: pn2222a
+  category: semiconductor
+  name: PN2222A NPN transistor
+  description: Common NPN transistor for small motors, relays and buzzers, 40 V, TO-92. Often sold as 2N2222.
+  manufacturer: onsemi
+  mpn: PN2222A
+  params: {polarity: NPN, max_voltage: !q 40 V, max_current: !q 500 mA, current_gain_min: 75}
+  pins: [E passive 1, B input 2, C passive 3]
+  spice:
+    kind: model
+    name: FORGE_PN2222A
+    text: ".model FORGE_PN2222A NPN(IS=2e-14 BF=100 VAF=100 IKF=0.35 RC=0.3 CJE=25p CJC=8p TF=0.5n)"
+    pin_order: [C, B, E]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/pn2222a-d.pdf
+  notes:
+    - "current_gain_min is at 10 mA. It's 100 at 150 mA, and 40 at 500 mA. The datasheet recommends it up to 500 mA."
+    - "The legs are E, B, C with the flat side in front. The P2N2222A has them the other way round: C, B, E. Read what is printed on yours."
+    - "Assumed: simplified model with the minimum gain; IS, VAF, IKF, RC, CJC and TF are generic values."
+- id: bc547b
+  category: semiconductor
+  name: BC547B NPN transistor
+  description: Common small NPN transistor in Europe, 45 V, 100 mA, TO-92.
+  manufacturer: onsemi
+  mpn: BC547B
+  params: {polarity: NPN, max_voltage: !q 45 V, max_current: !q 100 mA, current_gain_min: 200}
+  pins: [C passive 1, B input 2, E passive 3]
+  spice:
+    kind: model
+    name: FORGE_BC547B
+    text: ".model FORGE_BC547B NPN(IS=2e-14 BF=200 VAF=100 IKF=0.1 RC=1 CJE=10p CJC=4p TF=0.5n)"
+    pin_order: [C, B, E]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/bc546-d.pdf
+  notes:
+    - "current_gain_min is at 2 mA. Its legs are C, B, E with the flat side in front, the other way round than a 2N3904."
+    - "Assumed: simplified model with the minimum gain; IS, VAF, IKF, RC, CJC and TF are generic values."
+- id: 2n3906
+  category: semiconductor
+  name: 2N3906 PNP transistor
+  description: General-purpose PNP transistor, 40 V, 200 mA, TO-92. It switches the plus side.
+  manufacturer: onsemi
+  mpn: 2N3906
+  params: {polarity: PNP, max_voltage: !q 40 V, max_current: !q 200 mA, current_gain_min: 100}
+  pins: [E passive 1, B input 2, C passive 3]
+  spice:
+    kind: model
+    name: FORGE_2N3906
+    text: ".model FORGE_2N3906 PNP(IS=1e-14 BF=100 VAF=100 IKF=0.05 RC=2 CJE=10p CJC=4.5p TF=0.5n)"
+    pin_order: [C, B, E]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/2n3906-d.pdf
+  notes:
+    - "It is on while its base is lower than its emitter, so a LOW pin switches it on. current_gain_min is at 10 mA."
+    - "A 5 V pin can only switch it off again if its emitter is at 5 V, not at 9 or 12 V."
+    - "Assumed: simplified model with the minimum gain; IS, VAF, IKF, RC and TF are generic values."
+- id: bc557b
+  category: semiconductor
+  name: BC557B PNP transistor
+  description: Common small PNP transistor in Europe, 45 V, 100 mA, TO-92. It switches the plus side.
+  manufacturer: onsemi
+  mpn: BC557B
+  params: {polarity: PNP, max_voltage: !q 45 V, max_current: !q 100 mA, current_gain_min: 180}
+  pins: [C passive 1, B input 2, E passive 3]
+  spice:
+    kind: model
+    name: FORGE_BC557B
+    text: ".model FORGE_BC557B PNP(IS=2e-14 BF=180 VAF=100 IKF=0.1 RC=1 CJE=10p CJC=3p TF=0.5n)"
+    pin_order: [C, B, E]
+  verification: verified
+  datasheet_url: https://www.onsemi.com/pdf/datasheet/bc556b-d.pdf
+  notes:
+    - "It is on while its base is lower than its emitter. current_gain_min is at 2 mA. Its legs are C, B, E with the flat side in front."
+    - "Assumed: simplified model with the minimum gain; the other values are generic."
+- id: irlb8721
+  category: semiconductor
+  name: IRLB8721 logic-level N-MOSFET
+  description: 30 V TO-220 N-channel MOSFET for motors and LED strips, works well with a 5 V pin.
+  manufacturer: Infineon
+  mpn: IRLB8721PbF
+  params:
+    polarity: N
+    max_voltage: !q 30 V
+    max_current: !q 62 A
+    power_rating: !q 65 W
+    gate_voltage_max: !q 20 V
+    gate_threshold: !q 1.8 V
+    on_resistance: !q 16 mohm
+    transconductance_k: !q 34 A/V^2
+    channel_resistance: !q 5.1 mohm
+    capacitance_gs: !q 967 pF
+    capacitance_gd: !q 110 pF
+    capacitance_ds: !q 250 pF
+  pins: [G input 1, D passive 2, S passive 3]
+  spice: &nmos
+    kind: behavioral
+    name: forge_nmos
+    path: spice/forge_models.lib
+    pin_order: [G, D, S]
+    params: {VTO: $gate_threshold, K: $transconductance_k, RS: $channel_resistance, CGS: $capacitance_gs,
+             CGD: $capacitance_gd, CDS: $capacitance_ds, BV: $max_voltage}
+  verification: verified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/irlb8721pbf.pdf
+  notes:
+    - "on_resistance is the maximum at 4.5 V on the gate; 8.7 mohm at 10 V. Current and power need a heat sink: without one, stay below about 1 W."
+    - "Model fitted to those two values and the typical threshold."
+- id: irfz44n
+  category: semiconductor
+  name: IRFZ44N N-MOSFET (needs 10 V)
+  description: 55 V TO-220 N-channel MOSFET from many kits. It needs 10 V on the gate, so a 5 V pin doesn't switch it fully on.
+  manufacturer: Infineon
+  mpn: IRFZ44NPbF
+  params:
+    polarity: N
+    max_voltage: !q 55 V
+    max_current: !q 49 A
+    power_rating: !q 94 W
+    gate_voltage_max: !q 20 V
+    gate_threshold: !q 4 V
+    on_resistance: !q 17.5 mohm
+    transconductance_k: !q 19 A/V^2
+    channel_resistance: !q 8.7 mohm
+    capacitance_gs: !q 1382 pF
+    capacitance_gd: !q 88 pF
+    capacitance_ds: !q 272 pF
+  pins: [G input 1, D passive 2, S passive 3]
+  spice: *nmos
+  verification: verified
+  datasheet_url: https://www.infineon.com/dgdl/irfz44npbf.pdf?fileId=5546d462533600a40153563b3a9f220d
+  notes:
+    - "on_resistance is the maximum at 10 V. Nothing is promised at 5 V: the threshold lies between 2 and 4 V. Take an IRLZ44N or IRLB8721 instead."
+    - "Model fitted to the highest threshold, 4 V, and the maximum at 10 V, so it shows a bad one. Many work better than this."
+    - "Assumed: half of the resistance is the channel's."
+- id: irf520n
+  category: semiconductor
+  name: IRF520 N-MOSFET (needs 10 V)
+  description: 100 V TO-220 N-channel MOSFET, also on the small red MOSFET modules. A 5 V pin doesn't switch it fully on.
+  manufacturer: Vishay
+  mpn: IRF520
+  params:
+    polarity: N
+    max_voltage: !q 100 V
+    max_current: !q 9.2 A
+    power_rating: !q 60 W
+    gate_voltage_max: !q 20 V
+    gate_threshold: !q 4 V
+    on_resistance: !q 270 mohm
+    transconductance_k: !q 0.77 A/V^2
+    channel_resistance: !q 53 mohm
+    capacitance_gs: !q 326 pF
+    capacitance_gd: !q 34 pF
+    capacitance_ds: !q 116 pF
+  pins: [G input 1, D passive 2, S passive 3]
+  spice: *nmos
+  verification: verified
+  datasheet_url: https://www.vishay.com/docs/91017/irf520.pdf
+  notes:
+    - "on_resistance is the maximum at 10 V. Nothing is promised at 5 V: the threshold lies between 2 and 4 V."
+    - "Model fitted to the highest threshold, 4 V, and the maximum at 10 V, so it shows a bad one. Many work better than this."
+    - "Assumed: a fifth of the resistance lies outside the channel."
+
+# --- Sensors that are part of the circuit: a voltage or a resistance
+- id: photoresistor-gl5528
+  category: sensor
+  name: Light sensor (photoresistor, LDR)
+  description: Resistor that gets smaller in the light. With a second resistor, analogRead measures how bright it is.
+  manufacturer: Senba
+  mpn: GL5528
+  params:
+    resistance_at_10_lux: !q 14 kohm
+    dark_resistance: !q 1 Mohm
+    gamma: 0.6
+    voltage_rating: !q 150 V
+    power_rating: !q 100 mW
+    light: !q 100 lux
+  pins: *two
+  spice:
+    kind: behavioral
+    name: forge_ldr
+    path: spice/forge_models.lib
+    pin_order: ["1", "2"]
+    params: {LX: $light, R10: $resistance_at_10_lux, RD: $dark_resistance, GM: $gamma}
+  verification: verified
+  datasheet_url: https://cdn.shopify.com/s/files/1/0699/1344/4452/files/GL55_Series_Photoresistor.pdf
+  notes:
+    - "The datasheet gives 10 to 20 kohm at 10 lux; the middle of that range is used. Yours may differ by a third, so let the code learn what bright and dark are."
+    - "light goes from moonlight (0.1 lux) over a living room (100 lux) to the sun (10 000 lux and more)."
+    - "Assumed: it reacts at once. A real one takes 20 to 30 ms."
+- id: thermistor-ntc-10k
+  category: sensor
+  name: Thermistor 10k (NTC)
+  description: Resistor that gets smaller when it's warm, 10 kohm at 25 degrees, for measuring temperature with analogRead.
+  params:
+    resistance_at_25_degc: !q 10 kohm
+    beta: !q 3950 K
+    temperature: !q 25 degC
+  pins: *two
+  spice:
+    kind: behavioral
+    name: forge_ntc
+    path: spice/forge_models.lib
+    pin_order: ["1", "2"]
+    params: {TK: $temperature, R25: $resistance_at_25_degc, BETA: $beta}
+  verification: verified
+  datasheet_url: https://cdn-shop.adafruit.com/datasheets/103_3950_lookuptable.pdf
+  notes:
+    - "The model is the usual formula with B = 3950. It's within 6 % of the maker's table from 0 to 100 degrees C, and 12 % too high at -10."
+    - "Assumed: its own current doesn't warm it. A small current, as with 10 kohm in series at 5 V, is fine."
+- id: tmp36
+  category: sensor
+  name: TMP36 temperature sensor
+  description: Temperature sensor with three legs that gives a voltage, 10 mV for each degree, read with analogRead.
+  manufacturer: Analog Devices
+  mpn: TMP36
+  params:
+    supply_voltage_min: !q 2.7 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 50 uA
+    temperature: !q 25 degC
+  pins: [VS power_in 1, OUT output 2, GND ground 3]
+  spice:
+    kind: behavioral
+    name: forge_tmp36
+    path: spice/forge_models.lib
+    pin_order: [VS, OUT, GND]
+    params: {TK: $temperature, IQ: $supply_current}
+  verification: verified
+  datasheet_url: https://cdn.sparkfun.com/datasheets/Sensors/Temp/TMP35_36_37.pdf
+  notes:
+    - "degrees C = (volts - 0.5) x 100. It looks just like a transistor: turned around it gets hot, so check the flat side."
+- id: pir-hc-sr501
+  category: sensor
+  name: Motion sensor (PIR, HC-SR501)
+  description: Notices people by their warmth when they move, up to 7 m. OUT is high for some seconds after each movement.
+  params:
+    supply_voltage_min: !q 4.5 V
+    supply_voltage_max: !q 20 V
+    supply_current: !q 50 uA
+    high_level: !q 3.3 V
+    hold_time: !q 5 s
+    output_resistance: !q 1 kohm
+    active: false
+  pins: [VCC power_in, OUT output, GND ground]
+  spice:
+    kind: behavioral
+    name: forge_pir
+    path: spice/forge_models.lib
+    pin_order: [VCC, OUT, GND]
+    params: {ON: $active, HOLD: $hold_time, VH: $high_level, RO: $output_resistance, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://courses.ece.cornell.edu/ece5990/ECE5725_Spring2020_Projects/May_15_Demo/Smart%20Lock/W_pp445_yl656/datasheet/31227sc.pdf
+  notes:
+    - "hold_time is how long OUT stays high after the last movement. A screw on the board sets it from about 5 to 300 s."
+    - "After switching on, a real one needs up to a minute before it's reliable. Point it away from heaters and wind."
+    - "Some boards have GND and VCC the other way round. The names are under the white cap."
+    - "Unverified: the output resistance is a guess."
+    - "Assumed: jumper at H, so new movement makes it stay on. The pause of 2.5 s after switching off isn't imitated."
+- id: joystick-ky-023
+  category: sensor
+  name: Joystick module (KY-023)
+  description: Small thumb joystick with two directions for analogRead, and a button when you press it down.
+  params: {pot_resistance: !q 10 kohm, contact_resistance: !q 100 mohm, x: 0.5, y: 0.5, pressed: false}
+  pins: [GND ground, +5V power_in, VRX output, VRY output, SW passive]
+  spice:
+    kind: behavioral
+    name: forge_joystick
+    path: spice/forge_models.lib
+    pin_order: [GND, +5V, VRX, VRY, SW]
+    params: {R: $pot_resistance, PX: $x, PY: $y, ON: $pressed, RC: $contact_resistance}
+  verification: unverified
+  source_urls:
+    - https://sensorkit.joy-it.net/en/sensors/ky-023
+    - https://shillehtek.com/blogs/shillehtek-product-manuals/ky-023-dual-axis-joystick-module-ps2-analog-sensor-for-arduino-manual
+  notes:
+    - "In the middle, analogRead gives about 512 in both directions. A real one is a little off, so leave some room around the middle."
+    - "SW needs INPUT_PULLUP: it is connected to GND while pressed."
+    - "On some modules VRX and VRY are swapped. The names are printed on the board."

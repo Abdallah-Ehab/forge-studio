@@ -3,6 +3,7 @@ from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Component, ComponentCategory
 from forge_core.units import Quantity, q
 from forge_parts import ParamConstraint, all_parts, get_part, search_parts, spice_library_path
+from forge_parts.library import _words
 
 PARTS = all_parts()
 
@@ -112,3 +113,28 @@ def test_actuators_and_mechanical_parts_are_searchable(limit: ParamConstraint, e
 
 def test_mechanical_parts_are_found_by_word() -> None:
     assert "skf-608" in ids(search_parts("bearing", ComponentCategory.MECHANICAL))
+
+
+@pytest.mark.parametrize(
+    ("words", "first"),
+    [
+        ("light sensor", "photoresistor-gl5528"), ("distance", "hc-sr04"), ("ultrasonic", "hc-sr04"),
+        ("beeper", "buzzer-active-tmb12a05"), ("battery", "battery-18650-samsung-25r"),
+        ("9v battery", "battery-9v-block"),
+        ("coin cell", "battery-cr2032"), ("neopixel", "ws2812b-ring-12"), ("humidity", "dht22-am2302"),
+        ("motion", "mpu6050-gy-521"), ("movement", "pir-hc-sr501"),
+        ("remote control", "ir-receiver-tsop38238"),
+        ("lcd", "lcd-1602-i2c"), ("gyroscope", "mpu6050-gy-521"), ("eeprom", "at24c32"),
+        ("white led", "kingbright-wp7113qwc-d"),
+        ("knob", "potentiometer-generic"), ("keyboard", "keypad-4x4"),
+        ("seven segment", "seven-segment-sc56-11ewa"),
+        ("magnet door", "reed-switch-generic"), ("2n2222", "pn2222a"), ("melody", "buzzer-passive-cem-1203"),
+    ],
+)  # fmt: skip
+def test_everyday_words_find_the_right_part(words: str, first: str) -> None:
+    found = [p.id for p in search_parts(words)]
+    assert first in found[:6], found
+
+
+def test_other_words_belong_to_parts() -> None:
+    assert {*_words()} <= {p.id for p in PARTS}

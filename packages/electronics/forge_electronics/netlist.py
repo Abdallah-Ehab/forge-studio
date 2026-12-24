@@ -436,16 +436,36 @@ class Builder:
                 self.driven[instance.ref].append(f"v{node}")
                 ordered += f" {node}"
             model, steps = f"{model}_driven", None
-        for source in spice.params.values() if steps else ():
+        names = {key: str(source).removeprefix("$") for key, source in spice.params.items()}
+        moving = {k: v for k, v in names.items() if steps and (instance.ref, v) in steps.values}
+        pins = self._setting_pins(spice.path, model, len(order)) if moving else []
+        # One pin `C` for the only setting that can change, or a pin `C_<key>` for each of them.
+        for key in list(moving)[:1] if pins == ["C"] else [p[2:] for p in pins]:
             assert steps is not None
-            changing = steps.values.get((instance.ref, str(source).removeprefix("$")))
-            if changing and self._has_model(spice.path, f"{model}_live"):
-                setting = self.names.take(f"x_{name}_setting")
-                levels = [self.level_of(instance, part, str(source).removeprefix("$"), v) for v in changing]
-                self.lines.append(f"v{setting} {setting} 0 {steps.source(f'v{setting}', levels, 1e-5)}")
-                model, ordered = f"{model}_live", f"{ordered} {setting}"
+            setting = self.names.take(f"x_{self.setting_word(instance.ref, names[key])}")
+            source = _num(values[key])
+            if key in moving:
+                states = steps.values[instance.ref, names[key]]
+                levels = [self.level_of(instance, part, names[key], v) for v in states]
+                source = steps.source(f"v{setting}", levels, 1e-5)
+            self.lines.append(f"v{setting} {setting} 0 {source}")
+            ordered = f"{ordered} {setting}"
+        if pins:
+            model = f"{model}_live"
         settings = "".join(f" {k}={_num(v)}" for k, v in values.items())
         self.lines.append(f"{self.names.take(f'x_{name}_model')} {ordered} {model}{settings}")
+
+    def setting_word(self, ref: Ref, parameter: str) -> str:
+        return f"{self.words[ref]}_{word_of(parameter)}_setting"
+
+    @staticmethod
+    def _setting_pins(path: str | None, model: str, count: int) -> list[str]:
+        """The pins that the `_live` variant of a model has besides those of the part, if there is one."""
+        if path is None:
+            return []
+        text = spice_library_path(path).read_text()
+        found = re.search(rf"(?m)^\.subckt {re.escape(model)}_live (.*)$", text)
+        return [w for w in found[1].split() if "=" not in w][count:] if found else []
 
     def level_of(self, instance: ComponentInstance, part: Component, name: str, value: ParamValue) -> float:
         return self.number(
@@ -724,7 +744,7 @@ def _used_models(library: str, text: str) -> str:
 
 
 _SI_UNITS = (
-    "V", "A", "ohm", "F", "H", "s", "Hz", "W", "N*m", "V*s/rad", "N*m/A", "kg*m^2", "A/V^2",
+    "V", "A", "ohm", "F", "H", "s", "Hz", "W", "N*m", "V*s/rad", "N*m/A", "kg*m^2", "A/V^2", "K", "lx", "m",
 )  # fmt: skip
 
 

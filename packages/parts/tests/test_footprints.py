@@ -165,3 +165,37 @@ def test_wires_have_names() -> None:
     assert [(t.text, t.x) for t in supply.labels] == [(p.pin, p.x) for p in supply.pads]
     assert any("mains" in note for note in supply.notes)
     assert [p.pin for p in shape("28byj-48-5v").pads] == ["COM", "A", "B", "C", "D"]
+
+
+def test_everyday_parts() -> None:
+    # The flat side of a TO-92, or the lens of the receiver, is at the bottom of the drawing.
+    for part_id, order in {
+        "pn2222a": "E B C", "2n3906": "E B C", "bc547b": "C B E", "bc557b": "C B E", "tmp36": "VS OUT GND",
+        "ds18b20": "GND DQ VDD", "ir-receiver-tsop38238": "OUT GND VS", "irlb8721": "G D S",
+        "irfz44n": "G D S",
+        "irf520n": "G D S", "kingbright-wp154a4": "R K B G", "kingbright-wp7113qbc-d": "K A",
+        "slide-switch-generic": "NC COM NO", "buzzer-passive-cem-1203": "+ -",
+    }.items():  # fmt: skip
+        assert [p.pin for p in sorted(shape(part_id).pads, key=lambda p: p.x)] == order.split(), part_id
+    # Kingbright's drawing from the front: 10 9 8 7 6 above, 1 2 3 4 5 below.
+    pads = sorted(shape("seven-segment-sc56-11ewa").pads, key=lambda p: (p.y, p.x))
+    assert [p.pin for p in pads] == "G F CC A B E D CC C DP".split()
+    # Songle's drawing: 2 mm from the shared contact to the coil, then 12.2 mm to the others; 12 mm apart.
+    relay = {p.pin: p for p in shape("relay-songle-srd-05vdc").pads}
+    assert (
+        round(relay["A1"].x - relay["COM"].x, 1) in (1.9, 2.0)
+        and round(relay["NO"].x - relay["A1"].x, 1) == 12.2
+    )
+    assert round(abs(relay["NO"].y - relay["NC"].y)) == 12 and relay["A1"].y * relay["A2"].y < 0
+    memory = shape("at24c32").pads
+    assert [p.pin for p in memory] == "A0 A1 A2 GND SDA SCL WP VCC".split()
+
+
+def test_every_part_that_is_soldered_has_a_footprint() -> None:
+    """The servo driver has too many pins for a header; it is connected with wires."""
+    missing = {
+        p.id
+        for p in all_parts()
+        if p.category is not ComponentCategory.MECHANICAL and not footprint_choices(p.id)
+    }
+    assert missing == {"gct-usb4085", "adafruit-815"}

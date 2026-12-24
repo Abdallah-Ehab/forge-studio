@@ -19,6 +19,7 @@ from pydantic import Field
 from forge_parts.own import is_own, own_parts
 
 DATA = Path(__file__).parent / "data"
+_WORDS = Path(__file__).parent / "words.yaml"
 
 
 class _Loader(yaml.SafeLoader):
@@ -132,8 +133,19 @@ def _satisfies(part: Component, constraint: ParamConstraint) -> bool:
     return abs(actual - limit) <= 1e-6 * max(abs(actual), abs(limit))
 
 
+@functools.cache
+def _words() -> dict[str, str]:
+    return yaml.safe_load(_WORDS.read_text(encoding="utf-8"))
+
+
+def other_words(part_id: str) -> str:
+    """What else people call a part, for searching."""
+    return _words().get(part_id, "")
+
+
 def _text(part: Component) -> str:
     words = [part.id, part.name, part.description, part.manufacturer or "", part.mpn or "", part.category]
+    words.append(other_words(part.id))
     words += [v for v in part.params.values() if isinstance(v, str)]
     return " ".join(words).lower()
 

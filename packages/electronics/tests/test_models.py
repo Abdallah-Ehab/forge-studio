@@ -418,15 +418,19 @@ def test_sensor_supply_current(run: Run, part: str, pin: str, amps: float) -> No
 @pytest.mark.parametrize("part", [p.id for p in all_parts() if p.params.get("supply_kind") == "source"])
 def test_supplies(run: Run, part: str) -> None:
     c = build({"PS1": (part, {}), "R1": ohms("100 ohm")}, {"A": "PS1.V+ R1.1", "GND": "PS1.V- R1.2"})
-    volts = next(p for p in all_parts() if p.id == part).params["output_voltage"]
-    assert isinstance(volts, Quantity)
-    assert last(run(c), "V(A)") == pytest.approx(volts.m_as("V"), rel=0.001)
+    params = next(p for p in all_parts() if p.id == part).params
+    volts, inner = params["output_voltage"], params.get("internal_resistance", q("10 mohm"))
+    assert isinstance(volts, Quantity) and isinstance(inner, Quantity)
+    share = 100 / (100 + inner.m_as("ohm"))
+    assert last(run(c), "V(A)") == pytest.approx(volts.m_as("V") * share, rel=0.001)
 
 
 def test_library_models_are_all_covered() -> None:
-    """A new model must be added to this file."""
+    """A new model must be added to this file or the one for everyday parts."""
     used = {p.spice.name for p in all_parts() if p.spice and p.spice.path}
-    here = Path(__file__).read_text()
+    here = "".join(
+        Path(__file__).with_name(f"{n}.py").read_text() for n in ("test_models", "test_everyday_models")
+    )
     for name in used - {"forge_supply", "forge_stepper"}:  # covered by the parametrised and stepper tests
         ids = [p.id for p in all_parts() if p.spice and p.spice.name == name]
         assert any(i in here for i in ids), name

@@ -18,10 +18,11 @@ from forge_core.schemas import (
     SimKind,
 )
 from forge_core.units import Quantity, q
-from forge_parts import get_part
+from forge_parts import base_of, get_part
 from pydantic import Field, FiniteFloat, model_validator
 
 from forge_electronics.circuit import net_of, quantity
+from forge_electronics.devices import SEEN
 from forge_electronics.netlist import Analysis
 from forge_electronics.ngspice import Array
 from forge_electronics.simulation import Waveforms, time_mean
@@ -488,6 +489,12 @@ class _Auto:
                 self.limit(f"{ref} current", found[1], most, "A", "peak; saturation" + found[2], refs)
             elif self.w.amps(ref, pins[0]) is not None:
                 self.skipped.append(f"{ref} current")
+        elif base_of(part.id) in SEEN and most is not None:
+            for pin in SEEN[base_of(part.id)].pins:
+                amps = self.w.amps(ref, pin)
+                if amps is not None:
+                    value, message = self.w.sustained(np.abs(amps)), "highest 10 ms average"
+                    self.limit(f"{ref}.{pin} current", value, most, "A", message, refs)
         elif category == "semiconductor" and most is not None:
             pin = next(p for p in ("D", "C", "A") if p in pins)
             amps, buck = self.w.amps(ref, pin), self.w.hidden.catch_diode(ref)

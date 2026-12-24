@@ -389,3 +389,138 @@ Bd d2 D V=V(CD)
 Rs SIG GN 100k
 B1 VCC GN I=({IRUN}+V(C)*({ISTALL}-{IRUN}))*V(VCC,GN)/{VNOM}
 .ends
+
+* ---- Things that many people have at home -------------------------------------------------------
+* A resistor that light makes smaller. LX is in lux.
+.subckt forge_ldr A B LX=100 R10=14k RD=1meg GM=0.6
+R1 A B {1/(1/RD+((LX/10)**GM)/R10)}
+.ends
+.subckt forge_ldr_live A B C LX=100 R10=14k RD=1meg GM=0.6
+R1 A B R='1/(1/{RD}+exp({GM}*ln(max(V(C),1e-6)/10))/{R10})'
+.ends
+* TK is the temperature in kelvin.
+.subckt forge_ntc A B TK=298.15 R25=10k BETA=3950
+R1 A B {R25*exp(BETA*(1/TK-1/298.15))}
+.ends
+.subckt forge_ntc_live A B C TK=298.15 R25=10k BETA=3950
+R1 A B R='{R25}*exp({BETA}*(1/max(V(C),100)-1/298.15))'
+.ends
+.subckt forge_tmp36 VS OUT GN TK=298.15 IQ=50u
+B1 x GN V=0.5+0.01*({TK}-273.15)+0.5*(V(VS,GN)-2.2)-0.5*abs(V(VS,GN)-2.2)
+R1 x OUT 100
+Xq VS GN forge_load IQ={IQ}
+.ends
+.subckt forge_tmp36_live VS OUT GN C TK=298.15 IQ=50u
+B1 x GN V=0.5+0.01*(V(C)-273.15)+0.5*(V(VS,GN)-2.2)-0.5*abs(V(VS,GN)-2.2)
+R1 x OUT 100
+Xq VS GN forge_load IQ={IQ}
+.ends
+.subckt forge_spst_nc A B RC=100m ON=0
+R1 A B {ON > 0.5 ? 100meg : RC}
+.ends
+.subckt forge_spst_nc_live A B C RC=100m ON=0
+R1 A B R='1e8*exp(ln({RC}/1e8)*(1-V(C)))'
+.ends
+* The output stays high for HOLD seconds after the last movement. V(h) falls from 1 to one half in that time.
+.subckt forge_pir VCC OUT GN ON=0 HOLD=5 VH=3.3 RO=1k IQ=50u
+Vc c 0 {ON}
+X1 VCC OUT GN c forge_pir_live HOLD={HOLD} VH={VH} RO={RO} IQ={IQ}
+.ends
+.subckt forge_pir_live VCC OUT GN C ON=0 HOLD=5 VH=3.3 RO=1k IQ=50u
+Bh 0 h I=1000*V(C)*(1-V(h))
+Ch h 0 1
+Rh h 0 {HOLD/0.693147}
+Bo x GN V={VH}*(0.5+0.5*tanh(200*(V(h)-0.5)))*(0.5+0.5*tanh(4*(V(VCC,GN)-3.5)))
+Ro x OUT {RO}
+Xq VCC GN forge_load IQ={IQ}
+.ends
+* Two potentiometers and a button to ground. Pins named C_... are settings that change during the run.
+.subckt forge_joystick GN P X Y SW R=10k PX=0.5 PY=0.5 ON=0 RC=100m
+X1 GN X P forge_pot R={R} POS={PX}
+X2 GN Y P forge_pot R={R} POS={PY}
+X3 SW GN forge_spst RC={RC} ON={ON}
+.ends
+.subckt forge_joystick_live GN P X Y SW C_PX C_PY C_ON R=10k PX=0.5 PY=0.5 ON=0 RC=100m
+X1 GN X P C_PX forge_pot_live R={R}
+X2 GN Y P C_PY forge_pot_live R={R}
+X3 SW GN C_ON forge_spst_live RC={RC}
+.ends
+* Buzzers. The active one takes its current in proportion to the voltage, once that is enough to sound.
+.subckt forge_active_buzzer P N IRUN=30m VNOM=5 VMIN=3
+B1 P N I={IRUN/VNOM}*V(P,N)*(0.5+0.5*tanh(8*(V(P,N)-{VMIN})))
+R1 P N 1meg
+.ends
+.subckt forge_passive_buzzer P N RC=42
+R1 P N {RC}
+.ends
+.subckt forge_rgb_led R K B G
+D1 R K red
+D2 G K other
+D3 B K other
+.model red D(IS=1.52e-17 N=2 RS=5)
+.model other D(IS=3.18e-19 N=3 RS=15)
+.ends
+.subckt forge_7_segment A B C D E F G DP CC
+D1 A CC seg
+D2 B CC seg
+D3 C CC seg
+D4 D CC seg
+D5 E CC seg
+D6 F CC seg
+D7 G CC seg
+D8 DP CC seg
+.model seg D(IS=2.89e-18 N=2 RS=5)
+.ends
+* LEN metres of 12 V strip that takes IM per metre: three LEDs of 3 V and a resistor in each group.
+.subckt forge_led_strip P N LEN=1 IM=1.2
+B1 P N I={LEN*IM/3}*0.5*(V(P,N)-9+sqrt((V(P,N)-9)*(V(P,N)-9)+0.01))
+R1 P N 10meg
+.ends
+* The contact follows the current of the coil after about 5 ms. R9 stands for losses in the core: without a
+* diode, the voltage at switching off then ends somewhere, far above what a transistor survives.
+.subckt forge_relay A1 A2 COM NO NC RCOIL=70 LCOIL=100m VON=3.75 VOFF=0.5 RC=100m
+Rw A1 a {RCOIL}
+Lw a b {LCOIL}
+Vs b A2 0
+R9 A1 A2 20k
+Bf f 0 V=abs(I(Vs))*{RCOIL}
+Rf f m 10k
+Cf m 0 350n
+S1 COM NO m 0 closes
+S2 COM NC 0 m opens
+.model closes SW(VT={(VON+VOFF)/2} VH={(VON-VOFF)/2} RON={RC} ROFF=100meg)
+.model opens SW(VT={-(VON+VOFF)/2} VH={(VON-VOFF)/2} RON={RC} ROFF=100meg)
+.ends
+.subckt forge_relay_module VCC GN IN COM NO NC RIN=1k RC=100m
+Rin VCC a {RIN}
+Vi a b 0
+Di b IN opto
+.model opto D(IS=1e-14 N=1.7)
+Bon on 0 V=0.5+0.5*tanh(4000*(I(Vi)-2m))
+Bc c 0 V=5*V(on)*tanh(V(VCC,GN))
+Bq VCC GN I=(5m+71m*V(on))*tanh(2*V(VCC,GN))
+X1 c 0 COM NO NC forge_relay RCOIL=1k LCOIL=1m RC={RC}
+.ends
+* ---- Modules whose signals are imitated beside the microcontroller -------------------------------
+.subckt forge_pulled_up P GN DQ RPU=10k IQ=1m
+R1 P DQ {RPU}
+Xq P GN forge_load IQ={IQ}
+.ends
+.subckt forge_encoder P GN CLK DT RPU=10k
+R1 P CLK {RPU}
+R2 P DT {RPU}
+R3 P GN 1meg
+.ends
+.subckt forge_open_8 A B C D E F G H
+R1 A 0 100meg
+R2 B 0 100meg
+R3 C 0 100meg
+R4 D 0 100meg
+R5 E 0 100meg
+R6 F 0 100meg
+R7 G 0 100meg
+R8 H 0 100meg
+.ends
+.subckt forge_pixels P GN N=8 IP=60m
+Xq P GN forge_load IQ={N*IP}
+.ends

@@ -6,7 +6,7 @@ from forge_core.schemas import Circuit
 from forge_core.units import Quantity, q
 from forge_electronics.bench import controls, keep_controls, operate, without_trials
 from forge_electronics.circuit import add_component
-from forge_electronics.devices import DEVICES, Attached, attached, quiet_pins
+from forge_electronics.devices import DEVICES, KNOBS, SEEN, Attached, Reading, attached, loud_pins, quiet_pins
 from forge_electronics.netlist import Analysis, build_netlist
 from forge_electronics.reference import wire
 from forge_electronics.simulation import simulate
@@ -36,12 +36,38 @@ def test_the_table_fits_the_library() -> None:
     for part_id, device in DEVICES.items():
         part = get_part(part_id)
         pins = {p.id for p in part.pins}
-        named = (device.sda, device.scl, device.din, device.clk, device.cs, device.dout, device.ground)
-        assert {*filter(None, named), *device.supplies, *filter(None, [device.address_pin])} <= pins
+        named = (
+            device.sda, device.scl, device.din, device.clk, device.cs, device.dout, device.ground,
+            device.address_pin,
+        )  # fmt: skip
+        assert {
+            *filter(None, named),
+            *device.supplies,
+            *device.up,
+            *device.levels,
+            *device.lines.values(),
+        } <= pins
+        assert {*device.heard, *device.pulled, *(line for group in device.enough for line in group)} <= {
+            *device.lines
+        }
+        assert {*device.settings} <= {*part.params}
         assert bool(device.sda) == ("i2c_address" in part.params)
         for r in device.readings:
-            value = part.params[r.name]
-            assert isinstance(value, Quantity) and r.low <= value.m_as(r.unit) <= r.high
+            _fits(part.params[r.name], r)
+    for part_id, readings in KNOBS.items():
+        for r in readings:
+            _fits(get_part(part_id).params[r.name], r)
+    for part_id, seen in SEEN.items():
+        part = get_part(part_id)
+        assert {*seen.pins} <= {p.id for p in part.pins}
+
+
+def _fits(value: object, r: Reading) -> None:
+    if r.kind == "slider":
+        assert isinstance(value, Quantity) == bool(r.unit)
+        assert r.low <= (value.m_as(r.unit) if isinstance(value, Quantity) else float(str(value))) <= r.high
+    else:
+        assert value == ("" if r.kind == "keys" else False)
 
 
 def test_a_good_connection() -> None:
@@ -145,3 +171,82 @@ def test_sensors_have_a_control_for_each_thing_they_measure() -> None:
     keep_controls(other, c)
     assert other.components[1].params == c.components[1].params
     assert without_trials(c, design) == design  # weather is no change of the design
+
+
+# --- Signals of their own ---
+
+
+def test_a_distance_sensor_and_its_mistakes() -> None:
+    nets = {"5V": "U1.5V U2.VCC", "GND": "U1.GND U2.GND", "T": "U1.D9 U2.TRIG", "E": "U1.D10 U2.ECHO"}
+    a = found(circuit(nets, "hc-sr04"))
+    assert (a.problem, a.pins, a.held) == (None, {"trig": 9, "echo": 10}, set())
+    assert quiet_pins(circuit(nets, "hc-sr04"), "U1", PINS, [a]) == {9, 10}
+    problem = found(circuit({**nets, "E": "U2.ECHO"}, "hc-sr04")).problem
+    assert problem == "Its ECHO leads to no pin of U1."
+    assert "isn't connected" in (
+        found(circuit({k: v for k, v in nets.items() if k != "5V"}, "hc-sr04")).problem or ""
+    )
+
+
+def test_one_wire_needs_a_resistor() -> None:
+    nets = {"5V": "U1.5V U2.VDD R1.1", "GND": "U1.GND U2.GND", "D": "U1.D2 U2.DQ R1.2"}
+    a = found(circuit(nets, "ds18b20", R1="4.7 kohm"))
+    assert (a.problem, a.held) == (None, {"dq"})
+    assert "no pull-up" in (
+        found(circuit({**nets, "D": "U1.D2 U2.DQ"}, "ds18b20", R1="4.7 kohm")).problem or ""
+    )
+    module = {"5V": "U1.5V U2.VCC", "GND": "U1.GND U2.GND", "D": "U1.D2 U2.DATA"}
+    assert found(circuit(module, "dht11-module-generic")).problem is None  # it has its own
+    assert "DATA has no pull-up" in (found(circuit(module, "dht22-am2302")).problem or "")
+
+
+def test_keypad_and_encoder_may_have_open_wires() -> None:
+    few = {"A": "U1.D2 U2.R1", "B": "U1.D3 U2.C1", "C": "U1.D4 U2.C2", "GND": "U1.GND"}
+    assert found(circuit(few, "keypad-4x4")).problem is None
+    assert "C1 leads to no pin" in (
+        found(circuit({"A": "U1.D2 U2.R1", "GND": "U1.GND"}, "keypad-4x4")).problem or ""
+    )
+    a = found(
+        circuit({"5V": "U1.5V U2.+5V", "GND": "U1.GND U2.GND", "S": "U1.D4 U2.SW"}, "rotary-encoder-ky-040")
+    )
+    assert (a.problem, a.pins) == (None, {"sw": 4})
+
+
+def test_strips_in_a_row() -> None:
+    strip = "ws2812b-strip-8"
+    nets = {
+        "5V": "U1.5V U2.5V U3.5V", "GND": "U1.GND U2.GND U3.GND", "D": "U1.D6 R1.1", "D2": "R1.2 U2.DIN",
+        "NEXT": "U2.DOUT U3.DIN",
+    }  # fmt: skip
+    c = circuit(nets, strip, U3=strip, R1="330 ohm")
+    c.components[2].params["pixels"] = 4
+    first, second = attached(c, "U1", PINS)
+    assert (first.pins, first.after, first.settings) == ({"din": 6}, None, {"pixels": 8})
+    assert (second.pins, second.after, second.problem, second.settings) == ({}, "U2", None, {"pixels": 4})
+
+
+def test_a_buzzer_at_a_pin_or_behind_a_transistor() -> None:
+    buzzer = "buzzer-passive-cem-1203"
+    direct = circuit({"A": "U1.D8 R1.1", "B": "R1.2 U2.+", "GND": "U1.GND U2.-"}, buzzer, R1="100 ohm")
+    a = found(direct)
+    assert (a.problem, a.pins, loud_pins([a])) == (None, {"in": 8}, {8})
+    assert quiet_pins(direct, "U1", PINS, [a]) == {8}
+    nets = {
+        "5V": "U1.5V U2.+", "A": "U1.D8 R1.1", "B": "R1.2 Q1.B", "C": "Q1.C U2.-", "GND": "U1.GND Q1.E",
+    }  # fmt: skip
+    loud = circuit(nets, buzzer, R1="1 kohm", Q1="pn2222a")
+    a = found(loud)
+    assert (a.problem, a.pins) == (None, {"in": 8}) and quiet_pins(loud, "U1", PINS, [a]) == set()
+    assert "No pin of U1" in (
+        found(circuit({"5V": "U1.5V U2.+", "GND": "U1.GND U2.-"}, buzzer)).problem or ""
+    )
+
+
+def test_address_pins_that_raise_it() -> None:
+    nets = {
+        "5V": "U1.5V U2.VCC U2.A0 U2.A2 U2.WP R1.1 R2.1", "GND": "U1.GND U2.GND U2.A1",
+        "SDA": "U1.A4 U2.SDA R1.2",
+        "SCL": "U1.A5 U2.SCL R2.2",
+    }  # fmt: skip
+    a = found(circuit(nets, "at24c32", R1="4.7 kohm", R2="4.7 kohm"))
+    assert (a.address, a.problem, a.settings) == (0x55, None, {"WP": True})
