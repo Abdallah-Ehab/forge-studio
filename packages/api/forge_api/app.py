@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 import anyio
 from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from forge_core import questions
 from forge_core.errors import ForgeError, NotFound, ValidationFailed
@@ -251,7 +251,7 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
         return store.events.append("user.message", message, "user")
 
     @app.get("/api/projects/{project_id}/files/{path:path}")
-    def get_file(project_id: str, path: str) -> FileResponse:
+    def get_file(project_id: str, path: str) -> Response:
         store = projects.open(project_id)
         file = store.resolve(path)
         if not file.is_file() or any(p.startswith(".") for p in file.relative_to(store.root).parts):
@@ -264,7 +264,8 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
             "X-Content-Type-Options": "nosniff",
             "Cache-Control": "no-cache",
         }
-        return FileResponse(file, media_type=media_type, headers=headers)
+        # Read at once: a part that is made anew meanwhile replaces its file, and half of each would arrive.
+        return Response(file.read_bytes(), media_type=media_type, headers=headers)
 
     @app.websocket("/ws/projects/{project_id}")
     async def stream(socket: WebSocket, project_id: str, since: Annotated[int, Query(ge=0)] = 0) -> None:

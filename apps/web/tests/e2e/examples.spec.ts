@@ -322,7 +322,7 @@ test('a person puts 3D parts together without any agent', async ({ page }) => {
   await page.getByRole('button', { name: 'Fit' }).click()
   await page.waitForTimeout(800)
   await page.getByRole('button', { name: 'Point and ask' }).click()
-  await page.mouse.click(box.x + box.width / 2 - 60, box.y + box.height / 2 + 23)
+  await page.mouse.click(box.x + box.width / 2 - 67, box.y + box.height / 2 - 87)
   await expect(card).toContainText('flat face', { ignoreCase: true })
   await page.screenshot({ path: 'test-results/by-hand-screw.png' })
   await card.getByRole('button', { name: 'Screw it on' }).click()
