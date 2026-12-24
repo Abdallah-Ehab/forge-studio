@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { expect, it } from 'vitest'
-import { along, axisNow, base, carriers, corners, gearOf, jointId, jointOf, through, travel } from '@/lib/joints'
+import { along, axisNow, base, besideMove, carriers, corners, gearOf, jointId, jointOf, through, travel } from '@/lib/joints'
 import { Kinematics, metres, toScene } from '@/lib/kinematics'
 import { mockAssembly } from '@/mocks/parts'
 import type { Joint, Part, PartInstance } from '@/types/forge'
@@ -54,4 +54,18 @@ it('knows a gear, also with something joined to it', () => {
   const joined = { id: 'j', combined: { first: 'g' } } as unknown as Part
   expect(gearOf(joined, { g: gear, j: joined })).toEqual({ teeth: 20, module: 2 })
   expect(gearOf({ id: 'b', generator: 'box' } as Part, {})).toBeNull()
+})
+
+it('puts a part against another one', () => {
+  const lid = { low: [110, -20, 0], high: [150, 20, 3] }
+  const box = { low: [-50, -35, 0], high: [50, 35, 25] }
+  const after = (where: Parameters<typeof besideMove>[2], gap?: number) => {
+    const by = besideMove(lid, box, where, gap)
+    return [lid.low.map((v, i) => v + by[i]!), lid.high.map((v, i) => v + by[i]!)]
+  }
+  expect(after('on top')).toEqual([[-20, -20, 25], [20, 20, 28]])
+  expect(after('below', 0.5)).toEqual([[-20, -20, -3.5], [20, 20, -0.5]])
+  expect(after('on the left')).toEqual([[-90, -20, 11], [-50, 20, 14]])
+  expect(after('behind', 2)).toEqual([[-20, 37, 11], [20, 77, 14]])
+  expect(after('in the middle', 9)).toEqual([[-20, -20, 11], [20, 20, 14]])
 })

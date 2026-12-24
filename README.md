@@ -186,7 +186,7 @@ my messages in Forge."
 
 You can also build 3D parts yourself, without any agent. In an empty project, open the 3D model tab and choose **Start by hand**. Then **Add a
 part…** offers ready-made shapes: boxes, balls, plates, brackets, trays, wheels, knobs, handles, hooks, name plates, gears, shafts, bearings, screws and motors. Move a part with the arrow keys, turn
-it, or click a flat face with **Point and ask** and drill a hole there, or put in a screw: Forge finds the part underneath and a length that fits. Or write a name there, engraved or raised. **Hollow** leaves only the walls of a part, and **Mirror…** makes a left one for a right one. **Undo** takes back your last changes. Parts made by hand can be tested, printed and joined like all others.
+it, or click a flat face with **Point and ask** and drill a hole there, or put in a screw: Forge finds the part underneath and a length that fits. Or write a name there, engraved or raised. **Put it on…** places a part on top of another one or beside it. **Hollow** leaves only the walls of a part, and **Mirror…** makes a left one for a right one. **Undo** takes back your last changes. Parts made by hand can be tested, printed and joined like all others.
 
 **A file of your own**, also under **Add a part…**, makes a part from a STEP model, such as makers offer for their motors, or from an SVG
 drawing: a badge, a stamp or a cookie cutter. Its size can be changed afterwards. Or choose **Draw a shape**: click points on squared paper, and the outline

@@ -100,8 +100,9 @@ test('a box with a lid, built in 3D', async ({ page }) => {
   await place.getByLabel('Z (mm)').fill('25')
   await place.getByLabel('Z (mm)').press('Enter')
   await expect(lesson.getByTestId('missing')).toContainText('isn\'t over the box yet')
-  await place.getByLabel('X (mm)').fill('0')
-  await place.getByLabel('X (mm)').press('Enter')
+  await place.getByRole('button', { name: 'Put it on…' }).click()
+  await page.screenshot({ path: 'test-results/put-on.png' })
+  await page.getByRole('form', { name: 'Put it on' }).getByRole('button', { name: 'Move it there' }).click()
   await expect(lesson).toContainText('Now the hinge')
   await lesson.getByRole('button', { name: 'Hint' }).click()
 

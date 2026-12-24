@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { errorText } from '@/lib/api'
+import { besideMove, corners, WHERE, type Where } from '@/lib/joints'
 import { assemblyBounds, transformMatrix } from '@/lib/kinematics'
 import { humanize, materialName } from '@/lib/labels'
 import { drawable, pathOf } from '@/lib/sketch'
@@ -179,6 +180,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [repeat, setRepeat] = useState(false)
   const [mirror, setMirror] = useState(false)
+  const [putting, setPutting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const at = useMemo(() => { const p = new Vector3().setFromMatrixPosition(plain(instance)); return [p.x, p.y, p.z] }, [instance])
   /** Where it is going. A second key press can come before the first move has arrived. */
@@ -231,12 +233,14 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
       <p className="mt-1.5 text-soft">Arrow keys move it by 1 mm, with Shift by 10.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">{(['X', 'Y', 'Z'] as const).map((axis) => <button key={axis} type="button" className="btn" title={`A quarter turn around ${axis}`} onClick={() => turn(AXES[axis])}><Icon name="turn" />{axis}</button>)}</div>
       <div className="mt-2 flex flex-wrap gap-1.5"><button type="button" className="btn" onClick={again}>Another one</button>
-        <button type="button" className={`btn ${repeat ? 'btn-on' : ''}`} aria-expanded={repeat} onClick={() => { setMirror(false); setRepeat(!repeat) }}>Repeat…</button>
-        <button type="button" className={`btn ${mirror ? 'btn-on' : ''}`} aria-expanded={mirror} onClick={() => { setRepeat(false); setMirror(!mirror) }}>Mirror…</button>
+        <button type="button" className={`btn ${repeat ? 'btn-on' : ''}`} aria-expanded={repeat} onClick={() => { setMirror(false); setPutting(false); setRepeat(!repeat) }}>Repeat…</button>
+        <button type="button" className={`btn ${mirror ? 'btn-on' : ''}`} aria-expanded={mirror} onClick={() => { setRepeat(false); setPutting(false); setMirror(!mirror) }}>Mirror…</button>
+        {taken!.length > 1 && <button type="button" className={`btn ${putting ? 'btn-on' : ''}`} aria-expanded={putting} onClick={() => { setRepeat(false); setMirror(false); setPutting(!putting) }}>Put it on…</button>}
         <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }, `Remove ${name}`, putBack(assembly!, instance)).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
     {repeat && <Repeat key={instance.id} instance={instance} at={at} name={name} done={() => setRepeat(false)} />}
+    {putting && <PutOn key={instance.id} instance={instance} go={(by) => move(at.map((v, i) => v + by[i]!)).then(() => setPutting(false))} />}
     {mirror && <Mirror key={instance.id} instance={instance} name={name} done={() => setMirror(false)} />}
     <Movement instance={instance} />
     <Edges partId={instance.part_id} />
@@ -293,6 +297,29 @@ function Repeat({ instance, at, name, done }: { instance: PartInstance; at: numb
       </div>
       <button className="btn btn-main mt-2.5" disabled={busy || used.some((k) => !Number.isFinite(n(k)))}>{busy ? 'Working…' : 'Place them'}</button>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </form>
+  )
+}
+
+/** Puts a part against another one, so that nobody has to work out where that is. */
+function PutOn({ instance, go }: { instance: PartInstance; go: (by: number[]) => Promise<void> }) {
+  const assembly = useStudio((s) => s.live.assembly)!
+  const parts = useStudio((s) => s.live.parts)
+  const others = assembly.instances.filter((i) => i.id !== instance.id)
+  const [on, setOn] = useState(others[0]?.id ?? '')
+  const [where, setWhere] = useState<Where>('on top')
+  const [gap, setGap] = useState('')
+  const other = others.find((i) => i.id === on)
+  const [mine, its] = [corners(parts[instance.part_id], instance), other ? corners(parts[other.part_id], other) : null]
+  const room = gap.trim() ? number(gap) : 0
+  const title = (i: PartInstance) => { const n = parts[i.part_id]?.name ?? i.id; return others.filter((x) => x.part_id === i.part_id).length > 1 ? `${n} (${i.id})` : n }
+  return (
+    <form aria-label="Put it on" className="mt-3 rounded border border-edge2 bg-raised p-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); if (mine && its && room !== null) void go(besideMove(mine, its, where, room)) }}>
+      <label className="block text-soft">Where<select className="field mt-0.5 text-ink" value={where} onChange={(e) => setWhere(e.target.value as Where)}>{Object.keys(WHERE).map((k) => <option key={k} value={k}>{k[0]!.toUpperCase() + k.slice(1)}</option>)}</select></label>
+      <label className="mt-2 block text-soft">Of<select className="field mt-0.5 text-ink" value={on} onChange={(e) => setOn(e.target.value)}>{others.map((i) => <option key={i.id} value={i.id}>{title(i)}</option>)}</select></label>
+      {where !== 'in the middle' && <label className="mt-2 flex items-center justify-between gap-2 text-soft">Room between them (mm)<input className="field w-16 py-0.5 text-right font-read text-ink" inputMode="decimal" placeholder="0" value={gap} onChange={(e) => setGap(e.target.value)} /></label>}
+      <button className="btn btn-main mt-2.5" disabled={!mine || !its || room === null}>Move it there</button>
+      {other && !its && <p className="mt-1.5 text-soft">The size of that part isn’t known.</p>}
     </form>
   )
 }

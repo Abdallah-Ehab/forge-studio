@@ -42,6 +42,20 @@ export function through(c: { low: number[]; high: number[] }, axis: AxisName, ri
   return out.map((v) => Math.round(v * 1000) / 1000)
 }
 
+export const WHERE = { 'on top': [2, 1], below: [2, -1], 'on the right': [0, 1], 'on the left': [0, -1], behind: [1, 1], 'in front': [1, -1], 'in the middle': [0, 0] } as const
+export type Where = keyof typeof WHERE
+
+/** How far a part has to move to touch another one on this side, in the middle of it. In mm. */
+export function besideMove(part: { low: number[]; high: number[] }, other: { low: number[]; high: number[] }, where: Where, gap = 0): number[] {
+  const [axis, side] = WHERE[where]
+  return [0, 1, 2].map((i) => {
+    const to = side && i === axis
+      ? (side > 0 ? other.high[i]! - part.low[i]! + gap : other.low[i]! - part.high[i]! - gap)
+      : (other.low[i]! + other.high[i]! - part.low[i]! - part.high[i]!) / 2
+    return Math.round(to * 1000) / 1000 + 0
+  })
+}
+
 const PER = { revolute: 180 / Math.PI, prismatic: 1000, fixed: 1 }
 /** From degrees or mm to what the poses are made of, radians or metres. */
 export const base = (kind: Way, value: number): number => value / PER[kind]
