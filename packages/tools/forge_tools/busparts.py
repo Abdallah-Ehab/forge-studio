@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 import numpy as np
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import Circuit, ImageRef, Model, Ref, SimKind
+from forge_core.schemas import Circuit, ImageRef, Model, Ref, SimKind, SimRun
 from forge_core.store import ProjectStore
 from forge_core.units import Duration, Quantity
 from forge_electronics.circuit import quantity
@@ -288,6 +288,17 @@ def to_file(displays: list[Display]) -> dict[str, str]:
     return {_FILE: json.dumps([d.model_dump(mode="json") for d in displays])} if displays else {}
 
 
+def load_displays(store: ProjectStore, run: SimRun) -> list[Display]:
+    """What `to_file` kept with this run."""
+    if "displays" not in run.parameters:
+        return []
+    try:
+        saved = json.loads(store.run_path(run.id, run.kind, _FILE).read_text())
+        return [Display.model_validate(d) for d in saved]
+    except (OSError, ValueError) as exc:
+        raise NotFound(f"the pictures of run {run.id} are gone or can't be read") from exc
+
+
 def _bytes(picture: Picture | None, count: int) -> bytes:
     data = base64.b64decode(picture.rows) if picture else b""
     return data.ljust(count, b"\0")
@@ -431,11 +442,7 @@ def firmware_get_display(ctx: ToolContext, inp: DisplayIn) -> DisplayOut:
     run = store.load_run(inp.run_id)
     if "displays" not in run.parameters:
         raise NotFound(f"run {inp.run_id} shows no display")
-    path = store.run_path(run.id, run.kind, _FILE)
-    try:
-        displays = [Display.model_validate(d) for d in json.loads(path.read_text())]
-    except (OSError, ValueError) as exc:
-        raise NotFound(f"the pictures of run {inp.run_id} are gone or can't be read") from exc
+    displays = load_displays(store, run)
     length = run.parameters["stop_time"]
     end = length.m_as("s") if isinstance(length, Quantity) else 0.0
     at = inp.at.m_as("s") if inp.at else end

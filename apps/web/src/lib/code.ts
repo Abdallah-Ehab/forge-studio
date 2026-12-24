@@ -125,3 +125,11 @@ export class CodeFile {
     return this.flush()
   }
 }
+
+/** Files that are open or still being saved, so that coming back to the tab can't show an older version. */
+export const files = new Map<string, CodeFile>()
+
+/** Saves what was typed a moment ago, before something reads the code of this project. */
+export async function flushCode(projectId: string): Promise<void> {
+  await Promise.all([...files].map(([key, f]) => (key.startsWith(`${projectId}/`) ? f.flush() : undefined)))
+}

@@ -5,13 +5,10 @@ import { CodeUploader } from '@/components/CodeUploader'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
-import { CodeFile, type BoardCode, type CodeCheck, type CodeProblem, type MissingLibrary } from '@/lib/code'
+import { CodeFile, files, flushCode, type BoardCode, type CodeCheck, type CodeProblem, type MissingLibrary } from '@/lib/code'
 import { saveFile } from '@/lib/save'
 import { useUi } from '@/state/ui'
 import { api, useStudio } from '@/state/studio'
-
-/** Files that are open or still being saved, so that coming back to the tab can't show an older version. */
-const files = new Map<string, CodeFile>()
 
 function useFiles(projectId: string) {
   const [open, setOpen] = useState<CodeFile[] | null>(null)
@@ -23,7 +20,7 @@ function useFiles(projectId: string) {
   const load = useCallback(async () => {
     const turn = ++latest.current
     try {
-      await Promise.all([...files].map(([key, f]) => (key.startsWith(`${projectId}/`) ? f.flush() : undefined)))
+      await flushCode(projectId)
       const { boards } = (await api.callTool(projectId, 'firmware_get', {})) as { boards: BoardCode[] }
       if (turn !== latest.current) return
       setOpen(boards.map((b) => {

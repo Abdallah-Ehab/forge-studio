@@ -54,7 +54,8 @@ Open <http://127.0.0.1:8765>. Stop Forge with `Ctrl+C`. The first start can take
 If another program uses port 8765, choose a different one, such as `uv run forge serve --port 8770`, and use that number
 in the addresses below.
 
-You don't need an AI to begin. The start page has ready-made circuits: a first light, a lamp with a knob, a traffic light with code, motors,
+You don't need an AI to begin. If you have never built a circuit, start with **Learn by building**: eight short lessons, from the first LED to a
+program that plays a melody. You build, and Forge measures your circuit after every change and says what is still missing. The start page has ready-made circuits: a first light, a lamp with a knob, a traffic light with code, motors,
 a weather station with a display, and four machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier and a robot arm that remembers. Each one opens as your own draft with a list of things to try.
 
 ## 3. Connect an agent

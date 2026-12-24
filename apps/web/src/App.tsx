@@ -5,6 +5,7 @@ import { Header, useApproved } from './components/Header'
 import { Inspector } from './components/Inspector'
 import { Divider, usePaneSize } from './components/Panes'
 import { Catch } from './components/Trouble'
+import { LessonBar } from './components/LessonBar'
 import { ProjectList } from './components/ProjectList'
 import { Icon } from './components/ui'
 import { useMoment } from './lib/effects'
@@ -53,7 +54,7 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
       <div className="flex min-h-0 px-2 pb-2">
         <div className="sheet lit-right grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(280px,22.5vw,360px)] max-w-[40vw] shrink-0" style={{ width: left }}><AiPanel /></div>
         <Divider id="agent" label="Width of the agent panel" axis="x" gap sizes="before" min={180} rest={560} />
-        <Workspace />
+        <Workspace mock={mock} />
         {details && <><Divider id="inspector" label="Width of the inspector" axis="x" gap sizes="after" min={160} rest={560} />
         <div className="sheet lit-left grid min-h-0 grid-cols-[minmax(0,1fr)] w-[clamp(220px,18.75vw,300px)] max-w-[40vw] shrink-0" style={{ width: right }}><Inspector /></div></>}
       </div>
@@ -66,7 +67,8 @@ const VIEWS: Record<Tab, () => React.ReactNode> = {
   mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />, print: () => <PrintView />, build: () => <BuildView />,
 }
 
-function Workspace() {
+function Workspace({ mock }: { mock: boolean }) {
+  const projectId = useStudio((s) => s.projectId)
   const tabs = useStudio(useShallow((s) => tabsOf(s.view)))
   const chosen = useUi((s) => s.tab)
   const tab = tabs.some((t) => t.id === chosen) ? chosen : 'requirements'
@@ -98,6 +100,7 @@ function Workspace() {
           <Icon name="eye" /><span className="hidden @4xl:inline">{follow ? 'Following the agent' : 'Follow the agent'}</span>
         </button>
       </div>
+      {(tab === 'circuit' || tab === 'code') && projectId && !mock && <LessonBar key={projectId} projectId={projectId} />}
       <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">
         {conn === 'missing'
           ? <p className="p-8">This project doesn’t exist any more. Go back to the project list to open another one.</p>

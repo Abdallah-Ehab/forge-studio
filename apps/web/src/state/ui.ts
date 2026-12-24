@@ -37,6 +37,10 @@ interface UiState {
   circuitMode: 'edit' | 'design' | 'runs' | 'breadboard' | 'board'
   /** What the circuit tab shows for editing, so that the inspector can describe it. */
   draft: Circuit | null
+  /** Goes up when something else than the circuit tab has changed the draft. */
+  redraw: number
+  /** The project is a lesson. */
+  lesson: boolean
   /** The marked place in the 3D model. */
   spot: Pointer | null
   /** The strength test that the 3D model shows. */
@@ -54,14 +58,14 @@ interface UiState {
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'motionLive' | 'focusProposal' | 'tab' | 'follow' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'redraw' | 'lesson' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'motionLive' | 'focusProposal' | 'tab' | 'follow' | 'scope'>>) => void
   openRun: (run: SimRun) => void
   showSpot: (s: Spot) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null, motionLive: null,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, redraw: 0, lesson: false, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null, motionLive: null,
   focusProposal: null, scope: null,
 }
 

@@ -165,6 +165,14 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
         made = run_tool("project_start_example", {"example_id": example_id}, None)
         return Project.model_validate(made["project"])
 
+    @app.get("/api/lessons")
+    def list_lessons() -> dict[str, Any]:
+        return run_tool("lesson_list", {}, None)
+
+    @app.post("/api/lessons/{lesson_id}", status_code=201)
+    def start_lesson(lesson_id: str) -> Project:
+        return Project.model_validate(run_tool("lesson_start", {"lesson_id": lesson_id}, None)["project"])
+
     @app.get("/api/projects/{project_id}")
     def get_project(project_id: str) -> Project:
         return projects.open(project_id).load_project()

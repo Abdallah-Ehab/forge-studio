@@ -52,7 +52,7 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
         pytest.skip("this example has no Arduino")
     for p in mcu:
         p.part = board
-    circuit = build(source)
+    circuit = build(source.parts, source.nets)
     with store.edit_circuit() as c:
         c.components, c.nets = circuit.components, circuit.nets
     out = call(store, "breadboard_make")

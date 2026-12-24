@@ -24,7 +24,7 @@ _CODE = Path(__file__).with_name("example_code")
 _MACHINES = Path(__file__).with_name("example_machines")
 
 
-class _Part(Model):
+class PartAt(Model):
     part: Id
     at: tuple[float, float]
     value: str | None = None
@@ -37,7 +37,7 @@ class _Example(Model):
     level: int = Field(ge=1, le=3)
     summary: str
     tips: list[str]
-    parts: dict[Ref, _Part]
+    parts: dict[Ref, PartAt]
     nets: dict[str, str]
     code: dict[Ref, str] = Field(default_factory=dict)
     code_from: dict[Ref, str] = Field(default_factory=dict, description="Files for longer sketches")
@@ -60,13 +60,13 @@ def find_example(example_id: str) -> _Example:
     return found
 
 
-def build(example: _Example) -> Circuit:
+def build(parts: dict[Ref, PartAt], nets: dict[str, str]) -> Circuit:
     circuit = Circuit()
-    for ref, p in example.parts.items():
+    for ref, p in parts.items():
         settings: Params = {name: q(v) for name, v in p.set.items()}
         item = add_component(circuit, p.part, ref, q(p.value) if p.value else None, settings)
         item.position = SchematicPosition(x=p.at[0], y=p.at[1])
-    for name, text in example.nets.items():
+    for name, text in nets.items():
         pins = [PinRef(ref=ref, pin=pin) for ref, _, pin in (end.partition(".") for end in text.split())]
         kind = "ground" if name == "GND" else "power" if name.endswith("V") else "signal"
         circuit.nets.append(Net(name=name, pins=pins, kind=kind))
@@ -160,7 +160,7 @@ def project_start_example(ctx: ToolContext, inp: StartExampleIn) -> ExampleProje
     )
     ctx.bind_project(store)
     try:
-        start_draft(ctx, build(example))
+        start_draft(ctx, build(example.parts, example.nets))
         for ref, code in example.code.items():
             store.artifact_path("firmware", ref, "x")  # makes the folder
             write_text_atomic(code_path(store, ref), code)

@@ -48,6 +48,7 @@ TOOL_MODULES = (
     "variants",
     "spots",
     "examples",
+    "lessons",
     "firmware",
     "upload",
     "monitor",

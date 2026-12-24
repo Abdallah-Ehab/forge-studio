@@ -1,0 +1,386 @@
+# Short lessons. Each step says what to do, and Forge measures whether the user's circuit does it. `show` is one right
+# answer, complete, for "Show me". The tests try each answer, and that the answer before it isn't enough.
+- id: first-led
+  title: Light an LED
+  teaches: How current flows, and why an LED needs a resistor.
+  steps:
+    - say: Open “Add parts” and add a USB-C supply, a resistor and a red LED.
+      hint: Type a few letters into the search field, such as “usb”, “resistor” and “red led”.
+      check: {parts: {supply: 1, resistor: 1, led: 1}}
+      show: &first_parts
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          R1: {part: resistor-generic, value: 1 kohm, at: [14, -4]}
+          D1: {part: kingbright-wp7113id, at: [26, 0]}
+    - say: Connect them in a circle. From plus (V+) of the supply through the resistor to A of the LED, and from K of the LED back to minus (V-). Give the minus side a ground.
+      hint: Drag from one pin to another to draw a wire. Ground is in “Add parts” too. Click it, and then a pin on the minus side.
+      check:
+        want: [{of: led, low: 1 mA, high: 25 mA, else: "No useful current flows through the LED yet. The circle must be closed, and A of the LED must point to plus."}]
+      show:
+        <<: *first_parts
+        nets: {5V: PS1.V+ R1.1, LED: R1.2 D1.A, GND: PS1.V- D1.K}
+    - say: The light is still weak. Choose another value for the resistor, so that 10 to 15 mA flow through the LED.
+      hint: The LED keeps about 2 V for itself, so 3 V are left for the resistor. Ohm’s law says that the resistance is the voltage divided by the current. 3 V / 0.012 A = 250 ohm.
+      check:
+        want: [{of: led, low: 10 mA, high: 15 mA, else: "The LED should get 10 to 15 mA."}]
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          R1: {part: resistor-generic, value: 240 ohm, at: [14, -4]}
+          D1: {part: kingbright-wp7113id, at: [26, 0]}
+        nets: {5V: PS1.V+ R1.1, LED: R1.2 D1.A, GND: PS1.V- D1.K}
+  learned: Voltage pushes, resistance slows down, and current is what flows. An LED alone would let far too much current through and die. The resistor sets the current. Look into “What if” to see how the light depends on it.
+
+- id: button
+  title: Press for light
+  teaches: What a button does to a circuit.
+  start:
+    parts:
+      PS1: {part: usb-c-5v-supply, at: [0, 0]}
+      R1: {part: resistor-generic, value: 240 ohm, at: [22, -4]}
+      D1: {part: kingbright-wp7113id, at: [34, 0]}
+    nets: {5V: PS1.V+ R1.1, LED: R1.2 D1.A, GND: PS1.V- D1.K}
+  steps:
+    - say: This light is always on. Add a push button.
+      hint: Search for “button” in “Add parts”.
+      check: {parts: {button: 1}}
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [12, -10]}
+          R1: {part: resistor-generic, value: 240 ohm, at: [22, -4]}
+          D1: {part: kingbright-wp7113id, at: [34, 0]}
+        nets: {5V: PS1.V+ R1.1, LED: R1.2 D1.A, GND: PS1.V- D1.K}
+    - say: Put the button into the circle, so that the LED only lights up while you press it.
+      hint: Click the wire between the supply and the resistor, and press Cut wire. Then connect both cut ends to the two pins of the button.
+      check:
+        press: [[0.0, false], [0.1, true]]
+        seconds: 0.2
+        want:
+          - {of: led, high: 0.1 mA, from: 0.02, to: 0.09, else: "The LED is on although nobody presses the button."}
+          - {of: led, low: 5 mA, from: 0.12, to: 0.2, else: "The LED stays dark while the button is pressed."}
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [12, -4]}
+          R1: {part: resistor-generic, value: 240 ohm, at: [22, -4]}
+          D1: {part: kingbright-wp7113id, at: [34, 0]}
+        nets: {5V: PS1.V+ SW1.1, PRESSED: SW1.2 R1.1, LED: R1.2 D1.A, GND: PS1.V- D1.K}
+  learned: A button is a gap that you can close. Everything in one circle carries the same current, so it doesn’t matter whether the button sits before or after the LED. Press Live and click the button to try it.
+
+- id: divider
+  title: Divide a voltage
+  teaches: How two resistors make a smaller voltage, as inside every knob and many sensors.
+  start:
+    parts:
+      PS1: {part: usb-c-5v-supply, at: [0, 0]}
+    nets: {GND: PS1.V-}
+  steps:
+    - say: Put two equal resistors in a row between plus and minus. Between them, you get half of the 5 V.
+      hint: Take 1 kohm for both. Connect V+ to the first one, the first one to the second one, and the second one to V-.
+      check:
+        want: [{of: node, low: 2.4 V, high: 2.6 V, else: "No point between two parts has 2.5 V yet."}]
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          R1: {part: resistor-generic, value: 1 kohm, at: [14, -4]}
+          R2: {part: resistor-generic, value: 1 kohm, at: [26, 0]}
+        nets: {5V: PS1.V+ R1.1, HALF: R1.2 R2.1, GND: PS1.V- R2.2}
+    - say: Many small chips only survive 3.3 V. Change a resistor, so that the point between them has 3.2 to 3.4 V.
+      hint: The larger resistor gets the larger share. The lower one must be about twice as large as the upper one, because 3.3 V is about twice 1.7 V.
+      check:
+        want: [{of: node, low: 3.2 V, high: 3.4 V, else: "The point between the resistors should have 3.2 to 3.4 V."}]
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          R1: {part: resistor-generic, value: 1 kohm, at: [14, -4]}
+          R2: {part: resistor-generic, value: 2 kohm, at: [26, 0]}
+        nets: {5V: PS1.V+ R1.1, HALF: R1.2 R2.1, GND: PS1.V- R2.2}
+    - say: This circuit always uses some current, which empties a battery. Keep the 3.3 V, but let less than 0.5 mA flow.
+      hint: Only the ratio of the two decides about the voltage. Make both ten times as large.
+      check:
+        want:
+          - {of: node, low: 3.2 V, high: 3.4 V, else: "The point between the resistors should still have 3.2 to 3.4 V."}
+          - {of: supply, high: 0.5 mA, else: "Too much current flows out of the supply."}
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          R1: {part: resistor-generic, value: 10 kohm, at: [14, -4]}
+          R2: {part: resistor-generic, value: 20 kohm, at: [26, 0]}
+        nets: {5V: PS1.V+ R1.1, HALF: R1.2 R2.1, GND: PS1.V- R2.2}
+  learned: Two resistors share a voltage by their size. A knob is such a pair whose middle you can move, and a light sensor is one whose size depends on the light. But a divider can’t drive a motor. As soon as something takes current from it, its voltage falls.
+
+- id: capacitor
+  title: A light that fades
+  teaches: How a capacitor stores energy.
+  start: &pressed
+    parts:
+      PS1: {part: usb-c-5v-supply, at: [0, 0]}
+      SW1: {part: pushbutton-generic, at: [12, -4]}
+      R1: {part: resistor-generic, value: 240 ohm, at: [30, -4]}
+      D1: {part: kingbright-wp7113id, at: [42, 0]}
+    nets: {5V: PS1.V+ SW1.1, STORE: SW1.2 R1.1, LED: R1.2 D1.A, GND: PS1.V- D1.K}
+  steps:
+    - say: When you let go of the button, the light goes out at once. Add an electrolytic capacitor that keeps it on for a moment, with more than 1 mA after 0.2 seconds.
+      hint: Connect + of the capacitor to the wire between the button and the resistor, and - to ground. Give it 1000 uF. The pin with the + must be on the plus side, or a real one can burst.
+      check: &fades
+        press: [[0.0, true], [0.5, false]]
+        seconds: 0.8
+        want:
+          - {of: led, low: 5 mA, from: 0.4, to: 0.48, else: "The LED must light up while the button is pressed."}
+          - {of: led, low: 1 mA, from: 0.69, to: 0.71, else: "The light is gone too soon after you let go."}
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [12, -4]}
+          C1: {part: capacitor-electrolytic-generic, value: 1000 uF, at: [22, 2]}
+          R1: {part: resistor-generic, value: 240 ohm, at: [30, -4]}
+          D1: {part: kingbright-wp7113id, at: [42, 0]}
+        nets: {5V: PS1.V+ SW1.1, STORE: SW1.2 C1.+ R1.1, LED: R1.2 D1.A, GND: PS1.V- C1.- D1.K}
+    - say: Make it last longer, so that more than 1 mA flow a whole second after you let go.
+      hint: Four times the capacitance lasts four times as long. A larger resistor also makes it last longer, but the light gets weaker.
+      check:
+        press: [[0.0, true], [0.5, false]]
+        seconds: 1.6
+        want:
+          - {of: led, low: 2 mA, from: 0.4, to: 0.48, else: "The LED must light up while the button is pressed."}
+          - {of: led, low: 1 mA, from: 1.49, to: 1.51, else: "The light is still gone too soon."}
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [12, -4]}
+          C1: {part: capacitor-electrolytic-generic, value: 4700 uF, at: [22, 2]}
+          R1: {part: resistor-generic, value: 240 ohm, at: [30, -4]}
+          D1: {part: kingbright-wp7113id, at: [42, 0]}
+        nets: {5V: PS1.V+ SW1.1, STORE: SW1.2 C1.+ R1.1, LED: R1.2 D1.A, GND: PS1.V- C1.- D1.K}
+  learned: A capacitor fills up like a small bucket and empties through whatever is connected. Resistance times capacitance gives the time in seconds. 240 ohm x 4700 uF is about 1.1 s. The same trick keeps the voltage of a chip steady.
+
+- id: transistor
+  title: A small current commands a large one
+  teaches: How a transistor works as a switch.
+  start:
+    parts:
+      PS1: {part: usb-c-5v-supply, at: [0, 0]}
+      SW1: {part: pushbutton-generic, at: [10, 6]}
+      R1: {part: resistor-generic, value: 100 ohm, at: [22, -8]}
+      D1: {part: kingbright-wp7113id, at: [34, -8]}
+    nets: {5V: PS1.V+ SW1.1 R1.1, LED: R1.2 D1.A, GND: PS1.V-}
+  steps:
+    - say: Add an NPN transistor, such as the 2N3904. Connect K of the LED to its collector C, and its emitter E to ground.
+      hint: Nothing lights up yet. The transistor is closed as long as no current goes into its base B.
+      check:
+        parts: {transistor: 1}
+        joined: [led, transistor]
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [10, 6]}
+          R1: {part: resistor-generic, value: 100 ohm, at: [22, -8]}
+          D1: {part: kingbright-wp7113id, at: [34, -8]}
+          Q1: {part: 2n3904, at: [44, 4]}
+        nets: {5V: PS1.V+ SW1.1 R1.1, LED: R1.2 D1.A, DOWN: D1.K Q1.C, GND: PS1.V- Q1.E}
+    - say: Now let the button open the transistor. The LED must get at least 15 mA, while less than 2 mA flow through the button.
+      hint: Connect the button to a resistor of 4.7 kohm, and that to the base B. Without the resistor, the base would take far too much current.
+      check:
+        press: [[0.0, false], [0.1, true]]
+        seconds: 0.2
+        want:
+          - {of: led, high: 0.1 mA, from: 0.02, to: 0.09, else: "The LED is on although nobody presses the button."}
+          - {of: led, low: 15 mA, from: 0.12, to: 0.2, else: "The LED should get at least 15 mA while the button is pressed."}
+          - {of: button, high: 2 mA, from: 0.12, to: 0.2, else: "Too much current flows through the button."}
+      show:
+        parts:
+          PS1: {part: usb-c-5v-supply, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [10, 6]}
+          R1: {part: resistor-generic, value: 100 ohm, at: [22, -8]}
+          R2: {part: resistor-generic, value: 4.7 kohm, at: [30, 6]}
+          D1: {part: kingbright-wp7113id, at: [34, -8]}
+          Q1: {part: 2n3904, at: [44, 4]}
+        nets: {5V: PS1.V+ SW1.1 R1.1, LED: R1.2 D1.A, DOWN: D1.K Q1.C, PRESSED: SW1.2 R2.1, BASE: R2.2 Q1.B, GND: PS1.V- Q1.E}
+  learned: Less than 1 mA into the base lets more than twenty times as much through the LED. This is how a small chip, which can only give a little current, switches motors, pumps and long strips of lights.
+
+- id: blink
+  title: Your first program
+  teaches: How a program switches a pin on and off.
+  start:
+    parts:
+      U1: {part: arduino-uno-r3, at: [0, 0]}
+      R1: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+      D1: {part: kingbright-wp7113id, at: [32, 0]}
+    nets: {GND: U1.GND D1.K, LED: R1.2 D1.A}
+    code: &empty |
+      const int LIGHT = 9;          // the number of the pin
+
+      void setup() {                // runs once, when the board starts
+        pinMode(LIGHT, OUTPUT);
+      }
+
+      void loop() {                 // runs again and again
+        // your lines come here
+
+      }
+  steps:
+    - say: Connect pin D9 of the Arduino to the free end of the resistor.
+      hint: Drag from D9 to the open pin of R1.
+      check: {joined: [board, resistor]}
+      show: &wired
+        parts:
+          U1: {part: arduino-uno-r3, at: [0, 0]}
+          R1: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+          D1: {part: kingbright-wp7113id, at: [32, 0]}
+        nets: {PIN9: U1.D9 R1.1, LED: R1.2 D1.A, GND: U1.GND D1.K}
+        code: *empty
+    - say: Open the Code tab and switch the light on. Write digitalWrite(LIGHT, HIGH); between the braces of loop. Then press Check here.
+      hint: Every line ends with a semicolon, and large and small letters matter.
+      check:
+        code: true
+        seconds: 1
+        want: [{of: led, low: 5 mA, from: 0.5, to: 1, else: "The LED is still dark. Does loop switch the pin to HIGH?"}]
+      show:
+        <<: *wired
+        code: |
+          const int LIGHT = 9;          // the number of the pin
+
+          void setup() {                // runs once, when the board starts
+            pinMode(LIGHT, OUTPUT);
+          }
+
+          void loop() {                 // runs again and again
+            digitalWrite(LIGHT, HIGH);
+          }
+    - say: Now let it blink about once a second. Switch it on, wait, switch it off, and wait again.
+      hint: delay(500); waits half a second, and digitalWrite(LIGHT, LOW); switches the pin off. After the last line, loop starts again from the top.
+      check:
+        code: true
+        seconds: 5
+        want: [{of: led, flashes: 3, at_most: 12, else: "The LED should go on and off 3 to 12 times in 5 seconds."}]
+      show:
+        <<: *wired
+        code: |
+          const int LIGHT = 9;          // the number of the pin
+
+          void setup() {                // runs once, when the board starts
+            pinMode(LIGHT, OUTPUT);
+          }
+
+          void loop() {                 // runs again and again
+            digitalWrite(LIGHT, HIGH);  // on
+            delay(500);                 // wait half a second
+            digitalWrite(LIGHT, LOW);   // off
+            delay(500);
+          }
+  learned: A program is a list of steps that the board follows very fast. Without the second delay, the light would go off for only a few millionths of a second, and you would never see it. Press Run live in the Code tab to watch your program work.
+
+- id: ask-button
+  title: A program that listens
+  teaches: How a program reads a button and decides.
+  start:
+    parts:
+      U1: {part: arduino-uno-r3, at: [0, 0]}
+      SW1: {part: pushbutton-generic, at: [20, 10]}
+      R1: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+      D1: {part: kingbright-wp7113id, at: [32, 0]}
+    nets: {PIN9: U1.D9 R1.1, LED: R1.2 D1.A, GND: U1.GND D1.K}
+    code: &listen |
+      const int LIGHT = 9;
+      const int BUTTON = 2;
+
+      void setup() {
+        pinMode(LIGHT, OUTPUT);
+        pinMode(BUTTON, INPUT_PULLUP);  // the pin is HIGH until something pulls it down
+      }
+
+      void loop() {
+
+      }
+  steps:
+    - say: Connect one side of the button to pin D2 and the other side to ground.
+      hint: Pressing it then connects pin D2 with ground.
+      check: {joined: [board, button]}
+      show: &asked
+        parts:
+          U1: {part: arduino-uno-r3, at: [0, 0]}
+          SW1: {part: pushbutton-generic, at: [20, 10]}
+          R1: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+          D1: {part: kingbright-wp7113id, at: [32, 0]}
+        nets: {PIN9: U1.D9 R1.1, LED: R1.2 D1.A, PIN2: U1.D2 SW1.1, GND: U1.GND D1.K SW1.2}
+        code: *listen
+    - say: In the Code tab, make the light follow the button. It is on while the button is pressed, and off otherwise. Then press Check here.
+      hint: "digitalRead(BUTTON) gives LOW while the button is pressed. So write: if (digitalRead(BUTTON) == LOW) digitalWrite(LIGHT, HIGH); else digitalWrite(LIGHT, LOW);"
+      check:
+        code: true
+        press: [[0.0, false], [0.5, true], [1.0, false]]
+        seconds: 1.5
+        want:
+          - {of: led, high: 0.1 mA, from: 0.1, to: 0.45, else: "The LED is on although nobody presses the button."}
+          - {of: led, low: 5 mA, from: 0.6, to: 0.95, else: "The LED stays dark while the button is pressed."}
+          - {of: led, high: 0.1 mA, from: 1.1, to: 1.5, else: "The LED stays on after you let go."}
+      show:
+        <<: *asked
+        code: |
+          const int LIGHT = 9;
+          const int BUTTON = 2;
+
+          void setup() {
+            pinMode(LIGHT, OUTPUT);
+            pinMode(BUTTON, INPUT_PULLUP);  // the pin is HIGH until something pulls it down
+          }
+
+          void loop() {
+            if (digitalRead(BUTTON) == LOW) digitalWrite(LIGHT, HIGH);
+            else digitalWrite(LIGHT, LOW);
+          }
+  learned: An open pin picks up any small disturbance, so its value would be random. INPUT_PULLUP connects it weakly to 5 V inside the chip, and the button pulls it down to 0 V. That is why pressed means LOW, which surprises everybody at first.
+
+- id: melody
+  title: Play a melody
+  teaches: How a pin makes sound.
+  start:
+    parts:
+      U1: {part: arduino-uno-r3, at: [0, 0]}
+    nets: {GND: U1.GND}
+    code: &quiet |
+      const int BUZZER = 8;
+
+      void setup() {
+
+      }
+
+      void loop() {
+
+      }
+  steps:
+    - say: Add a passive buzzer and a resistor of 220 ohm. Connect pin D8 through the resistor to + of the buzzer, and the other pin of the buzzer to ground.
+      hint: Take the passive one. The active one can only make its own tone.
+      check:
+        parts: {buzzer: 1, resistor: 1}
+        joined: [resistor, buzzer]
+      show: &sounds
+        parts:
+          U1: {part: arduino-uno-r3, at: [0, 0]}
+          R1: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+          BZ1: {part: buzzer-passive-cem-1203, at: [32, 0]}
+        nets: {PIN8: U1.D8 R1.1, SOUND: R1.2 BZ1.+, GND: U1.GND BZ1.-}
+        code: *quiet
+    - say: In the Code tab, play at least three different notes, one after the other. Then press Check here.
+      hint: tone(BUZZER, 262, 300); plays the note C for 300 thousandths of a second. It doesn’t wait for the end, so write delay(350); after it. D is 294, E is 330, F is 349 and G is 392.
+      check:
+        code: true
+        seconds: 4
+        want: [{of: buzzer, tones: 3, else: "The buzzer should play at least three different notes in 4 seconds."}]
+      show:
+        <<: *sounds
+        code: |
+          const int BUZZER = 8;
+          const int NOTES[] = {262, 294, 330, 349, 392};  // C D E F G
+
+          void setup() {
+            for (int i = 0; i < 5; i++) {
+              tone(BUZZER, NOTES[i], 300);
+              delay(350);
+            }
+          }
+
+          void loop() {
+          }
+  learned: A tone is only a pin that goes up and down very fast. 262 times a second is the note C, and twice as fast is the next higher C. Press Run live and then Sound on to hear your melody.

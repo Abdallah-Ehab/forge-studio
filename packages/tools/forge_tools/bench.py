@@ -156,6 +156,19 @@ def start_draft(ctx: ToolContext, circuit: Circuit) -> None:
         _tell(ctx, None, draft.circuit)
 
 
+def replace_draft(ctx: ToolContext, circuit: Circuit) -> None:
+    """Put another circuit into the draft. Undo brings the old one back."""
+    store = ctx.project
+    with store.lock("bench"):
+        bench = current_bench(store)
+        bench.undo = [*bench.undo, bench.circuit][-MAX_UNDO:]
+        bench.redo = []
+        bench.circuit = _arranged(circuit)
+        refs = {c.ref for c in bench.circuit.components}
+        bench.pins = {key: s for key, s in bench.pins.items() if key.partition(".")[0] in refs}
+        _save(store, bench)
+
+
 def _changes(bench: Bench, design: Circuit) -> list[str]:
     return differences(design, without_trials(bench.circuit, design))
 
@@ -644,6 +657,12 @@ def simulate_play(ctx: ToolContext, play: Play) -> tuple[Waveforms, list[SimChec
     return waves, checks, [*netlist.assumptions, *check_assumptions(play.analysis), *unknown]
 
 
+def problems_of(play: Play, waves: Waveforms, checks: list[SimCheck]) -> list[str]:
+    """Shorts, limits that are exceeded, and mistakes in the circuit, in words."""
+    failed = [describe_check(c) for c in checks if not c.passed]
+    return list(dict.fromkeys(_shorts(play.circuit, waves, play.hidden) + failed + play.errors))
+
+
 def _run(ctx: ToolContext, play: Play | None, out: BenchRunOut, frames: bool) -> BenchRunOut:
     if play is None:
         return out.model_copy(update={"unfinished": ["Nothing is connected yet."]})
@@ -653,12 +672,10 @@ def _run(ctx: ToolContext, play: Play | None, out: BenchRunOut, frames: bool) ->
     except (SimFailed, ValidationFailed) as exc:
         return out.model_copy(update={"error": exc.message})
     visible = since(waves, play.hidden)
-    failed = [describe_check(c) for c in checks if not c.passed]
-    shorts = _shorts(play.circuit, waves, play.hidden)
     return out.model_copy(
         update={
             "checks": checks,
-            "problems": list(dict.fromkeys(shorts + failed + play.errors)),
+            "problems": problems_of(play, waves, checks),
             "levels": _levels(visible),
             "assumptions": assumptions,
             "frames": list(frame_batches("bench", visible, play.shown)) if frames else [],

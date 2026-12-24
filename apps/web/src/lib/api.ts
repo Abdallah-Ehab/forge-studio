@@ -26,6 +26,7 @@ export interface DecisionBody {
 }
 
 /** `notes` say what the user should know about it. */
+export interface LessonInfo { id: string; title: string; teaches: string; steps: number; has_code: boolean }
 export interface MadeProject { project: Project; notes: string[] }
 
 export class Api {
@@ -70,6 +71,9 @@ export class Api {
   /** Ready-made circuits from which a project can start. */
   async examples(): Promise<unknown[]> { return (await this.req<{ examples: unknown[] }>('/api/examples')).examples }
   startExample(id: string): Promise<Project> { return this.req(`/api/examples/${encodeURIComponent(id)}`, {}) }
+  /** Short lessons, each a project of its own. */
+  async lessons(): Promise<LessonInfo[]> { return (await this.req<{ lessons: LessonInfo[] }>('/api/lessons')).lessons }
+  startLesson(id: string): Promise<Project> { return this.req(`/api/lessons/${encodeURIComponent(id)}`, {}) }
   project(id: string): Promise<Project> { return this.req(`/api/projects/${encodeURIComponent(id)}`) }
   /** A new project with the same design, without its approvals and history. */
   copyProject(id: string): Promise<MadeProject> { return this.req(`/api/projects/${encodeURIComponent(id)}/copy`, {}) }

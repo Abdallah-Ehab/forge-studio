@@ -331,7 +331,8 @@ function LiveBench({ projectId }: { projectId: string }) {
   const [placing, setPlacing] = useState(false) // ground waits for a click on a pin
   const [traces, setTraces] = useState<{ volts: Trace[]; amps: Trace[] } | null>(null)
   const agentEdit = fresh.draft
-  useEffect(() => { void open(false) }, [open, design, agentEdit])
+  const redraw = useUi((s) => s.redraw)
+  useEffect(() => { void open(false) }, [open, design, agentEdit, redraw])
 
   // The board whose code runs along in live mode.
   const written = useStudio((s) => s.live.code)
@@ -584,6 +585,7 @@ const EARLY = ['INTAKE', 'REQUIREMENTS', 'CONCEPT']
 function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy: boolean; looking: boolean; apply: (replace: boolean) => Promise<string | null>; discard: () => void }) {
   const project = useStudio((s) => s.live.project)
   const pending = useStudio((s) => s.live.pending)
+  const lesson = useUi((s) => s.lesson)
   const [asking, setAsking] = useState<'discard' | 'replace' | null>(null)
   const [reopening, setReopening] = useState(false)
   const empty = useStudio((s) => s.live.circuit.components.length === 0)
@@ -602,6 +604,7 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
   }
   if (!count) return saved ? <p role="status" className="flex items-center gap-1.5 border-b border-edge bg-panel px-3 py-1.5 text-sm text-good"><Icon name="check" />Your draft is now the design. Earlier simulations no longer count for it.</p> : null
   const wait = pending ? 'Answer the approval that is waiting first.' : project && EARLY.includes(project.stage) ? 'You can use it as the design once the concept is approved.' : null
+  if (lesson && wait) return null // it would only distract
   // A new project, or an example: there is no design to compare with yet, so nothing has to be decided.
   const away = <button className="btn" disabled={sending} onClick={() => { if (asking === 'discard') { setAsking(null); discard() } else setAsking('discard') }}>{asking === 'discard' ? 'Throw away my changes?' : 'Throw away'}</button>
   if (empty && wait && !pending) return (

@@ -20,7 +20,7 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Colour LEDs, WS2812 | `ws2812b-strip-8`, `ws2812b-ring-12` | DIN; DOUT to the next one | none; the parameter `pixels` sets how many |
 | Digit, seven segments | `seven-segment-sc56-11ewa` | A to G and DP, each with 330 ohm; CC to ground | none |
 | Four digits, TM1637 | `tm1637-4-digit` | CLK, DIO | none |
-| Buzzer that plays notes | `buzzer-passive-cem-1203` | one leg at a pin with 100 ohm, or behind a transistor | none |
+| Buzzer that plays notes | `buzzer-passive-cem-1203` | one leg at a pin with 220 ohm, or behind a transistor | none |
 | Buzzer that only beeps | `buzzer-active-tmb12a05` | behind a transistor, because it takes 30 mA | none |
 | Letters, LCD 16x2 | `lcd-1602-i2c` | I2C, 0x27 | none |
 | Acceleration and rotation | `mpu6050-gy-521` | I2C, 0x68 | acceleration_x to _z in g, rotation_x to _z |
