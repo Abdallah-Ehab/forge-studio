@@ -58,5 +58,7 @@ drv5023bi: magnet magnetic hall sensor
 potentiometer-generic: knob dial turn volume pot
 resistor-generic: resistance ohm
 capacitor-electrolytic-generic: condenser elko
+tt-motor-1-48: motor dc gear gearbox yellow robot car wheel drive bo dg01d 130 tt
+wheel-tt-65mm: wheel tire tyre robot car rubber
 towerpro-sg90: servo motor arm small
 arduino-uno-r3: arduino board microcontroller

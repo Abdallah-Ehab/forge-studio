@@ -500,6 +500,7 @@ parts:
   pololu-1101: {wires: &dc [M1, M2]}
   pololu-998: {wires: *dc}
   pololu-994: {wires: *dc}
+  tt-motor-1-48: {wires: *dc}
   towerpro-mg996r: &servo
     use: [header, terminal]
     wires: [SIG, VCC, GND]

@@ -16,6 +16,26 @@
   source_urls: ["https://ie.rs-online.com/web/p/ball-bearings/2867530"]
   notes: ["Ratings from a distributor's listing of the SKF part."]
 
+- id: wheel-tt-65mm
+  category: mechanical
+  name: Wheel 65 mm with rubber tyre, for the TT motor
+  description: Plastic wheel with a soft black tyre that is pushed onto the shaft of the yellow TT gear motor.
+  params:
+    mechanical_type: wheel
+    diameter: !q 65 mm
+    width: !q 26 mm
+    shaft_diameter: !q 5.4 mm
+    shaft_flat: !q 3.6 mm
+  model_3d: "generator:wheel"
+  verification: unverified
+  source_urls:
+    - https://www.sparkfun.com/products/13259
+    - https://cdn.sparkfun.com/datasheets/Robotics/DG01D.pdf
+  notes:
+    - "Unverified: SparkFun gives only the diameter. 26 mm wide is what several shops list for such wheels. Measure yours."
+    - "shaft_diameter and shaft_flat are those of the motor's shaft in DAGU's drawing: round, with two flat sides 3.6 mm apart."
+    - "Its weight isn't known. Two similar wheels of Adafruit weigh 31.5 g (18 mm wide) and 38 g (29 mm wide)."
+
 - id: lm8uu-generic
   category: mechanical
   name: LM8UU linear bearing

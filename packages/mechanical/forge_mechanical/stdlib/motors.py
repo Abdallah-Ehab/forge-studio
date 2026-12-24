@@ -62,6 +62,31 @@ def hobby_servo(
     return as_part(body)
 
 
+@generator(
+    "TT gear motor envelope",
+    "motor",
+    simplified="solid case; the shaft is as thin as between its flat sides, so that a wheel can turn on it",
+    material="nylon",
+)
+def tt_motor(both_shafts: int = 1) -> Part:
+    """Yellow 1:48 gear motor of robot car kits, after DAGU's drawing of the DG01D. Its output axis is Z and
+    the case is centred on z=0, 18.8 mm thick. It reaches from x=11.2 to x=-53, with a small tab in front, and
+    the ends of its shaft to z=18.8 and z=-18.8. The two 3 mm screw holes are at x=-20.6, y=8.75 and y=-8.75.
+    With `both_shafts` 0 the end at -Z is cut off."""
+    if both_shafts not in (0, 1):
+        raise ValueError("both_shafts is 1 or 0")
+    front, thick = 11.2, 18.8
+    body = slab(64.2, 22.5, thick, (front - 32.1, 0, -thick / 2))
+    body += slab(5, 5.2, 2.4, (front + 2.5, 0, -1.2)) - cyl(2.8, 2.4, front + 2.5, 0, -1.2)
+    body += slab(22, 12, 22.5, (front - 48.4, 0, -11.25))  # the strap around the motor
+    for side in (-1, 1) if both_shafts else (1,):
+        body += cyl(5.4, 1.5, z=thick / 2 if side > 0 else -thick / 2 - 1.5)
+        body += cyl(3.6, 9.4, z=thick / 2 if side > 0 else -thick / 2 - 9.4)
+    for y in (-8.75, 8.75):
+        body -= cyl(3, thick, front - 31.8, y, -thick / 2)
+    return as_part(body)
+
+
 @generator("Servo horn", "motor", simplified="plain bore, no spline", material="nylon")
 def servo_horn(
     arms: int = 2,

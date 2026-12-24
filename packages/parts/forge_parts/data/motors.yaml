@@ -158,6 +158,44 @@
   datasheet_url: https://www.pololu.com/file/0J1487/pololu-micro-metal-gearmotors.pdf
   notes: *hpnotes
 
+- id: tt-motor-1-48
+  category: motor
+  name: TT gear motor 1:48 (yellow)
+  description: The yellow plastic gear motor of most robot car kits, for 3 to 6 V. 250 rpm at 6 V without a load, 0.8 kg*cm stall.
+  params:
+    <<: *hp
+    gear_ratio: 48
+    no_load_speed: !q 250 rpm
+    no_load_current: !q 0.16 A
+    stall_current: !q 1.5 A
+    stall_torque: !q 0.8 kgf*cm
+    winding_resistance: !q 4 ohm
+    back_emf_constant: !q 0.2047 V*s/rad
+    torque_constant: !q 0.05855 N*m/A
+    friction_torque: !q 9.37 mN*m
+    mass: !q 30.6 g
+    body_length: !q 64.2 mm
+    body_width: !q 22.5 mm
+    body_thickness: !q 18.8 mm
+    shaft_diameter: !q 5.4 mm
+    shaft_flat: !q 3.6 mm
+  pins: [M1 passive, M2 passive]
+  spice: *dcmotor
+  model_3d: "generator:tt_motor"
+  suppliers: [{name: Adafruit, url: "https://www.adafruit.com/product/3777", sku: "3777"}]
+  verification: verified
+  datasheet_url: https://cdn.sparkfun.com/datasheets/Robotics/DG01D.pdf
+  source_urls:
+    - https://www.adafruit.com/product/3777
+    - https://www.sparkfun.com/products/13302
+  notes:
+    - "No maker gives all the numbers. Currents and speeds are those that Adafruit measured at 6 V, and the stall torque is from the same page. The sizes are from the drawing of DAGU, which makes the same motor."
+    - "They differ a lot between makers: at 4.5 V, Adafruit measured 185 rpm and 155 mA, SparkFun 140 rpm and 190 mA. Two motors of one car rarely turn equally fast."
+    - "Stalled at 3 V, Adafruit measured 1.1 A, more than the 0.75 A of this model. Choose a driver for at least 1.5 A for a short time."
+    - "Its shaft comes out on both sides and has two flat sides. A small 0.1 uF capacitor across the motor keeps its sparks from disturbing an Arduino."
+    - "Resistance, motor constants and friction are derived from the no-load and stall figures at 6 V."
+    - "Assumed: winding inductance (1 mH) and output-side inertia (1e-5 kg*m^2) are placeholders. They affect ripple and start-up time, not steady current."
+
 - id: towerpro-mg996r
   category: motor
   name: MG996R metal-gear servo

@@ -34,7 +34,7 @@ from forge_mechanical.stdlib.motion import (
     shaft_coupler,
     spur_gear,
 )
-from forge_mechanical.stdlib.motors import hobby_servo, servo_horn, stepper_motor
+from forge_mechanical.stdlib.motors import hobby_servo, servo_horn, stepper_motor, tt_motor
 from forge_mechanical.stdlib.structure import (
     bearing_block,
     box,
@@ -89,6 +89,7 @@ __all__ = [
     "shaft_coupler",
     "spur_gear",
     "stepper_motor",
+    "tt_motor",
     "tube",
     "u_bracket",
     "washer",

@@ -204,6 +204,20 @@ def test_dc_driver_runs_a_motor_both_ways(run: Run, driver: str) -> None:
         assert (last(waves, "V(A)") - last(waves, "V(B)")) * (1 if forward else -1) > 4
 
 
+@pytest.mark.parametrize(
+    ("volts", "amps", "rpm"), [("3 V", 0.15, 120), ("4.5 V", 0.155, 185), ("6 V", 0.16, 250)]
+)
+def test_tt_motor_runs_as_adafruit_measured(run: Run, volts: str, amps: float, rpm: float) -> None:
+    c = build(
+        {"PS1": supply(volts), "M1": ("tt-motor-1-48", {})}, {"A": "PS1.V+ M1.M1", "GND": "PS1.V- M1.M2"}
+    )
+    waves = run(c, "1 s", supply_rise_time=q("1 us"))
+    current = last(waves, "I(M1)")
+    assert current == pytest.approx(amps, rel=0.08)
+    speed = (last(waves, "V(A)") - 4 * current) / 0.2047
+    assert speed * 30 / np.pi == pytest.approx(rpm, rel=0.1)
+
+
 def test_motor_starts_at_stall_current(run: Run) -> None:
     c = build({"PS1": supply("6 V"), "M1": ("pololu-1101", {})}, {"A": "PS1.V+ M1.M1", "GND": "PS1.V- M1.M2"})
     waves = run(c, "300 ms", supply_rise_time=q("1 us"))

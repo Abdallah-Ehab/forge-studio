@@ -31,6 +31,7 @@ from forge_mechanical.stdlib import (
     spur_gear,
     stepper_motor,
     tray,
+    tt_motor,
     u_bracket,
     wedge,
     wheel,
@@ -86,6 +87,24 @@ def test_motor_fits_its_mounts(frame: str):
     assert overlap(motor, mount) == pytest.approx(0, abs=1e-6)
     # Shifted by 1 mm the pilot no longer fits, so the zero above is meaningful.
     assert overlap(motor.moved(Location((1, 0, 0))), mount) > 0.1
+
+
+def test_tt_motor_and_its_wheel():
+    motor = tt_motor()
+    box = motor.bounding_box()
+    assert (box.max.Z, box.min.Z) == pytest.approx((18.8, -18.8))  # 37.6 mm from end to end
+    assert (box.max.X, box.min.X, box.size.Y) == pytest.approx((16.2, -53, 22.5))
+    assert tt_motor(0).bounding_box().min.Z == pytest.approx(-11.25)
+    on_shaft = wheel(65, 26, 5.6, 3.8, flat_sides=2).moved(Location((0, 0, 11.3)))
+    for angle in (0, 30, 90):
+        assert overlap(motor, on_shaft.rotate(Axis.Z, angle)) == pytest.approx(0, abs=1e-6)
+    d_shaped = wheel(65, 26, 5.6, 4.7).volume  # the same cut on one side only
+    round_hole = wheel(65, 26, 5.6, 0).volume
+    assert wheel(65, 26, 5.6, 3.8, flat_sides=2).volume - round_hole == pytest.approx(
+        2 * (d_shaped - round_hole)
+    )
+    with pytest.raises(ValueError, match="1 or 2 flat_sides"):
+        wheel(flat_sides=3)
 
 
 def test_motor_bracket_axis():

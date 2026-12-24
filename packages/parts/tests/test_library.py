@@ -34,7 +34,7 @@ def test_part_is_honest_and_complete(part: Component) -> None:
             assert f".subckt {part.spice.name} " in text
 
 
-@pytest.mark.parametrize("part_id", ["pololu-1101", "pololu-998", "pololu-994"])
+@pytest.mark.parametrize("part_id", ["pololu-1101", "pololu-998", "pololu-994", "tt-motor-1-48"])
 def test_dc_motor_constants_agree_with_published_figures(part_id: str) -> None:
     def si(name: str, unit: str) -> float:
         value = get_part(part_id).params[name]
@@ -125,6 +125,7 @@ def test_mechanical_parts_are_found_by_word() -> None:
         ("motion", "mpu6050-gy-521"), ("movement", "pir-hc-sr501"),
         ("remote control", "ir-receiver-tsop38238"),
         ("lcd", "lcd-1602-i2c"), ("gyroscope", "mpu6050-gy-521"), ("eeprom", "at24c32"),
+        ("yellow motor", "tt-motor-1-48"), ("robot car wheel", "wheel-tt-65mm"),
         ("white led", "kingbright-wp7113qwc-d"),
         ("knob", "potentiometer-generic"), ("keyboard", "keypad-4x4"),
         ("seven segment", "seven-segment-sc56-11ewa"),

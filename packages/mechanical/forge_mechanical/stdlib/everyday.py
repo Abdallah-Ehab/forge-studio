@@ -60,11 +60,18 @@ def _rounded(length: float, width: float, height: float, radius: float) -> Part:
     return solid(fillet(body.edges().filter_by(Axis.Z), radius)) if radius else body
 
 
-def _shaft_hole(bore: float, flat: float, height: float) -> Part:
-    """A round hole, or a D when `flat` is the size from the flat side to the round one."""
+def _shaft_hole(bore: float, flat: float, height: float, flat_sides: int = 1) -> Part:
+    """A round hole, or a D when `flat` is the size from the flat side to the round one. With two flat sides
+    it is the size between them."""
     hole = cyl(bore, height)
+    if flat_sides not in (1, 2):
+        raise ValueError("a shaft has 1 or 2 flat_sides; give flat=0 for a round one")
     if not flat:
         return hole
+    if flat_sides == 2:
+        if not 0 < flat < bore:
+            raise ValueError(f"flat must be below {bore:g} mm, or 0 for a round shaft")
+        return solid(hole & slab(flat, bore, height))
     if not bore / 2 < flat < bore:
         raise ValueError(f"flat must be between {bore / 2:g} and {bore:g} mm, or 0 for a round shaft")
     return solid(hole - slab(bore, bore, height, (flat, 0, 0)))
@@ -161,10 +168,12 @@ def wheel(
     flat: Mm = 2.7,
     spokes: int = 5,
     tyre_groove: Mm = 1.5,
+    flat_sides: int = 1,
 ) -> Part:
     """Wheel to push onto a motor shaft. `flat` is the size of a D-shaped shaft from its flat side to the
-    round one, 0 for a round shaft. Make the hole about 0.2 mm larger than the shaft for a tight printed fit.
-    A rubber band or an O-ring in the tyre_groove gives it grip."""
+    round one, 0 for a round shaft. For the yellow TT motor, whose shaft has two flat sides, set flat_sides 2,
+    shaft_diameter 5.6 and flat 3.8, the size between them. Make the hole about 0.2 mm larger than the shaft
+    for a tight printed fit. A rubber band or an O-ring in the tyre_groove gives it grip."""
     positive(diameter=diameter, width=width, shaft_diameter=shaft_diameter)
     rim, hub = max(4.0, diameter * 0.08) + tyre_groove, shaft_diameter + 8
     inside = diameter - 2 * rim
@@ -183,7 +192,7 @@ def wheel(
         for n in range(spokes):
             spoke = solid(Box(reach, thick, width * 0.6, align=XY_CENTRE).moved(Location((reach / 2, 0, 0))))
             body += spoke.rotate(Axis.Z, 360 / spokes * n)
-    return as_part(solid(body) - _shaft_hole(shaft_diameter, flat, width))
+    return as_part(solid(body) - _shaft_hole(shaft_diameter, flat, width, flat_sides))
 
 
 @generator("Knob", "everyday")
