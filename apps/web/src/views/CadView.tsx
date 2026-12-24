@@ -3,6 +3,7 @@ import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Assembling, AxisLine, Dimensions, Instances, picture, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { AddShape, GoOnByHand, StartByHand, useByHand } from '@/components/ByHand'
+import { ShareButton } from '@/components/ShareButton'
 import { SpotCard } from '@/components/SpotCard'
 import { addPlace, BentPart, emptySetup, StrengthPanel, type Setup, type Shown } from '@/components/StrengthTest'
 import { PreviewNote } from '@/components/VariantCard'
@@ -284,6 +285,7 @@ export default function CadView() {
         {canPoint && <GoOnByHand kind="mechanical" />}
         {!past && <UndoButton />}
         <button className="btn ml-auto px-2" aria-label="Save a picture" title="Save a picture of the model" onClick={() => void picture.take?.().then((p) => { if (p) saveFile('model.png', p) })}><Icon name="camera" /></button>
+        <ShareButton assembly={assembly} parts={view.parts} order={view.partOrder} />
         <button className="btn" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
       </div>
       <div className="flex min-h-0 flex-1">
