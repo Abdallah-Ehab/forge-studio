@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { parseValue, type Operation } from '@/lib/bench'
 import { symbolKind } from '@/lib/graph'
 import { fmtScalar } from '@/lib/units'
 import { api } from '@/state/studio'
 import type { Circuit, ComponentInstance, Params } from '@/types/forge'
 import { PART_MIME } from './SchematicSurface'
+import { OwnPart } from './OwnPart'
 import { Icon } from './ui'
 
-export interface LibraryPart { id: string; category: string; name: string; description: string; params: Params; can_simulate: boolean }
+export interface LibraryPart { id: string; category: string; name: string; description: string; params: Params; can_simulate: boolean; own: boolean }
 
 const GROUPS: [string, string][] = [
   ['power', 'Supplies and regulators'], ['passive', 'Resistors, capacitors, coils'], ['semiconductor', 'LEDs, diodes, transistors'], ['display', 'Displays'],
@@ -15,7 +16,8 @@ const GROUPS: [string, string][] = [
 ]
 
 /** Every part that can go in a circuit, or null while loading. */
-export function usePartList(projectId: string): LibraryPart[] | null {
+export function usePartList(projectId: string): { parts: LibraryPart[] | null; reload: () => void } {
+  const [asked, setAsked] = useState(0)
   const [parts, setParts] = useState<LibraryPart[] | null>(null)
   useEffect(() => {
     let gone = false
@@ -23,14 +25,16 @@ export function usePartList(projectId: string): LibraryPart[] | null {
       (r) => { if (!gone) setParts((r as { parts: LibraryPart[] }).parts) },
       () => { if (!gone) setParts([]) })
     return () => { gone = true }
-  }, [projectId])
-  return parts
+  }, [projectId, asked])
+  return { parts, reload: useCallback(() => setAsked((n) => n + 1), []) }
 }
 
 /** Ground isn't a part but a mark on a pin, so it's placed differently. */
 export const GROUND = 'ground'
 
-export function BenchParts({ parts, onAdd, placing }: { parts: LibraryPart[] | null; onAdd: (id: string) => void; placing: boolean }) {
+export function BenchParts({ projectId, parts, onAdd, onChanged, placing }: { projectId: string; parts: LibraryPart[] | null; onAdd: (id: string) => void; onChanged: () => void; placing: boolean }) {
+  const [adding, setAdding] = useState(false)
+  const remove = (id: string) => void api.callTool(projectId, 'parts_remove_own', { part_id: id }).then(onChanged, () => undefined)
   const [search, setSearch] = useState('')
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
   const found = (parts ?? []).filter((p) => { const text = `${p.name} ${p.id} ${p.description} ${p.category}`.toLowerCase(); return words.every((w) => text.includes(w)) })
@@ -46,7 +50,7 @@ export function BenchParts({ parts, onAdd, placing }: { parts: LibraryPart[] | n
           <Icon name="ground" />Ground<span className="ml-auto text-xs text-soft">{placing ? 'Now click a pin' : 'Goes on a pin'}</span>
         </button>
       )}
-      {parts && !found.length && !ground && <p className="text-soft">No part matches.</p>}
+      {parts && !found.length && !ground && <p className="text-soft">No part matches. You can add your own below.</p>}
       {GROUPS.map(([category, title]) => {
         const list = found.filter((p) => p.category === category)
         return list.length > 0 && (
@@ -57,14 +61,17 @@ export function BenchParts({ parts, onAdd, placing }: { parts: LibraryPart[] | n
                 <li key={p.id}>
                   <button draggable title={p.description} onClick={() => onAdd(p.id)} onDragStart={(e) => { e.dataTransfer.setData(PART_MIME, p.id); e.dataTransfer.effectAllowed = 'copy' }}
                     className="w-full cursor-grab rounded border border-edge2 bg-raised px-2 py-1 text-left hover:border-dim">
-                    {p.name}{!p.can_simulate && <span className="block text-xs text-soft">Can be drawn, but not simulated</span>}
+                    {p.name}{p.own && <span className="block text-xs text-soft">Your own part</span>}{!p.can_simulate && <span className="block text-xs text-soft">Can be drawn, but not simulated</span>}
                   </button>
+                  {p.own && <button className="mt-0.5 text-xs text-soft underline underline-offset-3 hover:text-ink" aria-label={`Remove ${p.name} from your parts`} onClick={() => remove(p.id)}>Remove from my parts</button>}
                 </li>
               ))}
             </ul>
           </div>
         )
       })}
+      {parts && <button className="btn justify-self-start" onClick={() => setAdding(true)}>Add your own part…</button>}
+      {adding && parts && <OwnPart projectId={projectId} parts={parts.filter((p) => !p.own)} onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); onChanged(); onAdd(id) }} />}
     </section>
   )
 }

@@ -16,6 +16,8 @@ from forge_core.schemas import Component, ComponentCategory, Model, ParamValue
 from forge_core.units import Quantity, q
 from pydantic import Field
 
+from forge_parts.own import is_own, own_parts
+
 DATA = Path(__file__).parent / "data"
 
 
@@ -64,12 +66,17 @@ def _library() -> dict[str, Component]:
 
 def all_parts() -> list[Component]:
     """Every part, sorted by id. These are copies, so callers may change them."""
-    return [part.model_copy(deep=True) for _, part in sorted(_library().items())]
+    return [part.model_copy(deep=True) for _, part in sorted({**_library(), **own_parts()}.items())]
 
 
 def get_part(part_id: str) -> Component:
-    part = _library().get(part_id)
+    part = _library().get(part_id) or (own_parts().get(part_id) if is_own(part_id) else None)
     if part is None:
+        if is_own(part_id):
+            raise NotFound(
+                f"your own part {part_id!r} isn't in the settings of this computer; add it again",
+                {"part_id": part_id},
+            )
         raise NotFound(f"no part {part_id!r} in the library", {"part_id": part_id})
     return part.model_copy(deep=True)
 
@@ -144,7 +151,7 @@ def search_parts(
     words = query.lower().split()
     limits = list(constraints)
     found = []
-    for part in _library().values():
+    for part in [*own_parts().values(), *_library().values()]:
         if category and part.category is not category:
             continue
         if verified_only and part.verification != "verified":
@@ -152,7 +159,7 @@ def search_parts(
         text = _text(part)
         if all(w in text for w in words) and all(_satisfies(part, c) for c in limits):
             found.append(part)
-    found.sort(key=lambda p: (p.verification != "verified", p.id))
+    found.sort(key=lambda p: (not is_own(p.id), p.verification != "verified", p.id))
     return [part.model_copy(deep=True) for part in found]
 
 

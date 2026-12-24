@@ -293,7 +293,7 @@ function LiveBench({ projectId }: { projectId: string }) {
   const { code, startCode, sendText, liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
   const width = usePaneSize('controls')
   const design = useStudio((s) => s.live.circuit)
-  const parts = usePartList(projectId)
+  const { parts, reload: reloadParts } = usePartList(projectId)
   const fresh = useStudio((s) => s.live.fresh)
   const selection = useUi((s) => s.selection)
   const setSelection = useUi((s) => s.select)
@@ -480,7 +480,7 @@ function LiveBench({ projectId }: { projectId: string }) {
         <div role="tablist" aria-label="Side panel" className="flex border-b border-edge text-sm">
           {(['controls', 'parts'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{t === 'controls' ? 'Controls' : 'Add parts'}</button>)}
         </div>
-        {tab === 'parts' ? <BenchParts parts={parts} onAdd={add} placing={placing} /> : <section className="grid gap-4 p-3">
+        {tab === 'parts' ? <BenchParts projectId={projectId} parts={parts} onAdd={add} onChanged={reloadParts} placing={placing} /> : <section className="grid gap-4 p-3">
           {shownControls.length ? shownControls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />)
             : <p className="text-sm text-soft">{circuit.components.length ? 'This circuit has nothing to operate.' : 'Start with “Add parts”: a supply, a resistor, an LED and a ground make a first circuit.'}</p>}
         </section>}

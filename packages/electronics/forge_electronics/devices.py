@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from forge_core.errors import ValidationFailed
 from forge_core.schemas import Circuit, Component, ComponentInstance, Net, PinId, Ref
 from forge_parts import get_part
+from forge_parts.own import base_of
 
 from forge_electronics.circuit import param, quantity
 
@@ -174,7 +175,7 @@ class _Wiring:
             if other not in line and self.supplied(other)
         )
         for ref, (c, part) in self.parts.items():
-            device = DEVICES.get(part.id)
+            device = DEVICES.get(base_of(part.id))
             own = quantity(c, part, "bus_pull_up", "ohm")
             if (
                 device
@@ -191,7 +192,7 @@ def attached(circuit: Circuit, board: Ref, pins: Mapping[PinId, int]) -> list[At
     wiring = _Wiring(circuit, board, pins)
     out: list[Attached] = []
     for ref, (instance, part) in wiring.parts.items():
-        device = DEVICES.get(part.id)
+        device = DEVICES.get(base_of(part.id))
         if device is None:
             continue
         found = Attached(ref, device)
@@ -209,7 +210,7 @@ def attached(circuit: Circuit, board: Ref, pins: Mapping[PinId, int]) -> list[At
                 if number is not None:
                     found.pins[role] = number
             for other, (_, theirs) in wiring.parts.items():
-                source = DEVICES.get(theirs.id)
+                source = DEVICES.get(base_of(theirs.id))
                 if source and source.dout and other != ref:
                     net = wiring.nets.get((other, source.dout))
                     if net and net.name in wiring.line(ref, device.din):

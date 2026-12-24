@@ -66,6 +66,10 @@ evidence for a gate.
 The user can run the same code live: **Live with code** in the Circuit tab, with buttons, knobs, displays and Serial while it runs. Tell
 them about it when the code works, and what to try. Forge has ready-made circuits for beginners, see `project_list_examples`.
 
+**Parts that the library lacks.** First search with other words. If the part really isn't there, tell the user, and add it with
+`parts_save_own`: `like` a library part that works the same way, or as a `module` with its pins. Take every number from its datasheet, name
+the page in `sources`, and never guess. A module's other pins aren't simulated, so say what stays untested.
+
 **Displays and sensors.** These parts answer the code on I2C or SPI:
 
 | Part | Id | On the bus |

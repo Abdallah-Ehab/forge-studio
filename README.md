@@ -182,6 +182,9 @@ Forge bends the part, colours it by how much of its strength is used, marks the 
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
 doesn't check impacts, heat or loads that last for months, so never rely on it where somebody could get hurt.
 
+A part that Forge doesn't know can be added with **Add your own part…** in the Circuit tab: either like a part that it knows with other
+numbers, such as a blue LED, or as a module with its pins and what it draws. Own parts are kept in your settings, for all your projects.
+
 **Live with code** in the Circuit tab runs your Arduino program and the circuit side by side, for as long as you like. Press buttons, turn
 knobs, change what a sensor measures, watch displays, and send text to the program while it runs. Fast signals such as `analogWrite` with a
 motor go slower than real time, and Forge shows how much. It needs `arduino-cli`, and works for the Arduino Uno and Nano.

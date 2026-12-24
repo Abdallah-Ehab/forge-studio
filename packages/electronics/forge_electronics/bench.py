@@ -8,6 +8,7 @@ from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Params, PinId, Ref
 from forge_core.units import Quantity
 from forge_parts import get_part
+from forge_parts.own import base_of
 from pydantic import Field, FiniteFloat
 
 from forge_electronics.circuit import find_component, net_of, param
@@ -83,7 +84,8 @@ def _part_controls(instance: ComponentInstance, part: Component) -> list[tuple[s
         return slider("friction_torque", "Load, with its own friction", free, stall, "mN*m")
     if own.get("motor_type") == "hobby_servo":
         return slider("load_fraction", "Load, as a share of its strongest", 0, 1)
-    readings = DEVICES[part.id].readings if part.id in DEVICES else ()
+    device = DEVICES.get(base_of(part.id))
+    readings = device.readings if device else ()
     return [
         (name, control.model_copy(update={"reading": True}))
         for r in readings

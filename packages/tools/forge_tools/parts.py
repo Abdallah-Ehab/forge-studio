@@ -1,10 +1,13 @@
 """Parts library tools."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from forge_core.schemas import Component, ComponentCategory, Id, Model, Params
+from forge_core.errors import ValidationFailed
+from forge_core.schemas import Component, ComponentCategory, Id, Model, Params, Pin, PinId
+from forge_core.units import Current, Voltage
 from forge_parts import ParamConstraint, get_part, search_parts
-from pydantic import Field
+from forge_parts.own import is_own, like, module, remove_own, save_own
+from pydantic import Field, model_validator
 
 from forge_tools.registry import ToolContext, tool
 
@@ -26,6 +29,7 @@ class PartSummary(Model):
     description: str
     params: Params
     verification: Literal["verified", "unverified"]
+    own: bool = Field(description="Added by the user, for their own projects")
     can_simulate: bool = Field(description="Has a simulation model; some still need params to be set")
 
 
@@ -42,6 +46,7 @@ def summarize(part: Component) -> PartSummary:
         description=part.description,
         params=part.params,
         verification=part.verification,
+        own=is_own(part.id),
         can_simulate=part.spice is not None or part.category is ComponentCategory.CONNECTOR,
     )
 
@@ -74,3 +79,114 @@ def parts_get(ctx: ToolContext, inp: PartsGetIn) -> PartsGetOut:
     """Get one part from the library: all parameters with units, pins, simulation model, datasheet and source
     links, price if known, and notes on assumptions and limits."""
     return PartsGetOut(part=get_part(inp.part_id))
+
+
+# --- The user's own parts -------------------------------------------------------------------------
+
+PinKind = Literal["power_in", "power_out", "ground", "input", "output", "bidirectional", "passive"]
+
+
+class OwnPin(Model):
+    id: PinId = Field(description="As printed on the part, such as VCC")
+    kind: PinKind = "bidirectional"
+
+
+class OwnModule(Model):
+    """A board or chip that Forge doesn't know."""
+
+    category: Literal["sensor", "driver", "display", "power", "switch", "connector"] = "sensor"
+    pins: Annotated[list[OwnPin], Field(min_length=2, max_length=60)] = Field(
+        description="In the order in which they lie on the part. One is power_in and one is ground"
+    )
+    supply_voltage_min: Voltage
+    supply_voltage_max: Voltage
+    supply_current: Current = Field(description="What it draws at most")
+    description: str = Field(default="", max_length=300)
+
+
+class SaveOwnIn(Model):
+    name: Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[^\n\r]+$")]
+    like: Id | None = Field(default=None, description="A part of the library that works the same way")
+    params: Params = Field(
+        default_factory=dict, description="With `like`: the numbers that differ, by the names of that part"
+    )
+    module: OwnModule | None = Field(default=None, description="For a part that no other one is like")
+    sources: list[Annotated[str, Field(min_length=3, max_length=500)]] = Field(
+        default_factory=list,
+        description="Where the numbers come from: a datasheet, or 'measured by the user'",
+    )
+    replace: bool = Field(default=False, description="Change the own part that already has this name")
+
+    @model_validator(mode="after")
+    def _one_way(self) -> Self:
+        if (self.like is None) == (self.module is None):
+            raise ValueError("give either `like` or `module`")
+        if self.module and self.params:
+            raise ValueError("`params` go with `like`")
+        return self
+
+
+@tool(
+    name="parts_save_own",
+    title="Save an own part",
+    read_only=False,
+    destructive=True,
+    requires_project=False,
+)
+def parts_save_own(ctx: ToolContext, inp: SaveOwnIn) -> PartsGetOut:
+    """Add a part that the library lacks to the user's own parts, for all their projects. If a library part
+    works the same way, name it in `like` and give the numbers that differ, such as another motor's voltage
+    and stall current, or another LED's forward voltage. Otherwise describe it as a `module`: Forge then only
+    knows its pins and what it draws, says so, and gives it a labelled pin header on a circuit board. Take
+    the numbers from a datasheet and name it in `sources`; never guess them. The part stays unverified."""
+    if inp.like:
+        base = get_part(inp.like)
+        if base.category in (ComponentCategory.MCU, ComponentCategory.MECHANICAL):
+            raise ValidationFailed(f"an own part can't be like {base.name}")
+        part = like(base, inp.name, inp.params)
+    else:
+        m = inp.module
+        assert m is not None
+        if (
+            not 0 <= m.supply_voltage_min.m_as("V") <= m.supply_voltage_max.m_as("V")
+            or m.supply_current.value < 0
+        ):
+            raise ValidationFailed(
+                "the lowest supply voltage can't be above the highest, nor a value below 0"
+            )
+        numbers: Params = {
+            "supply_voltage_min": m.supply_voltage_min,
+            "supply_voltage_max": m.supply_voltage_max,
+            "supply_current": m.supply_current,
+        }
+        pins = [Pin(id=p.id, kind=p.kind) for p in m.pins]
+        part = module(inp.name, ComponentCategory(m.category), pins, numbers, m.description)
+    part.verification = "unverified"
+    part.manufacturer = part.mpn = part.datasheet_url = part.price = None
+    part.suppliers = []
+    part.source_urls = [s for s in inp.sources if s.startswith(("http://", "https://"))]
+    told = [s for s in inp.sources if s not in part.source_urls]
+    part.notes.append(f"Its numbers come from: {'; '.join(told + part.source_urls) or 'nobody said where'}.")
+    return PartsGetOut(part=save_own(part, inp.replace))
+
+
+class RemoveOwnIn(Model):
+    part_id: Id
+
+
+class RemoveOwnOut(Model):
+    removed: Id
+
+
+@tool(
+    name="parts_remove_own",
+    title="Remove an own part",
+    read_only=False,
+    destructive=True,
+    requires_project=False,
+)
+def parts_remove_own(ctx: ToolContext, inp: RemoveOwnIn) -> RemoveOwnOut:
+    """Remove one of the user's own parts. Circuits that use it can't be simulated any more until it is added
+    again under the same name, so ask first. Library parts can't be removed."""
+    remove_own(inp.part_id)
+    return RemoveOwnOut(removed=inp.part_id)

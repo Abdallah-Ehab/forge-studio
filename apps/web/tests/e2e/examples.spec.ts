@@ -38,6 +38,31 @@ test('an example with code opens in the Code tab', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^Traffic light with a button/ }).first()).toBeVisible()
 })
 
+test('a part that Forge lacks is added by hand and used', async ({ page }) => {
+  await page.goto(BASE)
+  await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /My first light/ }).click()
+  await page.getByRole('tab', { name: 'Add parts' }).click()
+  await page.getByRole('button', { name: 'Add your own part…' }).click()
+  const form = page.getByRole('dialog')
+  await form.getByLabel('Name', { exact: true }).fill('Blue LED')
+  await form.getByLabel('It works like').selectOption({ label: '5 mm red LED' })
+  await form.getByLabel('Forward voltage').fill('3,1')
+  await page.screenshot({ path: 'test-results/own-part.png' })
+  await form.getByRole('button', { name: 'Save and add' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(page.locator('[data-ref=D2]')).toBeVisible()
+  await page.getByRole('searchbox', { name: 'Find a part' }).fill('blue')
+  await expect(page.getByRole('button', { name: /^Blue LED/ })).toContainText('Your own part')
+
+  await page.getByRole('button', { name: 'Add your own part…' }).click()
+  await form.getByLabel('Name', { exact: true }).fill('Echo sensor')
+  await form.getByRole('radio', { name: /Something else/ }).check()
+  await form.getByLabel('Name of pin 3').fill('TRIG')
+  await page.screenshot({ path: 'test-results/own-module.png' })
+  await form.getByRole('button', { name: 'Save and add' }).click()
+  await expect(page.locator('[data-pin="U1.TRIG"]')).toHaveCount(1)
+})
+
 test.describe('live code', () => {
   test.skip(!HAS_ARDUINO, 'arduino-cli isn’t installed')
   /** What the page gets from the server: the last value of a channel. */

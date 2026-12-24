@@ -15,6 +15,7 @@ from forge_core.schemas import Component, Model
 from pydantic import Field
 
 from forge_parts.library import _Loader, get_part
+from forge_parts.own import MODULE, base_of
 
 GRID = 0.635  # mm
 CHAR = 0.95  # mm, width of a letter in a 1 mm high label
@@ -68,7 +69,9 @@ def _data() -> dict[str, Any]:
 
 
 def _entry(part_id: str) -> dict[str, Any] | None:
-    return _data()["parts"].get(part_id)
+    if part_id.startswith(MODULE):
+        return {"use": ["header", "terminal"], "wires": [p.id for p in get_part(part_id).pins]}
+    return _data()["parts"].get(base_of(part_id))
 
 
 def known_parts() -> list[str]:

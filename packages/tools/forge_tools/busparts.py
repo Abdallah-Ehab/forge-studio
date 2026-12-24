@@ -15,6 +15,7 @@ from forge_core.units import Duration, Quantity
 from forge_electronics.devices import DEVICES, Attached
 from forge_electronics.simulation import Waveforms
 from forge_parts import get_part
+from forge_parts.own import base_of
 from pydantic import Field, FiniteFloat
 
 from forge_tools.registry import ToolContext, tool
@@ -156,7 +157,7 @@ def strangers(circuit: Circuit, parts: list[Attached], report: dict[str, Any]) -
     notes: list[str] = []
     for c in circuit.components:
         part = get_part(c.component_id)
-        if part.id not in DEVICES and any(p.id in ("SDA", "SDI", "DIN") for p in c.pins):
+        if base_of(part.id) not in DEVICES and any(p.id in ("SDA", "SDI", "DIN") for p in c.pins):
             notes.append(f"Forge can't imitate {c.ref} ({part.name}) yet, so it doesn't answer the code.")
     known = {p.address for p in parts}
     called = {int(a): n for a, n in report["called"].items() if int(a) not in known}
