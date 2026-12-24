@@ -301,7 +301,7 @@ def test_descriptions_are_light_but_complete() -> None:
     for spec in registry.all_tools():
         assert "title" not in spec.input_schema, spec.name
     live = [s.name for s in registry.all_tools() if s.for_app]
-    assert live and all(name.startswith("firmware_live") for name in live)
+    assert live and all(name.startswith(("firmware_live", "machine_live")) for name in live)
 
 
 def test_what_a_person_looks_up_is_not_in_the_log(workspace: Workspace, pid: str) -> None:

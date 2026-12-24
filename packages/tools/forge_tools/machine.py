@@ -1038,6 +1038,7 @@ class MachineStartOut(Model):
     destructive=False,
     long_running=True,
     recorded=False,
+    for_app=True,
 )
 def machine_live_start(ctx: ToolContext, inp: MachineIn) -> MachineStartOut:
     """For the app, where a person watches the 3D model move and presses buttons: start code, circuit and
@@ -1074,6 +1075,7 @@ class MachineStepOut(LiveStepOut):
     read_only=True,
     destructive=False,
     recorded=False,
+    for_app=True,
 )
 def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
     """For the app: operate controls of the live machine, and get what happened since the last call."""
@@ -1104,6 +1106,7 @@ def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
     read_only=True,
     destructive=False,
     recorded=False,
+    for_app=True,
 )
 def machine_live_stop(ctx: ToolContext, inp: LiveStopIn) -> LiveStopOut:
     """For the app: end the live machine. The draft keeps the switches and knobs as they were left."""
