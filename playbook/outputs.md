@@ -21,7 +21,8 @@ closed: if you find a design error now, tell the user which gate has to be reope
 3. Read the parts list's facts with `circuit_get` and `assembly_get`. Point out every `unverified` part.
 4. If the user wants a circuit board, make it with `board_make`, as the electronics page describes, and check it with
    `board_check` before you export.
-5. Make the build guide with `outputs_build_guide`: what to buy and print, each assembly step with a picture, every wire, and the first
+5. If the user builds the circuit on a breadboard, plan it with `breadboard_make` first. The build guide then shows it hole by hole.
+6. Make the build guide with `outputs_build_guide`: what to buy and print, each assembly step with a picture, every wire, and the first
    test. Read it as if you had to build it. Forge takes the order from the joints, so it can't see whether a screwdriver still reaches a
    screw, or whether a wire has to go in before a lid. Tell the user about such places. The user has the guide in the **Build guide** tab.
 

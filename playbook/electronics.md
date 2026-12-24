@@ -94,6 +94,22 @@ the page in `sources`, and never guess. A module's other pins aren't simulated, 
 - The sensors here have no noise. Parts on a serial line, I2C on other pins, and the alarm pin of the clock aren't imitated.
   The graphs don't show the pulses of the buses. Say so if the user relies on them.
 
+## Breadboard
+
+Beginners usually build a circuit on a breadboard first. `breadboard_make` plans it hole by hole, at any stage, for the circuit that
+the user sees. It changes nothing in the circuit and is never evidence for a gate.
+
+1. Call it when the circuit works. It takes the smallest breadboard that is enough; set `size` only if the user has a certain one.
+2. Read `warnings` to the user, all of them: too much current or voltage for a breadboard, chips that need an adapter, thick legs.
+   What stays beside the breadboard is in `beside`, with the reason.
+3. Send the user to the **Breadboard** view of the **Circuit** tab. It shows the drawing and one step at a time. If they ask you
+   instead, go through `steps` in their order, a few at a time, with the hole names as they are. Never invent a hole or change one.
+4. `breadboard_print` writes the plan as a page. The build guide shows it too, if it belongs to the design and not to a draft.
+
+Forge refuses to show a plan that doesn't match the circuit. It can't see what the user builds. If their circuit doesn't work, let them
+compare each wire with the plan, then the direction of LEDs and capacitors, then press loose wires in. After a change of the circuit the
+plan is `stale`: call `breadboard_make` again. Parts may then move, so tell the user before they have built half of it.
+
 ## Circuit board
 
 If the user wants a real board instead of a breadboard, make one when the circuit works. It is possible at any stage, changes

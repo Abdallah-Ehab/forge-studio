@@ -148,7 +148,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | Tab | Shows |
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
-| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent. **Board** makes a circuit board from it |
+| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent. **Breadboard** shows how to build it without soldering, hole by hole. **Board** makes a circuit board from it |
 | Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. For the Arduino Uno and Nano, **Check code** finds mistakes and **Run code** runs it together with your circuit, if you installed `arduino-cli`. Other boards only have the editor |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions, or point at a place and ask for a change |
@@ -211,6 +211,20 @@ wheel zooms.
 
 **Replay session** steps through everything that happened.
 
+## Build it on a breadboard
+
+A breadboard holds parts and wires without soldering. Open the **Circuit** tab, choose **Breadboard** and press **Plan the breadboard**.
+Forge draws where each part goes and lists every leg and every wire with its hole, such as `e12`, in the order of building and with
+the power last. It draws the colour rings of your resistors too.
+
+- Point at a step to see its holes, or click a hole to see what it is connected with. **One step at a time** adds one thing after the other.
+- Tick off what you've done, or download the plan as a page to print. The **Build guide** shows it too, if the circuit is in the design.
+- Motors, supplies, an Arduino Uno and chips without long legs stay beside the breadboard. Forge says which wires go to them.
+
+Forge compares each plan with your circuit, by the metal strips of a real breadboard, before it shows it. It can't see what you build, so
+compare the wires once more before you switch on. A breadboard takes about 1 A. Forge warns you about more than that and about more than
+30 V, and makes no plan for more than 60 V or mains voltage.
+
 ## Make a circuit board
 
 Open the **Circuit** tab and choose **Board**. Forge puts every part of your circuit on a board: connectors at the edge, small parts next to
@@ -252,7 +266,7 @@ your own words. An answer never approves a stage.
 ## Build it
 
 The **Build guide** tab shows how to make the real thing: what to buy, what to print and how to lay it, the assembly step by step with a
-picture for each step, every wire with its two ends, which code goes on which board, and what to check before you switch it on. Tick off
+picture for each step, every wire with its two ends (or hole by hole on a breadboard, if you planned one), which code goes on which board, and what to check before you switch it on. Tick off
 what you've done. The same guide comes as one page to print. At the end it says what Forge checked and what you still have to test.
 
 ## Get your files
@@ -267,6 +281,7 @@ Click **Download files** at the top. Forge makes these itself, so it doesn't mat
 | Circuit board | Gerber and drill files for a board maker, and drawings to print |
 | Code | an Arduino sketch for each microcontroller |
 | Parts list | a spreadsheet of what to buy and what to make |
+| Build guide | the guide as one page to print, and your breadboard plan |
 
 Everything is also in the project's folder, in `~/ForgeProjects`. To use another place, set `FORGE_PROJECTS_DIR` before you
 start Forge. To back up a project, copy its folder.
