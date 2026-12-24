@@ -211,6 +211,9 @@ class Shafts:
         self.t = 0.0
         self.rubbed = self.stopped = 0.0  # J
         self.hits: list[list[float]] = []  # time, joint, speed that it hit its end stop with
+        self._came = [0.0] * len(
+            self.x
+        )  # the speed at the first touch, as the stop may brake it over two steps
         self.frozen(job["frozen"])
 
     def frozen(self, now: dict[str, Any]) -> None:
@@ -312,6 +315,9 @@ class Shafts:
 
     def _ended(self, h: float, v0: list, v: list, rub: list, stop: list) -> None:
         count = range(len(v))
+        for j in count:
+            if stop[j] and not self._hit[j]:
+                self._came[j] = v0[j]
         self._hit = [bool(s) for s in stop]
         for j in count:
             if abs(v[j]) < 1e-12:
@@ -321,8 +327,10 @@ class Shafts:
             if self.damped:
                 self.rubbed += h * mean * sum(self.damping[j][i] * v[i] for i in count)
             self.stopped -= stop[j] * mean
-            if stop[j] and abs(v0[j]) > 1e-3 and abs(v0[j]) > 2 * abs(v[j]):
-                self.hits.append([self.t + h, j, v0[j]])
+            came = self._came[j]
+            if stop[j] and abs(came) > 1e-3 and abs(came) > 2 * abs(v[j]):
+                self.hits.append([self.t + h, j, came])
+                self._came[j] = 0.0
             self.x[j] = min(max(self.x[j] + h * mean, self.low[j]), self.high[j])
         self.v = v
 

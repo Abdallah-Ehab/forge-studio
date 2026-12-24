@@ -71,6 +71,8 @@ def test_without_its_end_switch_the_gate_runs_into_the_stop(call: Any) -> None:
         call("machine_link", links=gate.LINKS)
     told = slide(out)
     assert told["end"]["value"] == 120 and told["end_stops"][0]["end"] == "upper"
+    # The stop takes the speed away over two time steps, and the first touch is what counts.
+    assert told["end_stops"][0]["speed"]["value"] == pytest.approx(told["top_speed"]["value"], rel=0.02)
     assert out["motors"][0]["stalls"] and "M1 stalls" in " ".join(out["problems"])
 
 
