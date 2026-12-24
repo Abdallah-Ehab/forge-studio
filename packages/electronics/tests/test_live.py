@@ -1,3 +1,7 @@
+import time
+from typing import Any
+
+import forge_electronics.live as live_module
 import numpy as np
 import pytest
 from forge_core.errors import SimFailed
@@ -87,3 +91,17 @@ def test_a_closed_circuit_says_so() -> None:
     live.close()
     with pytest.raises(SimFailed):
         live.step(0.1, [])
+
+
+def test_a_late_first_question_is_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ngspice may already wait for the first step when somebody asks for it, on a busy computer."""
+    ask = LiveCircuit._go
+
+    def late(self: LiveCircuit, *args: Any, **more: Any) -> Any:
+        time.sleep(0.5)
+        return ask(self, *args, **more)
+
+    monkeypatch.setattr(live_module, "_ANSWER_S", 5)
+    monkeypatch.setattr(LiveCircuit, "_go", late)
+    with LiveCircuit(circuit(), {}, [("U1", "D9")]) as live:
+        assert live.last["V(OUT)"] == pytest.approx(0, abs=1e-3)

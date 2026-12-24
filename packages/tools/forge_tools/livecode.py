@@ -172,10 +172,10 @@ class Engine:
         """Raise ValidationFailed if this can't be operated now."""
         if change.control not in {c.id for c in self.controls()}:
             raise ValidationFailed(f"{change.control} can't be operated while the code runs")
-        fast = isinstance(change.value, PinSetting) and change.value.level == "pwm"
-        if fast and change.value.frequency.m_as("Hz") * _SHORTEST_PERIOD_S > 1.001:
-            most = 1 / _SHORTEST_PERIOD_S / 1000
-            raise ValidationFailed(f"{change.control}: PWM can have at most {most:g} kHz here")
+        if isinstance(change.value, PinSetting) and change.value.level == "pwm":
+            if change.value.frequency.m_as("Hz") * _SHORTEST_PERIOD_S > 1.001:
+                most = 1 / _SHORTEST_PERIOD_S / 1000
+                raise ValidationFailed(f"{change.control}: PWM can have at most {most:g} kHz here")
         operate(self.circuit.model_copy(deep=True), dict(self._by_hand), change.control, change.value)
 
     def forward(self, changes: list[BenchChange], typed: Typed) -> list[Any]:

@@ -42,6 +42,28 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    moved to both ends of its travel. In `measurements`, say which joint and quantity proves each requirement tagged
    `motion`; the target comes from the requirement. Look at single channels with `mjsim_get_results`.
 
+## The whole machine: code, circuit and motion together
+
+`mjsim_run_scenario` moves the joints with an ideal controller. `machine_run` shows what the real one does: the Arduino code drives the
+circuit, the current in each motor turns its joint, and the joints press end switches and turn sensors, which the code reads. Use it when
+code, circuit and assembly exist, to find what only shows when they work together: a gate that opens the wrong way, an end switch that is
+pressed too late, a motor that stalls.
+
+1. **Link the motors** with `circuit_ref` in `assembly_set_actuator`, as for G4.
+2. **Link switches and sensors** with `machine_link`: which joint presses an end switch and where, which joint turns a potentiometer, and on
+   which joint the magnet of an AS5600 sits. Put an end switch a few millimetres before the limit of the joint, because the machine needs a
+   moment to stop. Ask the user where the switches sit if you don't know.
+3. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
+4. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
+   `events`, `positions` and Serial with what the code should do. End stops that were hit, stalls and lost steps are mistakes to repair.
+   Also try what goes wrong: remove the link of an end switch and see whether the code stops the motor anyway.
+5. **Without code**, set `use_code` to false. Then `before` and `moments` set the controller's pins, such as `U1.D9` to high.
+
+DC gearmotors, hobby servos, and steppers with a driver are simulated, each as far as the library has its data. `analogWrite` takes long to
+calculate: pins 3, 9, 10 and 11 switch at half the speed of 5 and 6, so they run about twice as fast here. Read the `assumptions`, and tell
+the user the important ones. Parts don't touch each other, so also check collisions. The user can watch the run in the Motion sim tab, and
+start the machine there under Live. It's a run of the draft and never evidence for a gate.
+
 ## A case for a circuit
 
 In a `case` project:

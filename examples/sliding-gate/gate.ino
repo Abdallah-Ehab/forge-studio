@@ -1,7 +1,7 @@
 // A sliding gate. The button opens it, or closes it when it is open.
 // Pressing the button while it moves stops it.
-const int OPEN_PIN = 5;       // driver input AIN1: the gate opens
-const int CLOSE_PIN = 6;      // driver input AIN2: the gate closes
+const int OPEN_PIN = 9;       // driver input AIN1: the gate opens
+const int CLOSE_PIN = 10;     // driver input AIN2: the gate closes
 const int BUTTON_PIN = 2;     // to ground when pressed
 const int IS_OPEN_PIN = 3;    // end switch, to ground when the gate is open
 const int IS_CLOSED_PIN = 4;  // end switch, to ground when the gate is closed

@@ -212,7 +212,7 @@ class LiveCircuit:
         if "error" in said:
             raise SimFailed(f"ngspice reported: {said['error']}")
         if "shafts" in said:
-            self.shafts = ShaftState(**said["shafts"])
+            self.shafts = ShaftState(**dict(said["shafts"]))
         found = np.frombuffer(base64.b64decode(said["samples"]), "<f4").reshape(-1, len(self._vectors))
         column = {v: n for n, v in enumerate(self._vectors)}
         rows = np.zeros((len(found), len(self.channels)), dtype="<f4")

@@ -60,7 +60,8 @@ connected pins, what they lead to and how the code calls them. Read it again bef
 same code. After you move a wire to another pin, update the code too. Then run `firmware_check`, which compiles it, and
 repair what it finds. `firmware_run` runs it together with the circuit (Arduino Uno and Nano): press the buttons with `moments`,
 use Serial to see what the code thinks, and look at the recorded signals. `serial_input` sends text to the code, and `before` sets
-switches, knobs and sensors for the start. For other boards, tell the user that the code is untested. A code run is never
+switches, knobs and sensors for the start. If the project also has moving
+parts, `machine_run` lets the code move them; see the page `mechanical`. For other boards, tell the user that the code is untested. A code run is never
 evidence for a gate.
 
 The user can run the same code live: **Live with code** in the Circuit tab, with buttons, knobs, displays and Serial while it runs. Tell

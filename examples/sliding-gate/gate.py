@@ -51,7 +51,7 @@ def circuit() -> Circuit:
     add_component(c, "omron-ss-5gl", "SW3")
     nets = {
         "VM": "PS1.V+ U2.VIN C1.+", "MA": "U2.AOUT1 M1.M1", "MB": "U2.AOUT2 M1.M2",
-        "OPEN": "U1.D5 U2.AIN1", "CLOSE": "U1.D6 U2.AIN2", "BUTTON": "U1.D2 SW1.1",
+        "OPEN": "U1.D9 U2.AIN1", "CLOSE": "U1.D10 U2.AIN2", "BUTTON": "U1.D2 SW1.1",
         "IS_OPEN": "U1.D3 SW2.NO", "IS_CLOSED": "U1.D4 SW3.NO",
         "GND": "PS1.V- U1.GND U2.GND C1.- SW1.2 SW2.COM SW3.COM",
     }  # fmt: skip

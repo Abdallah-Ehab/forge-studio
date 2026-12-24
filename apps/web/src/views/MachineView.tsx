@@ -161,7 +161,7 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
           <h3 className="font-semibold">Motors</h3>
           {shown.motors.map((m) => (
             <div key={m.actuator_id}>
-              <p className="flex justify-between gap-2"><span><b className="font-semibold">{m.ref ?? humanize(m.actuator_id)}</b> <span className="text-soft">turns {humanize(m.joint_id)}</span></span>
+              <p className="flex justify-between gap-2"><span><b className="font-semibold">{m.ref ?? humanize(m.actuator_id)}</b> <span className="text-soft">drives {humanize(m.joint_id)}</span></span>
                 {m.works && frames && <Amps name={m.ref!} frames={frames.circuit} />}</p>
               {!m.works && <p className="mt-0.5 flex gap-1.5 text-warn"><Icon name="warn" className="mt-0.5 shrink-0" />Not simulated: {m.message}</p>}
             </div>
@@ -169,7 +169,7 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
           {!shown.motors.length && <p className="text-soft">No motor drives a joint yet. Ask your AI to add one.</p>}
         </section>}
         {machine && <Links machine={machine} pressed={on ? (state?.pressed ?? none) : none} link={link} />}
-        {on && state?.machine.code && <LiveCodePanel state={state.code} send={send} playback={machinePlayback} />}
+        {on && state?.machine.code && <LiveCodePanel state={{ ...state.code, speed: 1 }} send={send} playback={machinePlayback} />}
         {shown && <details className="p-3 text-soft"><summary>What this leaves out</summary><ul className="mt-1 grid gap-1.5">{shown.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>}
       </aside>
     </div>
@@ -253,7 +253,7 @@ function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<s
   const run = async (args: { links?: Link[]; remove?: string[] }) => {
     const problem = await link(args)
     setError(problem)
-    if (!problem) setAdding(false)
+    if (!problem && args.links) setAdding(false)
   }
   if (!machine.links.length && !free.length) return null
   return (

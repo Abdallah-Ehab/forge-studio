@@ -119,9 +119,11 @@ class Live:
         if t != self.asked:
             if t > self.until + _TINY:
                 with self.state:
-                    self.waiting = True
-                    self.state.notify_all()
-                    self.state.wait_for(lambda: t <= self.until + _TINY)
+                    while t > self.until + _TINY:
+                        # Again after every wake-up: the next step may end before this time too.
+                        self.waiting = True
+                        self.state.notify_all()
+                        self.state.wait()
                     self.waiting = False
             self.asked = t
             self.level.clear()

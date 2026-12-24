@@ -154,7 +154,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions, or point at a place and ask for a change |
 | Print | the parts to 3D print, checked against your printer and material |
 | Build guide | what to buy and print, every assembly step with a picture, and every wire |
-| Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
+| Motion sim | the recorded movement, the torque needed and available, and two runs side by side. **Live** runs the whole machine: code, circuit and moving parts |
 
 To see signals move in the Circuit tab, there are three ways:
 
@@ -192,6 +192,16 @@ numbers, such as a blue LED, or as a module with its pins and what it draws. Own
 **Live with code** in the Circuit tab runs your Arduino program and the circuit side by side, for as long as you like. Press buttons, turn
 knobs, change what a sensor measures, watch displays, and send text to the program while it runs. Fast signals such as `analogWrite` with a
 motor go slower than real time, and Forge shows how much. It needs `arduino-cli`, and works for the Arduino Uno and Nano.
+
+**Live** in the Motion sim tab goes one step further and runs the whole machine. The Arduino program switches the motor driver, the current
+in the motor turns the shaft, and the 3D model moves. A part that arrives at the end presses its end switch, and the program reacts. You
+press the buttons, and watch positions, currents and Serial beside the model. Under **Pressed by the machine** you say which joint
+presses which switch, turns which knob or moves which angle sensor. Without code, or without `arduino-cli`, set the controller's pins by hand.
+
+What moves is calculated, never drawn from a script: gearmotors, hobby servos and steppers follow from their current, their library data
+and the weight of your parts. If Forge can't simulate a motor, it says which one and why, and that joint stands still. Parts don't bump
+into each other; only the limits of a joint stop it. Forge shows how fast it runs. Fast signals such as `analogWrite` with a motor
+often reach only 10 to 20 % of real time.
 
 New parts and wires draw themselves while the agent works, and a 3D model that is new to you comes together once. A click
 skips it. The menu at the top sets how much moves on the screen: full, few or no effects.

@@ -69,15 +69,14 @@ def test_without_its_end_switch_the_gate_runs_into_the_stop(call: Any) -> None:
     finally:
         call("firmware_set", ref="U1", code=gate.SKETCH, revision=new)
         call("machine_link", links=gate.LINKS)
-    print("speed", out["speed"], out["motors"], out["problems"])
     told = slide(out)
     assert told["end"]["value"] == 120 and told["end_stops"][0]["end"] == "upper"
     assert out["motors"][0]["stalls"] and "M1 stalls" in " ".join(out["problems"])
 
 
 def test_without_code_the_pins_are_set_by_hand(call: Any) -> None:
-    high = {"control": "U1.D5", "value": {"level": "high"}}
-    low = {"control": "U1.D6", "value": {"level": "low"}}
+    high = {"control": "U1.D9", "value": {"level": "high"}}
+    low = {"control": "U1.D10", "value": {"level": "low"}}
     out = call("machine_run", use_code=False, length=gate.qty(1, "s"), before=[high, low])
     # 6 V, less what driver and winding take: the 100 rpm of the datasheet, slowed by rack and guides.
     assert 78 < slide(out)["top_speed"]["value"] < 83.8 and out["serial"] == ""

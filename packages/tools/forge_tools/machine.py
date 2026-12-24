@@ -400,7 +400,7 @@ class MachineEngine(Engine):
         self._impulse = [0.0] * len(machine.drives)
         if any(isinstance(link, KnobLink | AngleLink) for link in machine.links):
             self.step_s = EXCHANGE_S  # code that steers by what it measures needs to know sooner
-        self.sent = 0, 0, 0
+        self.sent: tuple[int, int, int] = (0, 0, 0)
         """How much of `motion`, `happened` and `hits` the page has."""
         bench = bench.model_copy(deep=True)
         for control, value in self._linked().items():
@@ -766,20 +766,27 @@ def _seconds(t: float) -> Quantity:
     return q(round(t, 4), "s")
 
 
+def _stops(engine: MachineEngine, hit: tuple[float, int, float]) -> Iterator[tuple[Joint, float]]:
+    """The joints whose own limits stopped this movement, with the speed that each had. Several joints can
+    follow one motor, and then the first one at its end stops them all."""
+    t, own, speed = hit
+    joints = engine.machine.joints
+    for k, j in enumerate(joints.joints):
+        factor = joints.mech.coupling[k, own]
+        if not factor or j.limits is None:
+            continue
+        ends = [end.m_as(_unit(j)) / factor for end in (j.limits.lower, j.limits.upper)]
+        reached = joints.high[own] if speed > 0 else joints.low[own]
+        if any(abs(end - reached) < 1e-9 for end in ends):
+            yield j, speed * factor
+
+
 def _joint_facts(engine: MachineEngine, motion: Any, marks: Any) -> list[JointFacts]:
     joints, out = engine.machine.joints, []
     for k, j in enumerate(joints.joints):
         x, v = motion[:, k], motion[:, len(joints.joints) + k]
-        factor = joints.mech.coupling[k]
         hits: list[EndStopHit] = []
-        for t, own, speed in engine.hits:
-            if factor[own] == 0 or j.limits is None:
-                continue
-            place = float(np.interp(t, np.arange(len(x)) * SAMPLE_S, x))
-            way = speed * factor[own]
-            limit = (j.limits.upper if way > 0 else j.limits.lower).m_as(_unit(j))
-            if abs(place - limit) > abs(way) * 2 * SAMPLE_S + 1e-6:
-                continue  # another joint on the same motor has reached its end
+        for t, way in [(hit[0], v) for hit in engine.hits for stop, v in _stops(engine, hit) if stop is j]:
             if hits and t - hits[-1].at.m_as("s") < 0.02:
                 continue
             fast = q(round(abs(q(way, f"{_unit(j)}/s").m_as(f"{_shown(j)}/s")), 2), f"{_shown(j)}/s")
@@ -1072,14 +1079,15 @@ def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
     rows = engine.motion[first:]
     events, hits = engine.happened[told:], engine.hits[hit:]
     engine.sent = first + len(rows), told + len(events), hit + len(hits)
-    names = engine.machine.joints.independent
     return MachineStepOut(
         **dict(out),
         motion_first=first,
         motion=base64.b64encode(np.array(rows, dtype="<f4").tobytes()).decode(),
         events=[LinkFact(at=_seconds(e.t), ref=e.ref, what=e.text) for e in events],
         pressed={k.partition(".")[0]: v for k, v in dict(engine.told).items()},
-        notes=[f"{names[j]} ran into its end stop at {t:.2f} s" for t, j, _ in hits],
+        notes=[
+            f"{j.id} ran into its end stop at {hit[0]:.2f} s" for hit in hits for j, _ in _stops(engine, hit)
+        ],
     )
 
 
