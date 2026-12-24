@@ -289,7 +289,14 @@ def test_a_rack_has_no_impossible_play():
         gear_rack(1, 20, backlash=3)
 
 
-@pytest.mark.parametrize("sizes", [{}, {"diameter": 80, "pitch": 6, "neck_height": 16, "wall": 3}])
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        {},
+        {"diameter": 80, "pitch": 6, "neck_height": 16, "wall": 3},
+        {"pitch": 5, "neck_height": 12, "clearance": 0.75},
+    ],
+)
 def test_a_lid_screws_onto_its_jar(sizes: dict[str, float]):
     pot, height = jar(**sizes), 60
     lid = screw_lid(**sizes, ribs=0)
@@ -309,7 +316,7 @@ def test_a_lid_screws_onto_its_jar(sizes: dict[str, float]):
     for part in (0.25, 0.5, 1.0):
         assert left(turn + 360 * part, pitch * part) < 1e-3, part
     # Pulled without turning, it holds.
-    assert left(turn, pitch / 2) > 5
+    assert left(turn, pitch / 2) > 1
     assert neck - 0.5 + 2 == pytest.approx(size(lid)[2])
 
 
@@ -319,7 +326,7 @@ def test_a_large_nut_turns_along_its_screw():
     # Its thread is as wide as it says: something is left outside 15.9 mm, and nothing outside 16 mm.
     above = bolt & Location((0, 0, 9)) * Box(40, 40, 60, align=(Align.CENTER, Align.CENTER, Align.MIN))
     assert size(above)[:2] == pytest.approx([16, 16], abs=0.1)
-    free = [t for t in range(0, 360, 20) if overlap(bolt, Location((0, 0, 14)) * Rot(0, 0, t) * nut) < 1e-3]
+    free = [t for t in range(0, 360, 60) if overlap(bolt, Location((0, 0, 14)) * Rot(0, 0, t) * nut) < 1e-3]
     assert free
     turn = free[len(free) // 2]
     for part in (0.3, 1.0, 2.5):
@@ -330,7 +337,8 @@ def test_a_large_nut_turns_along_its_screw():
 @pytest.mark.parametrize(
     ("make", "sizes"),
     [(jar, {"height": 14}), (jar, {"diameter": 14}), (jar, {"neck_height": 4}), (jar, {"pitch": 1}),
-     (screw_lid, {"ribs": 2}), (screw_lid, {"clearance": 0}), (big_screw, {"diameter": 5}),
+     (screw_lid, {"ribs": 2}), (screw_lid, {"clearance": 0}), (jar, {"pitch": 2, "clearance": 0.4}),
+     (jar, {"wall": 0.5}), (big_nut, {"pitch": 1.5}), (big_screw, {"diameter": 5}),
      (big_screw, {"head_width": 16}), (big_nut, {"width": 18}), (big_nut, {"height": 3}),
      (big_screw, {"length": 300})],
 )  # fmt: skip

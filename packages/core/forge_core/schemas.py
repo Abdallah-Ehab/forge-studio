@@ -569,6 +569,9 @@ class Combined(Model):
         default_factory=list,
         description="More copies of the second, with their places in the coordinates of the first",
     )
+    written: bool = Field(
+        default=False, description="The second is letters, which stay on their face when a size changes"
+    )
 
 
 class Part(Model):

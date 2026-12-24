@@ -37,7 +37,7 @@ def volume(store: ProjectStore, part_id: str) -> float:
     return sum(s.volume for s in part_shape(store, part_id).solids())
 
 
-def write(store: ProjectStore, point: list[float], text: Any = "Lamp", **more: Any) -> dict[str, Any]:
+def write(store: ProjectStore, point: Any, text: Any = "Lamp", **more: Any) -> dict[str, Any]:
     return call(store, "cad_write_on_part", instance_id="block", point=mm(point), text=text, **more)
 
 
@@ -126,3 +126,46 @@ def test_what_does_not_work_is_said_and_changes_nothing(store: ProjectStore) -> 
     call(store, "assembly_add_part", id="ball", part_id="ball")
     with pytest.raises(ForgeError, match="flat face"):
         call(store, "cad_write_on_part", instance_id="ball", point=mm([10, 0, 10]), text="x")
+
+
+@pytest.mark.parametrize("raised", [False, True])
+def test_letters_stay_on_their_face(store: ProjectStore, raised: bool) -> None:
+    """The face moves out or in, and the text gets longer."""
+    out = write(store, [0, 0, 20], "Hi", depth=mm(2), raised=raised)
+    letters = volume(store, out["letters"]) * 2 / 2.2
+    for height in (25, 8):
+        call(store, "cad_set_dimensions", part_id="block", values={"height": mm(height)})
+        change = letters if raised else -letters
+        assert volume(store, out["part_id"]) - 1800 * height == pytest.approx(change, rel=1e-3)
+        shape = part_shape(store, out["part_id"])
+        assert len(shape.solids()) == 1 and len(shape.shells()) == 1  # nothing is hollow
+        assert shape.bounding_box().max.Z == pytest.approx(height + (2 if raised else 0), abs=1e-3)
+    before = store.list_parts()
+    with pytest.raises(ForgeError, match="doesn't fit"):
+        call(store, "cad_set_dimensions", part_id=out["letters"], values={"text": "A very long text"})
+    if not raised:
+        with pytest.raises(ForgeError, match="hollow or ends"):
+            call(store, "cad_set_dimensions", part_id="block", values={"height": mm(2.2)})
+    assert store.list_parts() == before
+
+
+def test_letters_over_a_hollow(store: ProjectStore) -> None:
+    script = "from build123d import Box, Pos\ndef build():\n    return Pos(0, 0, 2.5) * Box(100, 30, 5) - "
+    script += "Pos(25, 0, 1.95) * Box(50, 26, 4.3)"  # 0.9 mm are left on the right
+    call(store, "cad_create_part", part_id="lid", name="Lid", script=script)
+    call(store, "assembly_add_part", id="lid", part_id="lid")
+    args = {"instance_id": "lid", "point": mm([-10, 0, 5]), "text": "HHHH", "size": mm(10)}
+    with pytest.raises(ForgeError, match="hollow or ends"):
+        call(store, "cad_write_on_part", **args, depth=mm(0.8))
+    call(store, "cad_write_on_part", **args, depth=mm(0.4))
+
+
+def test_undoing_a_take_apart_keeps_the_letters_on_their_face(store: ProjectStore) -> None:
+    out = write(store, [0, 0, 20], "Hi")
+    second = out["letters_instance"]
+    call(store, "cad_take_apart", instance_id="block", second=second)
+    again = call(store, "cad_combine_parts", first="block", second=second, way="cut", written=True)
+    call(store, "cad_set_dimensions", part_id="block", values={"height": mm(30)})
+    assert volume(store, again["part"]["id"]) < 1800 * 30 - 1
+    with pytest.raises(ForgeError, match="only be cut out or joined"):
+        call(store, "cad_combine_parts", first="block", second=second, way="overlap", written=True)

@@ -359,7 +359,7 @@ function Combine({ instance }: { instance: PartInstance }) {
     const made = part!.combined!
     // The part gets its old id back, and then what was done to it since.
     const again = [...(part!.edges?.length ? [['cad_work_edges', { part_id: part!.id, edges: part!.edges }] as Call] : []), ...(part!.holes ?? []).map((h) => drillAgain(part!, h.fastening)).filter((c) => c !== null)]
-    void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.also?.length ? { copies: (out as { also: string[] }).also } : {}), ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }], ...again])
+    void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.written ? { written: true } : {}), ...(made.also?.length ? { copies: (out as { also: string[] }).also } : {}), ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }], ...again])
   }
   if (!others.length && !part?.combined) return null
   return (

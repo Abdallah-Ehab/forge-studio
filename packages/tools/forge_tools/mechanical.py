@@ -6,7 +6,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
-import numpy as np
 from build123d.topology import Shape
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.files import write_text_atomic
@@ -54,6 +53,7 @@ from forge_mechanical.geometry import (
     MassProperties,
     bounding_box,
     density_of,
+    from_matrix,
     load_shape,
     mass_properties,
     placed,
@@ -73,6 +73,7 @@ from forge_mechanical.sandbox import run_script
 from forge_mechanical.snaps import shape_snaps
 from forge_mechanical.splitting import slab
 from forge_mechanical.stdlib import GENERATORS
+from forge_mechanical.writing import on_face
 from pydantic import Field, FiniteFloat
 
 from forge_tools.registry import ToolContext, tool
@@ -192,7 +193,8 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
         material = material or "pla"
     elif made := source.combined:
         first, second = part_shape(ctx.project, made.first), part_shape(ctx.project, made.second)
-        shape = combine(first, second, places_of(made), made.way, made.gap.m_as("mm"))
+        shape, made = combined_shape(first, second, made)
+        source = source.model_copy(update={"combined": made})
         material = material or "pla"
     elif generator:
         shape, parameters = generate(generator, parameters)
@@ -217,9 +219,13 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     return Built(shape, full, properties, notes)
 
 
-def places_of(made: Combined) -> list[np.ndarray]:
-    """Where the second part of a combined one is, in the coordinates of the first, with all its copies."""
-    return [to_matrix(t) for t in (made.place, *(i.transform for i in made.also))]
+def combined_shape(first: Shape, second: Shape, made: Combined) -> tuple[Shape, Combined]:
+    """The shape, and how it is made now: letters move along with the face that they are on."""
+    if made.written:
+        place = on_face(first, second, to_matrix(made.place), raised=made.way == "join")
+        made = made.model_copy(update={"place": from_matrix(place)})
+    places = [to_matrix(t) for t in (made.place, *(i.transform for i in made.also))]
+    return combine(first, second, places, made.way, made.gap.m_as("mm")), made
 
 
 def finished(shape: Shape, source: PartSource) -> Shape:

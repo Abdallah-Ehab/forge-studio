@@ -387,9 +387,9 @@ class Ground:
         self.heights = np.array([s.height for s in self.things])
         self.corners = np.array([s.corners() for s in self.things], dtype=float).reshape(-1, 4, 2)
 
-    def inside(self) -> list[str]:
+    def inside(self, at: list[float] | None = None) -> list[str]:
         """What stands where the machine is."""
-        x, y, turn = self.at
+        x, y, turn = at or self.at
         c, s = cos(turn), sin(turn)
         here = [(x + c * a - s * b, y + s * a + c * b) for a, b in self.outline]
         close = np.hypot(self.middles[:, 0] - x, self.middles[:, 1] - y) < self.reach + self.radii
@@ -483,6 +483,8 @@ class Ground:
         if control == RESTART:
             if value:
                 self.put = list(self.start)
+                self.inside_now = self.inside(self.start)
+                self.onto += [name for name in self.inside_now if name not in self.onto]
             return
         name, _, axis = control.removeprefix(CONTROL).rpartition(".")
         setattr(next(s for s in self.things if s.id == name), axis, value / 1000)
@@ -768,7 +770,7 @@ class DriveFacts(Model):
     turned: Quantity = Field(description="In the end, against the start")
     bumps: list[BumpFact]
     slips: list[SlipFact]
-    put_onto: list[str] = Field(description="Boxes that were moved onto the machine, and pushed it away")
+    put_onto: list[str] = Field(description="Boxes that were put where the machine was, and pushed it away")
     tips_at: Quantity | None = Field(description="First time that a wheel lifted off, so that it would tip")
 
 
@@ -832,7 +834,9 @@ def drive_problems(facts: DriveFacts) -> list[str]:
     out = [f"It bumps into {b.thing} at {b.at} with {b.speed}" for b in facts.bumps[:5]]
     if len(facts.bumps) > 5:
         out.append(f"It bumps {len(facts.bumps)} times in all")
-    out += [f"{name} was moved onto the machine and pushed it away" for name in facts.put_onto]
+    out += [
+        f"{name} and the machine were put in the same place, so it was pushed away" for name in facts.put_onto
+    ]
     out += [
         f"The wheel on {s.wheel} slips, first at {s.begin}, and slides {s.distance} in all"
         for s in facts.slips

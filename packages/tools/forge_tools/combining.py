@@ -23,7 +23,6 @@ from forge_core.schemas import (
 )
 from forge_core.store import ProjectStore
 from forge_core.units import Length, q
-from forge_mechanical.combining import combine
 from forge_mechanical.enclosure import BASE, LID
 from forge_mechanical.geometry import from_matrix, to_matrix
 from forge_mechanical.stdlib import GENERATORS
@@ -36,11 +35,11 @@ from forge_tools.mechanical import (
     PartSource,
     build_part,
     build_shape,
+    combined_shape,
     finished,
     followers,
     free_id,
     part_shape,
-    places_of,
     rebuild,
     shape_checks,
     source_of,
@@ -71,6 +70,11 @@ class CombineIn(Model):
         default=False,
         description="Not for overlap: also with every other instance of the same part as the second, such as "
         "all pins of a ring made with assembly_repeat_part. Or only with these instances",
+    )
+    written: bool = Field(
+        default=False,
+        description="The second is letters on a face of the first, as cad_write_on_part places them. They "
+        "stay on that face when a size changes",
     )
     name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
 
@@ -156,6 +160,8 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
         raise ValidationFailed("choose two different parts")
     if inp.way != "cut" and (inp.keep or inp.gap.m_as("mm")):
         raise ValidationFailed("keep and gap are only for cutting")
+    if inp.written and (inp.way == "overlap" or inp.keep or inp.copies or inp.gap.m_as("mm")):
+        raise ValidationFailed("letters can only be cut out or joined, without a gap or copies")
     if inp.copies and inp.way == "overlap":
         raise ValidationFailed("an overlap is between two parts only")
     if not 0 <= inp.gap.m_as("mm") <= 20:
@@ -196,7 +202,7 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
 
         combined = Combined(
             way=inp.way, first=a.id, second=b.id, place=seen_from_first(second), gap=inp.gap, kept=inp.keep,
-            held=held_joints,
+            held=held_joints, written=inp.written,
             first_instance=first.id, second_instance=second.id,
             also=[PartInstance(id=i.id, part_id=b.id, transform=seen_from_first(i)) for i in copies],
         )  # fmt: skip
@@ -290,7 +296,7 @@ def _follow_parts(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[
         assert made is not None
         try:
             first, second = shape_of(made.first), shape_of(made.second)
-            shape = combine(first, second, places_of(made), made.way, made.gap.m_as("mm"))
+            shape, _ = combined_shape(first, second, made)
         except ValidationFailed as exc:
             raise Conflict(f"{part.name} is made of it, and then {exc.message}") from exc
         new[part.id] = finished(shape, source_of(store, part))

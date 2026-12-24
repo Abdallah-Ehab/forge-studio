@@ -1,0 +1,22 @@
+# The lid is turned over onto the jar, and far enough round that its thread lies between that of the jar.
+- requirements_set:
+    requirements:
+      - {id: SIZE-Z, text: At most 150 mm high, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 150, unit: mm}}
+- cad_create_part:
+    part_id: jar
+    name: Jar
+    generator: jar
+    material: petg
+    parameters: {diameter: {value: 60, unit: mm}, height: {value: 70, unit: mm}}
+- cad_create_part:
+    part_id: lid
+    name: Lid
+    generator: screw_lid
+    material: petg
+    parameters: {diameter: {value: 60, unit: mm}, top: {value: 2.4, unit: mm}}
+- assembly_add_part: {id: jar, part_id: jar}
+- assembly_add_part:
+    id: lid
+    part_id: lid
+    transform: {translation: {value: [0, 0, 72.4], unit: mm}, rotation: [0, -0.8660254, 0.5, 0]}
+- cad_write_on_part: {instance_id: lid, point: {value: [0, 0, 0], unit: mm}, text: Tea, size: {value: 14, unit: mm}, depth: {value: 0.8, unit: mm}}

@@ -385,6 +385,12 @@
       ],
       "title": "Way",
       "type": "string"
+    },
+    "written": {
+      "default": false,
+      "description": "The second is letters, which stay on their face when a size changes",
+      "title": "Written",
+      "type": "boolean"
     }
   },
   "required": [
@@ -397,7 +403,8 @@
     "first_instance",
     "second_instance",
     "held",
-    "also"
+    "also",
+    "written"
   ],
   "title": "Combined",
   "type": "object"

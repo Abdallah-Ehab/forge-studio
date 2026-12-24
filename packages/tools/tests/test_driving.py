@@ -394,8 +394,11 @@ def test_a_box_around_or_onto_the_machine(car: Car) -> None:
 
     car.floor(boxes=[box | {"x": mm(1000), "width": mm(200), "depth": mm(200)}])
     out = car.run(1, 0, 0, moments=[moment(0.2, floor__b_x=100)])
-    assert out["drive"]["put_onto"] == ["b"] and any("b was moved onto" in p for p in out["problems"])
+    assert out["drive"]["put_onto"] == ["b"] and any("b and the machine" in p for p in out["problems"])
     assert car.recorded(out, "floor(x)")[-1] < -0.05
+    # Also when the machine is put back to a start where a box stands now.
+    out = car.run(1, 6, 6, moments=[moment(0.5, floor__b_x=0), moment(0.6, floor__restart=True)])
+    assert out["drive"]["put_onto"] == ["b"]
 
 
 def test_a_swivel_caster_is_not_a_wheel(car: Car) -> None:

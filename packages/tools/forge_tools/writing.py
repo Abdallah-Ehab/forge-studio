@@ -6,9 +6,10 @@ import numpy as np
 from forge_core.errors import ForgeError, NotFound, ValidationFailed
 from forge_core.schemas import Id, Model, Params, PartInstance, Stage
 from forge_core.units import Length, LengthVec3, Quantity, q
-from forge_mechanical.geometry import from_matrix, placed, to_matrix
+from forge_mechanical.geometry import from_matrix, to_matrix
 from forge_mechanical.library import generate
 from forge_mechanical.spot import surface_spot
+from forge_mechanical.writing import BACK_MM, BEYOND_MM, on_face
 from pydantic import Field
 
 from forge_tools.combining import CombineIn, cad_combine_parts
@@ -22,9 +23,6 @@ from forge_tools.mechanical import (
     part_shape,
 )
 from forge_tools.registry import ToolContext, tool
-
-_BEYOND_MM = 0.2  # letters begin a little in the material, or end a little outside, so that no skin is left
-_BACK_MM = 0.4  # the least that is left behind engraved letters
 
 
 class WriteIn(Model):
@@ -87,31 +85,20 @@ def cad_write_on_part(ctx: ToolContext, inp: WriteIn) -> WriteOut:
         spot = surface_spot(shape, np.array(inp.point.m_as("mm")))
         if spot.kind != "flat":
             raise ValidationFailed("Forge can only write on a flat face")
-        if not inp.raised and spot.thickness is not None and depth > spot.thickness - _BACK_MM:
+        if not inp.raised and spot.thickness is not None and depth > spot.thickness - BACK_MM:
             raise ValidationFailed(
                 f"{part.name} is only {spot.thickness:.1f} mm thick here, so the letters can't go in by "
                 f"{depth:g} mm. Make them less deep, or let them stand out"
             )
-        parameters: Params = {"text": inp.text, "size": inp.size, "height": q(depth + _BEYOND_MM, "mm")}
+        parameters: Params = {"text": inp.text, "size": inp.size, "height": q(depth + BEYOND_MM, "mm")}
         letters, parameters = generate("letters", parameters)
 
         home = to_matrix(instance.transform)
         axes = _upright(home[:3, :3] @ spot.normal, inp.turn.m_as("rad"))
         pose = np.eye(4)
         pose[:3, :3] = home[:3, :3].T @ axes
-        pose[:3, 3] = spot.point - spot.normal * (_BEYOND_MM if inp.raised else depth)
-        # Every letter must lie on the face with all of it. This is tried before anything is saved.
-        here = placed(letters, pose)
-        whole = float(sum(s.volume for s in here.solids()))
-        common = here & shape
-        inside = float(sum(s.volume for s in common.solids())) if common else 0.0
-        share = (_BEYOND_MM if inp.raised else depth) / (depth + _BEYOND_MM)
-        if abs(inside - whole * share) > 0.002 * whole:
-            wide = letters.bounding_box().size
-            raise ValidationFailed(
-                f"the text is {wide.X:.0f} x {wide.Y:.0f} mm and doesn't fit on the face here. Make it "
-                "smaller or shorter, or choose another place"
-            )
+        pose[:3, 3] = spot.point - spot.normal * (BEYOND_MM if inp.raised else depth)
+        pose = on_face(shape, letters, pose, raised=inp.raised)  # tried before anything is saved
         ctx.check_cancelled()
 
         parts = {p.id for p in store.list_parts()}
@@ -126,7 +113,8 @@ def cad_write_on_part(ctx: ToolContext, inp: WriteIn) -> WriteOut:
         assembly_add_part(ctx, PartInstance(id=name, part_id=part_id, transform=from_matrix(home @ pose)))
     try:  # this has the same lock, which can't be taken twice
         way = "join" if inp.raised else "cut"
-        out = cad_combine_parts(ctx, CombineIn(first=instance.id, second=name, way=way, name=part.name))
+        both = CombineIn(first=instance.id, second=name, way=way, name=part.name, written=True)
+        out = cad_combine_parts(ctx, both)
     except ForgeError:
         assembly_remove(ctx, RemoveIn(kind="instance", id=name))
         raise

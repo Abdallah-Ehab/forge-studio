@@ -964,3 +964,14 @@
     - Then choose “Add a part” and “Draw a shape” to draw a vase, a bowl or a knob of your own.
     - A print is rarely watertight. Put a glass inside for real flowers.
   machine_from: vase.yaml
+
+- id: jar
+  title: Jar with a screw lid
+  level: 1
+  summary: A jar and its lid, with a thread that a 3D printer can make, and a word on top.
+  tips:
+    - Use “Cut through” with X in the 3D model tab, and look at the thread. The jar and the lid don't touch at its sides; 0.3 mm are left between them.
+    - Press “Go on without an agent” above the model. Then click the lid and change its Text.
+    - Want it wider? Change the Diameter of the jar and of the lid to the same number. The same goes for Pitch, Wall, Neck height and Clearance.
+    - Both print without support, the lid on its top. Printers differ. If the lid turns hard, make only the lid again with more Clearance and see what fits yours.
+  machine_from: jar.yaml

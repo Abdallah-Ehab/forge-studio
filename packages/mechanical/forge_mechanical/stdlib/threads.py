@@ -33,8 +33,8 @@ def _ridge(radius: float, pitch: float, low: float, high: float, *, inward: bool
     height = high - low - 2 * root
     if height < 0.5 * pitch:
         raise ValueError(f"the thread needs {2 * root + 0.5 * pitch + 0.9:.1f} mm of height at this pitch")
-    if height > 60 * pitch:
-        raise ValueError("a thread can have 60 turns; take a larger pitch")
+    if height > 40 * pitch:
+        raise ValueError("a thread can have 40 turns; take a larger pitch")
     way = -1 if inward else 1
     foot, tip = radius - way * _SUNK * pitch, radius + way * _DEPTH * pitch
     side = [(foot, -root), (tip, -_TIP * pitch / 2), (tip, _TIP * pitch / 2), (foot, root)]
@@ -56,13 +56,21 @@ def _ring(points: list[tuple[float, float]]) -> Part:
     return solid(revolve(Face(Wire(Polyline(*[(r, 0, z) for r, z in points], close=True).edges())), Axis.Z))
 
 
+def _loose(clearance: float, pitch: float) -> None:
+    """Half the height of the thread must still hold."""
+    most = _DEPTH * pitch / 2
+    if not 0.1 <= clearance <= most + 1e-9:
+        raise ValueError(f"the clearance goes from 0.1 to {most:g} mm. Looser threads don't hold")
+
+
 def _neck(diameter: float, wall: float, pitch: float, clearance: float) -> float:
     """Radius of the neck of a jar, so that the closed lid is as wide as the jar."""
     positive(diameter=diameter, wall=wall)
     if not 2 <= pitch <= 10:
         raise ValueError("the pitch goes from 2 to 10 mm")
-    if not 0.1 <= clearance <= 1:
-        raise ValueError("the clearance goes from 0.1 to 1 mm")
+    _loose(clearance, pitch)
+    if wall < max(0.8, 0.4 + _SUNK * pitch):
+        raise ValueError(f"the wall must be at least {max(0.8, 0.4 + _SUNK * pitch):g} mm at this pitch")
     radius = diameter / 2 - wall - _DEPTH * pitch - clearance
     if radius - wall < 4:
         raise ValueError("there is no room left inside; take a larger diameter, or a smaller wall or pitch")
@@ -157,8 +165,7 @@ def big_nut(diameter: Mm = 16, height: Mm = 12, pitch: Mm = 3, width: Mm = 24, c
     hard. To put this thread in a part of your own, make the nut and join it."""
     positive(height=height)
     _screw(diameter, pitch)
-    if not 0.1 <= clearance <= 1:
-        raise ValueError("the clearance goes from 0.1 to 1 mm")
+    _loose(clearance, pitch)
     hole = diameter + 2 * clearance
     if width < hole + 3:
         raise ValueError("the nut must be 3 mm wider than its hole")

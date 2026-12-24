@@ -6,7 +6,7 @@ Build the parts, assemble them, and prove that every driven joint does its job.
 
 1. **Fix the interfaces first**: motor faces, shafts, bearings, screws, the payload mount. Take the dimensions from
    the parts library with `parts_get`.
-2. **Make parts** with `cad_create_part`. Look in `cad_list_generators` first: gears and racks, bearings, motor envelopes,
+2. **Make parts** with `cad_create_part`. Look in `cad_list_generators` first: gears and racks, jars with a screw lid, large screws and nuts to print, bearings, motor envelopes,
    brackets, fasteners, trays, wheels, knobs, handles, hooks and name plates already exist. Write a script only for the shapes that are special to this design, and make
    every dimension a parameter, so that a later change is `cad_update_part` and not a rewrite.
    - Give the parameters names that a person understands, such as "wall_thickness", and pass each length and angle with
@@ -25,7 +25,8 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    For a logo, sign, stamp or cookie cutter, draw it as SVG and pass it to `cad_import_file`; with `spin` it becomes round, such as a bowl. The user can put STEP models of
    bought parts into the project themselves.
    `cad_combine_parts` joins two placed parts or cuts one out of the other, also a pocket for a motor that stays. `assembly_repeat_part`
-   places a part in a row, grid or circle, and `cad_combine_parts` with `copies` then cuts all of them out, such as a ring of slots. `cad_work_edges`
+   places a part in a row, grid or circle, and `cad_combine_parts` with `copies` then cuts all of them out, such as a ring of slots. `cad_write_on_part` engraves or
+   raises a text on a flat face, which stays on that face when a size changes. `cad_work_edges`
    rounds or bevels edges.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
@@ -65,7 +66,7 @@ pressed too late, a motor that stalls.
    kind `sight`. A TCRT5000 sees dark `lines` with one of the kind `line`; it has to sit 1 to 8 mm above the floor. The motors then feel the mass of the whole machine, and the wheels slip when the floor can't hold them. The grip of the
    floor is assumed unless the user knows it, so say so. `machine_run` returns the path, the bumps and the slipping. Its `moments` can move a
    box or put the machine back at the start. A line gets round bends with `smooth`, and `closed` makes it a circuit. The user can draw the
-   floor too: change what `machine_get` returns instead of starting anew, and send its `floor_revision` as `revision`.
+   floor too: change what `machine_get` returns instead of starting anew, and send the revision of the floor that it gives as `revision`.
 4. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
 5. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
    `events`, `positions` and Serial with what the code should do. End stops that were hit, stalls and lost steps are mistakes to repair.

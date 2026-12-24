@@ -130,6 +130,8 @@ export interface Combined {
   held: Joint[];
   /** More copies of the second, with their places in the coordinates of the first */
   also: PartInstance[];
+  /** The second is letters, which stay on their face when a size changes */
+  written: boolean;
 }
 
 /** A parts-library entry. */
