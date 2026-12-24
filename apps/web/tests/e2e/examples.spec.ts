@@ -571,6 +571,60 @@ test.describe('live code', () => {
     })
   })
 
+  test('a person drives a car with the keys', async ({ page }) => {
+    test.setTimeout(170_000)
+    await page.setViewportSize({ width: 1600, height: 950 })
+    await drive(page, /Car with a joystick/)
+    const says = page.getByTestId('live-serial')
+    const side = page.getByRole('slider', { name: 'U3 Left and right' })
+    const ahead = page.getByRole('slider', { name: 'U3 Up and down' })
+    const controls = page.getByRole('region', { name: 'Controls' })
+    await expect(controls.getByRole('button', { name: 'Key for U3 Up and down, up: ↑' })).toBeVisible()
+    await page.keyboard.down('ArrowUp')
+    await expect(ahead).toHaveValue('1')
+    await expect(says).toContainText('forwards', { timeout: 20_000 })
+    await expect(page.getByTestId('driven')).toHaveText(/^([5-9]|1\d) cm$/, { timeout: 40_000 })
+    await page.screenshot({ path: 'test-results/keys-driving.png' })
+    // The window loses the focus: the stick springs back, and the car stops.
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await expect(ahead).toHaveValue('0.5')
+    await expect(says).toContainText('stand still', { timeout: 20_000 })
+    await page.keyboard.up('ArrowUp')
+    // A short tap counts, although the machine runs slower than real time.
+    await page.keyboard.press('ArrowLeft')
+    await expect(says).toContainText('turn left', { timeout: 20_000 })
+
+    // Another key for forwards. The old one does nothing any more.
+    await controls.getByRole('button', { name: 'Key for U3 Up and down, up: ↑' }).click()
+    await expect(controls.getByText('Press a key')).toBeVisible()
+    await page.keyboard.press('w')
+    await expect(controls.getByRole('button', { name: 'Key for U3 Up and down, up: W' })).toBeVisible()
+    await page.screenshot({ path: 'test-results/keys-changed.png' })
+    await page.keyboard.down('ArrowUp')
+    await expect(ahead).toHaveValue('0.5')
+    await page.keyboard.up('ArrowUp')
+    await page.keyboard.down('w')
+    await expect(ahead).toHaveValue('1')
+    await page.keyboard.up('w')
+    await expect(ahead).toHaveValue('0.5')
+
+    // While somebody writes, letters are only letters.
+    const message = page.getByPlaceholder('Leave a message')
+    await message.fill('')
+    await message.press('w')
+    await expect(message).toHaveValue('w')
+    await expect(ahead).toHaveValue('0.5')
+    await message.fill('')
+    // Stop while a key is down: the draft keeps the stick in its middle.
+    await controls.getByText('U3').first().click()
+    await page.keyboard.down('ArrowRight')
+    await expect(side).toHaveValue('1')
+    await page.getByRole('button', { name: 'Stop' }).click()
+    await page.keyboard.up('ArrowRight')
+    await page.getByRole('button', { name: 'Start' }).click()
+    await expect(side).toHaveValue('0.5', { timeout: 40_000 })
+  })
+
   test('a machine is put on a floor by hand', async ({ page }) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 1366, height: 768 })

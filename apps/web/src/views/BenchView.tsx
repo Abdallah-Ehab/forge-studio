@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { AssessDraft } from '@/components/AssessDraft'
 import { BatteryLife } from '@/components/BatteryLife'
 import { ControlRow } from '@/components/Controls'
+import { useKeyboard } from '@/components/Keyboard'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { Transport } from '@/components/Transport'
@@ -63,8 +64,11 @@ function useBench(projectId: string) {
   const [liveRate, setLiveRate] = useState<number | null>(null)
   const [version, setVersion] = useState(0)
   const [note, setNote] = useState<string | null>(null)
+  /** Before it stops, keys that are down let go. */
+  const letGo = useRef<() => void>(() => undefined)
   /** Ends live mode, and keeps what happened as an ordinary run. */
   const stopLive = useCallback(() => {
+    if (live.current) letGo.current()
     const run = live.current
     if (!run) return
     live.current = null
@@ -253,12 +257,12 @@ function useBench(projectId: string) {
     return out.run.id
   }, [projectId])
 
-  const operate = useCallback((id: string, value: ControlValue) => {
+  const operate = useCallback((id: string, value: ControlValue, each = false) => {
     const run = live.current
     if (run) {
       setPending((old) => new Map(old).set(id, value))
       if (isPwm(value) && !run.pwm && run instanceof LiveRun) startLive([id, value]) // time has to go slower
-      else run.change(id, value)
+      else run.change(id, value, each)
       return
     }
     setNote(null)
@@ -308,7 +312,7 @@ function useBench(projectId: string) {
   }, [projectId])
   // Kept between renders, because effects depend on the circuit.
   const current = useMemo(() => bench && withPending(bench, pending), [bench, pending])
-  return { code, startCode, sendText, liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench: current, shown, stale, error, busy, operate, edit, setDuration, open }
+  return { letGo, code, startCode, sendText, liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench: current, shown, stale, error, busy, operate, edit, setDuration, open }
 }
 
 export function BenchView() {
@@ -318,7 +322,7 @@ export function BenchView() {
 }
 
 function LiveBench({ projectId }: { projectId: string }) {
-  const { code, startCode, sendText, liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
+  const { letGo, code, startCode, sendText, liveRate, version, note, startLive, stopLive, start, record, apply, damaged, bench, shown, stale, error, busy, operate, edit, setDuration, open } = useBench(projectId)
   const width = usePaneSize('controls')
   const design = useStudio((s) => s.live.circuit)
   const { parts, reload: reloadParts } = usePartList(projectId)
@@ -348,6 +352,8 @@ function LiveBench({ projectId }: { projectId: string }) {
   }, [projectId, written, design, agentEdit, bench?.circuit.components.length]) // eslint-disable-line
   const board = boards[0] ?? null
   const shownControls = code ? (bench?.controls ?? []).filter((c) => c.kind !== 'pin') : (bench?.controls ?? [])
+  const keyboard = useKeyboard({ project: projectId, controls: shownControls, on: liveRate !== null, operate })
+  letGo.current = keyboard.letGo
   const wanted = useUi((s) => s.liveCode)
   useEffect(() => {
     if (!wanted || !bench || busy || !boards.includes(wanted)) return
@@ -514,7 +520,7 @@ function LiveBench({ projectId }: { projectId: string }) {
         {tab === 'parts' ? <BenchParts projectId={projectId} parts={parts} onAdd={add} onChanged={reloadParts} placing={placing} /> : tab === 'whatif' ? <WhatIf projectId={projectId} circuit={circuit} controls={bench.controls} valueOf={valueOf} live={liveRate !== null}
           watch={traces ? [...traces.amps.slice(0, 2), ...traces.volts.slice(0, 2)].map((t) => t.channel) : []}
           use={(id, value, unit) => (id.includes('.') ? operate(id, value) : edit({ op: 'set_value', ref: id, value: asValue(value, unit) }))} /> : <section className="grid gap-4 p-3">
-          {shownControls.length ? shownControls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />)
+          {shownControls.length ? shownControls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} keys={keyboard.chips(c)} />)
             : <p className="text-sm text-soft">{circuit.components.length ? 'This circuit has nothing to operate.' : 'Start with “Add parts”: a supply, a resistor, an LED and a ground make a first circuit.'}</p>}
         </section>}
         <section className="mt-auto border-t border-edge p-3 text-sm">

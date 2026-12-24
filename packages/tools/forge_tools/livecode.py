@@ -11,7 +11,7 @@ import math
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -609,6 +609,7 @@ def follow(ctx: ToolContext, session: Session, inp: LiveStepIn) -> LiveStepOut:
 
 class LiveStopIn(Model):
     session_id: Id
+    changes: list[BenchChange] = Field(default_factory=list, description="Controls operated just before")
 
 
 class LiveStopOut(Model):
@@ -625,15 +626,15 @@ class LiveStopOut(Model):
 )
 def firmware_live_stop(ctx: ToolContext, inp: LiveStopIn) -> LiveStopOut:
     """For the app: end a live run. The draft keeps the switches and knobs as they were left."""
-    return LiveStopOut(stopped=stop_session(ctx, inp.session_id))
+    return LiveStopOut(stopped=stop_session(ctx, inp.session_id, inp.changes))
 
 
-def stop_session(ctx: ToolContext, session_id: str) -> bool:
+def stop_session(ctx: ToolContext, session_id: str, changes: Sequence[BenchChange] = ()) -> bool:
     """End a session, and leave the controls of the draft as they are now."""
     try:
         session = find_session(ctx, session_id)
     except NotFound:
         return False
     _drop(session)
-    remember_controls(ctx, session.left())
+    remember_controls(ctx, [*session.left(), *changes])
     return True

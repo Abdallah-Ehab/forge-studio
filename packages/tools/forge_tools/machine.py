@@ -1538,4 +1538,4 @@ def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
 )
 def machine_live_stop(ctx: ToolContext, inp: LiveStopIn) -> LiveStopOut:
     """For the app: end the live machine. The draft keeps the switches and knobs as they were left."""
-    return LiveStopOut(stopped=stop_session(ctx, inp.session_id))
+    return LiveStopOut(stopped=stop_session(ctx, inp.session_id, inp.changes))

@@ -1,5 +1,5 @@
 import type { Bench, BenchRun, Change, ControlValue } from './bench'
-import { addChange, withPending } from './bench'
+import { addChange, firstOf, withPending } from './bench'
 import type { Display, Picture } from './displays'
 import { RunFrames } from './frames'
 import type { SimCheck } from '@/types/forge'
@@ -50,12 +50,12 @@ export class LiveCode {
   get waiting(): Map<string, ControlValue> { return new Map(this.changes.map((c) => [c.control, c.value])) }
   /** Nothing has to be done to start again with other settings, so this is never asked for. */
   get settled(): boolean { return false }
-  change(control: string, value: ControlValue): void { this.changes = addChange(this.changes, control, value) }
+  change(control: string, value: ControlValue, each = false): void { this.changes = addChange(this.changes, control, value, each) }
   send(text: string): void { this.text += text }
   stop(): null {
     if (!this.stopped) {
       this.stopped = true
-      if (this.session) void this.o.call('firmware_live_stop', { session_id: this.session }).catch(() => undefined)
+      if (this.session) void this.o.call('firmware_live_stop', { session_id: this.session, changes: this.changes }).catch(() => undefined)
     }
     return null
   }
@@ -72,9 +72,9 @@ export class LiveCode {
   }
 
   private async step(made: Started): Promise<void> {
-    const changes = this.changes
+    const { now: changes, later } = firstOf(this.changes)
     const text = this.text.slice(0, 1000)
-    this.changes = []
+    this.changes = later
     this.text = this.text.slice(text.length)
     this.bench = withPending(this.bench, new Map(changes.map((c) => [c.control, c.value])))
     const out = (await this.o.call('firmware_live_step', { session_id: made.session_id, changes, text: text || null })) as Step

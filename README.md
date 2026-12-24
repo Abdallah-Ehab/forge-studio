@@ -56,7 +56,7 @@ in the addresses below.
 
 You don't need an AI to begin. If you have never built anything, start with **Learn by building**: nine short lessons, from the first LED to a
 program that plays a melody and a box with a lid to print. You build, and Forge measures it after every change and says what is still missing. The start page has ready-made circuits: a first light, a lamp with a knob, a traffic light with code, motors,
-a weather station with a display, and six machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier, a robot arm that remembers, a robot car that drives around boxes and one that follows a line. Five more are only to print: a box with a hinge, gears with a crank, a drawer, a vase and a jar with a screw lid. Each one opens as your own draft with a list of things to try.
+a weather station with a display, and seven machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier, a robot arm that remembers, a robot car that drives around boxes, one that follows a line and one that you steer with a joystick. Five more are only to print: a box with a hinge, gears with a crank, a drawer, a vase and a jar with a screw lid. Each one opens as your own draft with a list of things to try.
 
 ## 3. Connect an agent
 
@@ -222,6 +222,9 @@ motor go slower than real time, and Forge shows how much. It needs `arduino-cli`
 in the motor turns the shaft, and the 3D model moves. A part that arrives at the end presses its end switch, and the program reacts. You
 press the buttons, and watch positions, currents and Serial beside the model. Under **Pressed by the machine** you say which joint
 presses which switch, turns which knob or moves which angle sensor. Without code, or without `arduino-cli`, set the controller's pins by hand.
+
+While something runs live, here or in the Circuit tab, the keyboard operates it too. A joystick or two knobs get the arrow keys, buttons
+get 1, 2, 3, and so on. The keys are written beside the names; click one to choose another.
 
 A machine with wheels drives over a floor. **Put it on a floor** guesses which joints are its wheels, and **Edit the floor** shows the floor
 from above: draw a track or walls with clicks, place boxes, and drag the machine to its start. **Keep the boxes here** saves boxes that you

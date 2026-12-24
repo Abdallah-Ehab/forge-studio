@@ -90,13 +90,13 @@ export class LiveRun {
     return new Map(this.session.steps.filter((s) => !s.sent).flatMap((s) => s.changes.map((c) => [c.control, c.value] as const)))
   }
 
-  change(control: string, value: ControlValue): void {
+  change(control: string, value: ControlValue, each = false): void {
     if (this.stopped) return
     this.now.set(control, value)
     this.tryFresh = true
     const { steps, t0 } = this.session
     const last = steps.at(-1)
-    if (last && !last.sent && typeof value === 'number' && last.changes[0]!.control === control) {
+    if (!each && last && !last.sent && typeof value === 'number' && last.changes[0]!.control === control) {
       last.changes[0]!.value = value // a slider that is still moving
       void this.pump()
       return

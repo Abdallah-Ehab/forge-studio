@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { FloorScene, FollowCamera, Sight, Track, type Places } from '@/components/FloorScene'
 import { ControlRow } from '@/components/Controls'
 import { FloorPad } from '@/components/FloorPad'
+import { useKeyboard } from '@/components/Keyboard'
 import { LiveCodePanel } from '@/components/LiveCodePanel'
 import { Divider, GraphStack, usePaneSize } from '@/components/Panes'
 import { Instances, makeSharedView, Stage3D, type SharedView, type Tone } from '@/components/Scene3D'
@@ -9,7 +10,7 @@ import { Scope } from '@/components/Scope'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { WheelForm } from '@/components/Wheels'
 import { ApiError, errorText } from '@/lib/api'
-import type { ControlValue } from '@/lib/bench'
+import type { Control, ControlValue } from '@/lib/bench'
 import type { RunFrames } from '@/lib/frames'
 import { atStart, floorBounds, Odometer, placed, RESTART, speedAt, type Floor, type FloorOut } from '@/lib/floor'
 import { assemblyBounds, Kinematics } from '@/lib/kinematics'
@@ -25,6 +26,7 @@ import { Driver } from './MotionView'
 import type { Group } from 'three'
 
 const none = {}
+const noControls: Control[] = []
 const noTones = new Map<string, Tone>()
 
 /** The whole machine live: code, circuit and moving parts, while the user presses the buttons. */
@@ -50,8 +52,11 @@ function useMachine(projectId: string, assembly: Assembly) {
   const [note, setNote] = useState<string | null>(null)
   const live = useRef<LiveMachine | null>(null)
   const alive = useRef(true)
+  /** Before it stops, keys that are down let go, so that the draft doesn't keep a stick at its end. */
+  const letGo = useRef<() => void>(() => undefined)
 
   const stop = useCallback(() => {
+    if (live.current) letGo.current()
     live.current?.stop()
     live.current = null
     machinePlayback.live = null
@@ -102,7 +107,7 @@ function useMachine(projectId: string, assembly: Assembly) {
     })
     live.current = run
   }, [projectId, stop])
-  const operate = useCallback((id: string, value: ControlValue) => live.current?.change(id, value), [])
+  const operate = useCallback((id: string, value: ControlValue, each = false) => live.current?.change(id, value, each), [])
   const send = useCallback((text: string) => live.current?.send(text), [])
   /** Resolves to what went wrong, or null. */
   const link = useCallback(async (args: { links?: Link[]; remove?: string[] }): Promise<string | null> => {
@@ -121,11 +126,11 @@ function useMachine(projectId: string, assembly: Assembly) {
       return 'saved'
     } catch (e) { return e instanceof ApiError && e.code === 'Conflict' ? 'conflict' : { error: errorText(e, 'The floor wasn’t saved.') } }
   }, [projectId, stop])
-  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor }
+  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor, letGo }
 }
 
 function Live({ projectId, assembly, modes }: { projectId: string; assembly: Assembly; modes: ReactNode }) {
-  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor } = useMachine(projectId, assembly)
+  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor, letGo } = useMachine(projectId, assembly)
   const [shared] = useState<SharedView>(makeSharedView)
   const [fitKey, setFitKey] = useState(0)
   const [byHand, setByHand] = useState(false)
@@ -153,6 +158,8 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
   const shown = state && on ? state.machine : machine
   const problems = [...new Set([...(state?.problems ?? []), ...(shown?.problems ?? [])])]
   const coded = !!machine?.code && !byHand
+  const keyboard = useKeyboard({ project: projectId, controls: shown?.controls ?? noControls, on: running === 'yes', operate })
+  letGo.current = keyboard.letGo
   return (
     <div className="flex h-full" data-testid="machine" data-running={running}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -186,7 +193,8 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
         )}
         {on && shown && (
           <section aria-label="Controls" className="grid gap-4 border-b border-edge p-3">
-            {shown.controls.length ? shown.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
+            {shown.controls.length ? shown.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} keys={keyboard.chips(c)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
+            {keyboard.any && <p className="text-soft">The keys beside the names work while it runs. Click one to change it.</p>}
           </section>
         )}
         {machine && (floor || machine.floor || canDrive) && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} places={places}

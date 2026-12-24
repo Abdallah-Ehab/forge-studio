@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cutAt, freeSpot, grow, parseValue, wireTarget, withPending, addChange, type Bench, type Change, type ControlValue } from '@/lib/bench'
+import { cutAt, freeSpot, grow, parseValue, wireTarget, withPending, addChange, firstOf, type Bench, type Change, type ControlValue } from '@/lib/bench'
 import { Playback } from '@/state/playback'
 import { RunFrames } from '@/lib/frames'
 import { layoutCircuit, symbolKind } from '@/lib/graph'
@@ -120,4 +120,9 @@ test('keeps a press and its release, but only the last place of a slider', () =>
   const add = (control: string, value: ControlValue) => { waiting = addChange(waiting, control, value) }
   add('SW1.active', true); add('R1.position', 0.2); add('SW1.active', false); add('R1.position', 0.7)
   expect(waiting).toEqual([{ control: 'SW1.active', value: true }, { control: 'R1.position', value: 0.7 }, { control: 'SW1.active', value: false }])
+  // A tap of a key moves a stick there and back. Both count, one at a time.
+  waiting = addChange(addChange([], 'U1.x', 1, true), 'U1.x', 0.5, true)
+  expect(firstOf([{ control: 'SW1.active', value: true }, ...waiting, { control: 'SW1.active', value: false }])).toEqual({
+    now: [{ control: 'SW1.active', value: true }, waiting[0], { control: 'SW1.active', value: false }], later: [waiting[1]],
+  })
 })

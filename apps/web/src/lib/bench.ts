@@ -24,11 +24,23 @@ export type Pending = Map<string, ControlValue>
 export type Change = { control: string; value: ControlValue }
 const slides = (v: ControlValue) => typeof v === 'number' || (typeof v === 'object' && v.level === 'pwm')
 
-/** Adds what the user did to what still waits. A press and its release both count, but of a slider only the last place. */
-export function addChange(waiting: Change[], control: string, value: ControlValue): Change[] {
+/** Adds what the user did to what still waits. A press and its release both count, but of a slider only the last place, unless
+ * `each` of them counts, as with a key that is tapped. */
+export function addChange(waiting: Change[], control: string, value: ControlValue, each = false): Change[] {
   const at = waiting.findLastIndex((c) => c.control === control)
   const change = { control, value }
-  return at >= 0 && slides(value) && slides(waiting[at]!.value) ? waiting.with(at, change) : [...waiting, change]
+  return !each && at >= 0 && slides(value) && slides(waiting[at]!.value) ? waiting.with(at, change) : [...waiting, change]
+}
+
+/** What to send now. The server keeps only the last place of a slider, so a second one waits for the next time. */
+export function firstOf(waiting: Change[]): { now: Change[]; later: Change[] } {
+  const seen = new Set<string>()
+  const [now, later]: [Change[], Change[]] = [[], []]
+  for (const c of waiting) {
+    ;(slides(c.value) && seen.has(c.control) ? later : now).push(c)
+    seen.add(c.control)
+  }
+  return { now, later }
 }
 
 /** What the user has set, even if the server hasn't answered yet. */

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { Control, ControlValue, PinSetting } from '@/lib/bench'
 import { prettyUnit, sig } from '@/lib/units'
 import { Segmented } from './ui'
@@ -6,7 +6,7 @@ import { Segmented } from './ui'
 const CODE_ONLY = ', which only code notices'
 
 /** A switch, knob, keypad or pin that the user can operate. */
-export function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => void }) {
+export function ControlRow({ c, set, keys }: { c: Control; set: (v: ControlValue) => void; /** The keys that operate it. */ keys?: ReactNode }) {
   const name = `${c.ref} ${c.label}`
   if (c.kind === 'pin') {
     const pin = c.value as PinSetting
@@ -22,7 +22,7 @@ export function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => v
   if (c.kind === 'slider') {
     return (
       <div className="grid gap-1 text-sm">
-        <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && CODE_ONLY}</span></span>
+        <span className="flex flex-wrap items-baseline gap-x-1"><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && CODE_ONLY}</span>{keys}</span>
         <Slider label={name} value={c.value as number} min={c.minimum ?? 0} max={c.maximum ?? 1} unit={c.unit} step={c.step} logarithmic={c.logarithmic} onChange={set} />
       </div>
     )
@@ -30,7 +30,7 @@ export function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => v
   if (c.kind === 'keys') {
     return (
       <div className="grid gap-1.5 text-sm">
-        <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && CODE_ONLY}</span></span>
+        <span className="flex flex-wrap items-baseline gap-x-1"><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && CODE_ONLY}</span>{keys}</span>
         <div role="group" aria-label={name} className="grid grid-cols-4 gap-1">
           {c.keys?.map((key) => <Hold key={key} label={`${c.ref} ${key}`} text={key} lit={c.value === key} set={(on) => set(on ? key : '')} />)}
         </div>
@@ -40,7 +40,7 @@ export function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => v
   const on = c.value === true
   return (
     <div className="grid gap-1.5 text-sm">
-      <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && CODE_ONLY}</span></span>
+      <span className="flex flex-wrap items-baseline gap-x-1"><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && CODE_ONLY}</span>{keys}</span>
       <div className="flex gap-2">
         <button role="switch" aria-checked={on} aria-label={name} className={`btn flex-1 ${on ? 'btn-on' : ''}`} onClick={() => set(!on)}>{c.names?.[on ? 1 : 0] ?? (on ? 'On' : 'Off')}</button>
         {c.kind === 'button' && <Hold label={name} set={set} />}
