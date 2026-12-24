@@ -324,19 +324,52 @@
     supply_current: !q 10 mA
     i2c_address: "0x40"
     bus_pull_up: !q 10 kohm
-    peak_current: !q 25 mA
+    max_current: !q 25 mA
+    total_current: !q 400 mA
+    output_resistance_high: !q 270 ohm
+    output_resistance_low: !q 240 ohm
   pins: [VCC power_in, GND ground, SCL input, SDA bidirectional, OE input, V+ passive, PWM0 output, PWM1 output, PWM2 output,
          PWM3 output, PWM4 output, PWM5 output, PWM6 output, PWM7 output, PWM8 output, PWM9 output, PWM10 output, PWM11 output,
          PWM12 output, PWM13 output, PWM14 output, PWM15 output]
-  spice: *i2c
-  verification: unverified
+  spice: {kind: behavioral, name: forge_chip}
+  verification: verified
   datasheet_url: https://cdn-shop.adafruit.com/datasheets/PCA9685.pdf
   source_urls: [https://learn.adafruit.com/16-channel-pwm-servo-driver/pinouts]
   notes:
     - "Give the servos their own 5 to 6 V supply at V+, with a common ground."
-    - "After a run, Forge tells the pulse length on each output. Connected servos don't move: these outputs aren't part of the circuit simulation."
-    - "Unverified: 10 kohm; the maker only writes that there is a weak pull-up. The chip's data are from its datasheet."
-    - *quiet
+    - "Its outputs give pulses of the voltage at VCC through 220 ohm, which is on this board. A signal wire of a servo needs hardly any current."
+    - "The output resistances are the 220 ohm and those of the chip: 50 ohm high (at least 4.0 V at 10 mA) and 20 ohm low (0.5 V at 25 mA)."
+    - "All 16 outputs have the same frequency: 50 Hz for servos, or about 1 kHz for LEDs. OE at the supply turns them off; the board keeps it low."
+    - "Assumed: its own clock is exactly 25 MHz. On a real one the pulses are a few percent longer or shorter."
+- id: sn74hc595n
+  category: driver
+  name: Shift register 74HC595
+  description: Chip that gives an Arduino eight more outputs for three pins. Several in a row give 16, 24 and more.
+  manufacturer: Texas Instruments
+  mpn: SN74HC595N
+  params:
+    supply_voltage_min: !q 2 V
+    supply_voltage_max: !q 6 V
+    supply_current: !q 80 uA
+    logic_high_min_ratio: 0.7
+    logic_low_max_ratio: 0.3
+    max_current: !q 35 mA
+    total_current: !q 70 mA
+    output_resistance_high: !q 33 ohm
+    output_resistance_low: !q 28 ohm
+  pins: [QB output 1, QC output 2, QD output 3, QE output 4, QF output 5, QG output 6, QH output 7, GND ground 8,
+         "QH' output 9", SRCLR input 10, SRCLK input 11, RCLK input 12, OE input 13, SER input 14, QA output 15, VCC power_in 16]
+  spice: {kind: behavioral, name: forge_chip}
+  verification: verified
+  datasheet_url: https://www.ti.com/lit/ds/symlink/sn74hc595.pdf
+  notes:
+    - "Other makers use other names: SER is DS or data, SRCLK is SHCP or clock, RCLK is STCP or latch, SRCLR is MR, QH' is Q7S, and QA to QH are Q0 to Q7."
+    - "Connect OE to ground and SRCLR to the supply if no pin controls them. Open ones make the outputs flicker."
+    - "Each output can take 35 mA at most, but all of them together only 70 mA. Eight LEDs need 470 ohm or more each at 5 V."
+    - "The output resistances are derived from the typical voltages at 4.5 V and 6 mA: 4.3 V high and 0.17 V low. The datasheet promises those levels up to 6 mA."
+    - "For more outputs, lead QH' to SER of the next one, and connect SRCLK and RCLK of both. The byte sent first ends up in the last one."
+    - "Put a 100 nF capacitor between VCC and GND, close to the chip."
+    - "Assumed: all outputs are low when the power comes on. A real one starts with random outputs until the code sends something."
 - id: at24c32
   category: sensor
   name: Memory chip 24C32 (EEPROM, 4 kB)

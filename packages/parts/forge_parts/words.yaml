@@ -47,6 +47,7 @@ tm1637-4-digit: seven segment digits number display clock 7segment 7-segment
 lcd-1602-i2c: lcd text screen character display 1602 letters liquid crystal
 mpu6050-gy-521: gyroscope gyro accelerometer imu motion tilt angle acceleration sensor
 adafruit-815: servo driver controller pwm robot arm pca9685
+sn74hc595n: more outputs pins expander port hc595 sn74hc595 ic shiftout shift out latch led chaser running light
 at24c32: eeprom memory storage chip
 oled-ssd1306-128x64-generic: screen display graphic
 led-matrix-max7219-8x8-generic: screen display dots light

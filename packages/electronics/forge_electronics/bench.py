@@ -1,5 +1,5 @@
-"""What a person can operate in a circuit: switches, knobs, supplies, motor loads, controller pins, and what
-sensors measure."""
+"""What a person can operate in a circuit: switches, knobs, supplies, motor loads, the pins of controllers and
+the outputs of chips that they command, and what sensors measure."""
 
 from collections.abc import Mapping
 from typing import Annotated, Literal
@@ -12,7 +12,7 @@ from forge_parts.own import base_of
 from pydantic import Field, FiniteFloat
 
 from forge_electronics.circuit import find_component, net_of, param
-from forge_electronics.devices import DEVICES, KNOBS, Reading
+from forge_electronics.devices import DEVICES, KNOBS, Reading, driven_pins
 from forge_electronics.netlist import Stimulus
 
 DEFAULT_PWM = Quantity(value=1000, unit="Hz")
@@ -127,11 +127,10 @@ def controls(circuit: Circuit, pins: Mapping[str, PinSetting]) -> list[Control]:
     for instance in circuit.components:
         part = get_part(instance.component_id)
         found += [control for _, control in _part_controls(instance, part)]
-        if part.category != "mcu":
-            continue
+        driven = driven_pins(part)
         for pin in instance.pins:
-            net = net_of(circuit, instance.ref, pin.id)
-            if pin.kind == "bidirectional" and net and len(net.pins) > 1:
+            net = net_of(circuit, instance.ref, pin.id) if pin.id in driven else None
+            if net and len(net.pins) > 1:
                 key = f"{instance.ref}.{pin.id}"
                 found.append(
                     Control(

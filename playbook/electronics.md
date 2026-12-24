@@ -73,7 +73,8 @@ them about it when the code works, and what to try. Forge has ready-made circuit
 the page in `sources`, and never guess. A module's other pins aren't simulated, so say what stays untested.
 
 **Displays, sensors and other modules.** The page `modules` has a table of the everyday parts that answer the code: distance sensor,
-DHT11 and DHT22, DS18B20, keypad, encoder, remote control, colour LEDs, buzzers, digits, LCD, motion sensor, servo driver and memory.
+DHT11 and DHT22, DS18B20, keypad, encoder, remote control, colour LEDs, buzzers, digits, LCD, motion sensor, servo driver,
+shift register and memory.
 For each one it has tested code that needs no library. Read it before you write code for one of them. These parts also answer, on I2C
 or SPI:
 

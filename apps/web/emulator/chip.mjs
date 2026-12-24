@@ -6,6 +6,12 @@ export class Chip {
   changed = false
   /** Points [time, value] of everything it measures. A value stays until the next point. */
   values = {}
+  /** The level of each pin of which only that counts, such as OE. `input(name)` tells of a change. */
+  inputs = {}
+  /** Set by `buses.mjs`. `output(name, state)` drives a pin in the circuit: 0 low, 1 high, 2 open. `at(time, act)` does
+   *  something later, unless its power goes off before. */
+  output = () => {}
+  at = () => {}
 
   /** `settings` are the parameters of the part that the chip needs, such as its number of pixels. */
   constructor(now, settings = {}) { this.now = now; this.settings = settings }
@@ -17,6 +23,7 @@ export class Chip {
     this.changed = true
   }
   reset() {}
+  input() {}
   value(name, at = this.now()) {
     const points = this.values[name] ?? []
     let found = points[0]?.[1] ?? 0
@@ -27,9 +34,8 @@ export class Chip {
 }
 
 /**
- * A chip with signals of its own. `buses.mjs` tells it each new level of its lines, and gives it these two:
+ * A chip with signals of its own. `buses.mjs` tells it each new level of its lines, and gives it
  *   drive(line, level)   pull a line to 0 or 1, or let it go with null
- *   at(time, act)        do something later, unless its power goes off before
  * It calls `moved(name)` when somebody changes the value `name`, such as a pressed key.
  */
 export class LineChip extends Chip {
@@ -37,7 +43,6 @@ export class LineChip extends Chip {
   calls = 0
   answers = 0
   drive = () => {}
-  at = () => {}
   level() {}
   moved() {}
 }

@@ -111,10 +111,7 @@ def _why(
         return "It had no power when the code called it."
     if report["wrong_mode"]:
         return "The code uses the wrong SPI mode for it. It needs SPI_MODE0."
-    return (
-        _misplaced(part, report, pins)
-        or "The code never sent it anything complete: 16 bits, and then CS from low to high."
-    )
+    return _misplaced(part, report, pins) or f"The code never sent it anything complete: {part.device.wants}."
 
 
 def _misplaced(part: Attached, report: dict[str, Any], pins: dict[int, str]) -> str | None:
@@ -135,7 +132,8 @@ def _and(words: list[str]) -> str:
 def _worked(part: Attached, where: str) -> str:
     if part.device.look == "sound":
         return f"It played, {where}."
-    return f"It works, {where}." if part.device.lines else f"It answered {where}."
+    works = part.device.lines or (part.device.on_spi and part.device.outputs)
+    return f"It works, {where}." if works else f"It answered {where}."
 
 
 def describe(
@@ -153,7 +151,7 @@ def describe(
             message = _why(part, said, report, waves, pins)
         else:
             where = f"at {_hex(part.address)}" if part.address is not None else "on SPI"
-            if part.device.lines:
+            if part.device.lines or (part.device.on_spi and part.device.outputs):
                 where = "at " + _and(
                     [pins[n] for n in dict.fromkeys(part.pins.values())] or [str(part.after)]
                 )

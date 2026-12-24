@@ -46,7 +46,11 @@ def test_the_table_fits_the_library() -> None:
             *device.up,
             *device.levels,
             *device.lines.values(),
+            *(pin for pin, _ in device.inputs.values()),
         } <= pins
+        assert {*device.outputs} <= {p.id for p in part.pins if p.kind == "output"}
+        chip = part.spice and part.spice.name == "forge_chip"
+        assert bool(device.outputs) == bool(chip)  # so that they are part of the circuit
         assert {*device.heard, *device.pulled, *(line for group in device.enough for line in group)} <= {
             *device.lines
         }
@@ -68,6 +72,26 @@ def _fits(value: object, r: Reading) -> None:
         assert r.low <= (value.m_as(r.unit) if isinstance(value, Quantity) else float(str(value))) <= r.high
     else:
         assert value == ("" if r.kind == "keys" else False)
+
+
+SHIFT = {
+    "5V": "U1.5V U2.VCC", "GND": "U1.GND U2.GND", "SER": "U1.D11 U2.SER", "CLK": "U1.D13 U2.SRCLK",
+    "LATCH": "U1.D10 U2.RCLK",
+}  # fmt: skip
+
+
+def test_the_inputs_of_a_shift_register() -> None:
+    a = found(circuit(SHIFT, "sn74hc595n"))
+    assert a.problem and "OE isn't connected" in a.problem
+    straight = {**SHIFT, "5V": SHIFT["5V"] + " U2.SRCLR", "GND": SHIFT["GND"] + " U2.OE"}
+    a = found(circuit(straight, "sn74hc595n"))
+    assert (a.problem, a.inputs) == (None, {"oe": (None, False), "mr": (None, True)})
+    assert a.pins == {"din": 11, "clk": 13, "cs": 10}
+    held = {**SHIFT, "5V": SHIFT["5V"] + " U2.SRCLR R1.1", "OE": "R1.2 U2.OE U1.D6"}
+    a = found(circuit(held, "sn74hc595n", R1="10 kohm"))
+    assert (a.problem, a.inputs) == (None, {"oe": (6, True), "mr": (None, True)})
+    c = circuit(held, "sn74hc595n", R1="10 kohm")
+    assert quiet_pins(c, "U1", PINS, attached(c, "U1", PINS)) == {6, 10, 11, 13}
 
 
 def test_a_good_connection() -> None:

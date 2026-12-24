@@ -11,8 +11,9 @@
 // Pins in `quiet` only lead to parts with fast signals. These aren't reported, only levels that last, perhaps late. Of the pins
 // in `loud`, which lead to a buzzer, the first pulses are reported too, to show what current they cause.
 // The parts are in `devices.mjs`, and `buses.mjs` connects them.
-// It stops earlier after max_changes in total, or as soon as a pin in `pause` changes, so that the circuit can answer.
+// It stops earlier after max_changes in total, or as soon as a pin in `pause` changes while another of them is an input, so that the circuit can answer.
 // If `pause` isn't empty, it also stops when any watched pin becomes an input or stops being one.
+// Outputs of chips that the code commands have numbers of their own, from 100. Their changes are always reported.
 // Pins count like in Arduino code: 0 to 13, and 14 to 21 for A0 to A7. Voltages go straight from point to point.
 import { createInterface } from 'node:readline'
 import {
@@ -73,7 +74,12 @@ const states = new Array(20).fill(2)
 let changes = []
 /** What the circuit does to the pins of the board. */
 const given = new Map()
-const buses = new Buses({ cpu, hz: HZ, twi, spi, states, reads: (pin) => given.get(pin) ?? false, put, parts: job.parts })
+const buses = new Buses({
+  cpu, hz: HZ, twi, spi, states, reads: (pin) => given.get(pin) ?? false, put, parts: job.parts,
+  told: (pin, state) => { changes.push([cpu.cycles / HZ, pin, state]); total++; if (pausing.has(pin) && listening()) pause = true },
+})
+/** Whether the code may read one of the pins in `pause`. If all of them are outputs, nobody has to wait for the circuit. */
+function listening() { return job.pause.some((pin) => states[pin] >= 2) }
 for (const { port, first, count } of ports) {
   port.addListener(() => {
     for (let i = 0; i < count; i++) {
@@ -97,7 +103,7 @@ for (const { port, first, count } of ports) {
       if (!watched.has(first + i)) continue
       changes.push([cpu.cycles / HZ, first + i, state])
       total++
-      if (pausing.has(first + i) || (pausing.size && turned)) pause = true
+      if ((pausing.has(first + i) && listening()) || (pausing.size && turned)) pause = true
     }
   })
 }

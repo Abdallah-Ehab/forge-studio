@@ -2,7 +2,8 @@
 
 Forge never downloads Arduino libraries, so this page talks to each part with what every installation has: `digitalWrite`, `pulseIn`,
 `tone`, Wire and SPI. `Servo`, `LiquidCrystal` and `Stepper` don't come with the compiler either. If the user has installed a library, use
-that instead. Every piece of code here is compiled and run by Forge's tests on an Arduino Uno. Copy it, change the pins, and check
+that instead. If a sketch needs one that is missing, `firmware_check` names it with the command that installs it, such as
+`arduino-cli lib install "Servo"`. Tell the user that command, or offer the code from this page. Don't run it yourself. Every piece of code here is compiled and run by Forge's tests on an Arduino Uno. Copy it, change the pins, and check
 the result with `firmware_run`.
 
 Find the parts with `parts_search`; everyday words such as "light sensor" or "beeper" work. The controls in the table go in `before` and
@@ -24,6 +25,7 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Letters, LCD 16x2 | `lcd-1602-i2c` | I2C, 0x27 | none |
 | Acceleration and rotation | `mpu6050-gy-521` | I2C, 0x68 | acceleration_x to _z in g, rotation_x to _z |
 | 16 servos, PCA9685 | `adafruit-815` | I2C, 0x40 | none; the result names each pulse length |
+| 8 more outputs, 74HC595 | `sn74hc595n` | SER, SRCLK, RCLK on any pins; OE to ground, SRCLR to 5 V | none |
 | Memory, 24C32 | `at24c32` | I2C, 0x50; needs pull-ups | none |
 | Light sensor | `photoresistor-gl5528` | analog, with 10 kohm | light in lux |
 | Thermistor 10k | `thermistor-ntc-10k` | analog, with 10 kohm | temperature |
@@ -32,7 +34,8 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Motion of people, PIR | `pir-hc-sr501` | OUT | active; OUT stays high for its parameter hold_time, 5 s |
 | Relay module | `relay-module-5v-1ch` | IN; on when LOW | none |
 
-The last six are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
+The outputs of the 74HC595 and the PCA9685 drive LEDs, transistors and servos in the circuit simulation, and in Motion sim > Live a
+servo at a PCA9685 turns its joint. The last six are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
 Arduino. They answer only if the circuit gives them power and connects them well; the result says why if they don't. Their sensors have
 no noise, and real contacts bounce while these don't. Tell the user which numbers are ideal. The pin order of cheap modules differs
 between makers, so remind the user to compare the names.
@@ -388,6 +391,28 @@ void loop() {
 }
 ```
 
+## Servos without a library
+
+A servo wants a pulse of 1 to 2 ms every 20 ms. Timer 1 can make them by itself, on D9 and D10, while the code does something else:
+
+```arduino
+void angle(int degrees) { OCR1A = map(degrees, 0, 180, 2000, 4000); }        // in half microseconds
+
+void setup() {
+  pinMode(9, OUTPUT);                                // the signal wire, on D9. OCR1B and COM1B1 are for D10
+  TCCR1A = _BV(COM1A1) | _BV(WGM11);
+  TCCR1B = _BV(WGM13) | _BV(WGM12) | _BV(CS11);
+  ICR1 = 39999;                                      // 20 ms
+}
+
+void loop() {
+  angle(45); delay(500);
+  angle(135); delay(500);
+}
+```
+
+`analogWrite` on D9 and D10 doesn't work next to this. With the library Servo, `servo.attach(9)` and `servo.write(45)` do the same on any pin.
+
 ## Servos with the PCA9685
 
 ```arduino
@@ -411,6 +436,47 @@ void setup() {
   angle(3, 0);
 }
 void loop() {}
+```
+
+## More outputs with the 74HC595
+
+Each LED needs its own resistor. All outputs together may give 70 mA, so use 470 ohm for eight LEDs.
+
+```arduino
+const int DATA = 11, CLOCK = 13, LATCH = 10;         // SER, SRCLK, RCLK
+
+void show(byte lights) {                             // the lowest bit is QA
+  digitalWrite(LATCH, LOW);
+  shiftOut(DATA, CLOCK, MSBFIRST, lights);
+  digitalWrite(LATCH, HIGH);                         // now all eight change at once
+}
+
+void setup() { pinMode(DATA, OUTPUT); pinMode(CLOCK, OUTPUT); pinMode(LATCH, OUTPUT); show(0); }
+
+void loop() {
+  for (int i = 0; i < 8; i++) { show(1 << i); delay(100); }
+}
+```
+
+SPI is faster. It needs SER at D11 and SRCLK at D13. For 16 outputs, lead QH' of the first chip to SER of the second one, and connect SRCLK
+and RCLK of both. The byte sent first ends up in the last chip:
+
+```arduino
+#include <SPI.h>
+const int LATCH = 10;
+
+void show(unsigned int lights) {
+  digitalWrite(LATCH, LOW);
+  SPI.transfer(highByte(lights));                    // for the second chip
+  SPI.transfer(lowByte(lights));
+  digitalWrite(LATCH, HIGH);
+}
+
+void setup() { pinMode(LATCH, OUTPUT); SPI.begin(); show(0); }
+
+void loop() {
+  for (int i = 0; i < 16; i++) { show(1U << i); delay(50); }
+}
 ```
 
 ## Memory

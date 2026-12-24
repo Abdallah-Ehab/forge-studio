@@ -30,7 +30,7 @@ from typing import Annotated, Any, Self
 
 import numpy as np
 from forge_core.errors import Cancelled, NotFound, ValidationFailed
-from forge_core.schemas import Circuit, ImageRef, Model, Net, ParamValue, Ref, SimRun
+from forge_core.schemas import Circuit, ImageRef, Model, Net, ParamValue, PinId, Ref, SimRun
 from forge_core.units import Duration, Quantity
 from forge_electronics.bench import PinSetting
 from forge_electronics.circuit import find_component, param
@@ -76,6 +76,7 @@ ROUNDS = 5
 MAX_TYPED = 2000  # bytes in one run
 MAX_STEPS, STEPS_WALL_S = 250, 60.0
 _FIRST_LOOK_S = 0.05
+_CHIPS_FROM = 100
 _PIN_GAP_S = 1e-6
 _SAME_V = 0.02
 LEVELS = ("low", "high", "off", "pullup")  # in the order of the runner's states
@@ -219,9 +220,15 @@ class Emulator:
 class Board:
     ref: Ref
     nets: dict[int, str]
-    """The net of each connected pin, by its number."""
-    names: dict[int, str]
-    """The pin in the circuit, such as D9."""
+    """The net of each connected pin, by its number. Also of the outputs of chips that the code commands, such
+    as a shift register, with numbers from `_CHIPS_FROM`."""
+    ends: dict[int, tuple[Ref, PinId]]
+    """Where the pin is in the circuit, such as ("U1", "D9")."""
+
+    @property
+    def own(self) -> list[int]:
+        """The pins of the board itself, which its code can read."""
+        return [n for n in self.nets if n < _CHIPS_FROM]
 
 
 def _timeline(
@@ -255,7 +262,7 @@ def _timeline(
     def pins(hand: int) -> dict[str, PinSetting]:
         key = hand, tuple(now.values())
         if key not in known:
-            own = {f"{board.ref}.{board.names[p]}": PinSetting(level=LEVELS[s]) for p, s in now.items()}
+            own = {".".join(board.ends[p]): PinSetting(level=LEVELS[s]) for p, s in now.items()}
             known[key] = {**by_hand[hand], **own}
         return known[key]
 
@@ -281,10 +288,10 @@ def _states(board: Board, ran: Emulated) -> dict[int, int]:
 def _listening(board: Board, ran: Emulated) -> set[int]:
     """The pins that the code uses as inputs, for more than a moment."""
     total, since_t, state = dict.fromkeys(board.nets, 0.0), dict.fromkeys(board.nets, 0.0), {}
-    for t, p, s in [*ran.changes, *((ran.seconds, p, 0) for p in board.nets)]:
+    for t, p, s in [*ran.changes, *((ran.seconds, p, 0) for p in board.own)]:
         total[p] += (t - since_t[p]) * (state.get(p, 2) >= 2)
         since_t[p], state[p] = t, s
-    return {p for p, t in total.items() if t > 1e-3}
+    return {p for p in board.own if total[p] > 1e-3}
 
 
 def _points(waves: Waveforms, volts: Any) -> Points:
@@ -328,8 +335,9 @@ def plain(value: ParamValue, unit: str) -> float | bool | str:
     return value.m_as(unit) if isinstance(value, Quantity) else value
 
 
-def emulated_parts(parts: list[Attached], clock: datetime | None) -> list[dict[str, Any]]:
+def emulated_parts(board: Board, parts: list[Attached], clock: datetime | None) -> list[dict[str, Any]]:
     """For `buses.mjs`."""
+    numbers = {end: n for n, end in board.ends.items()}
     start = clock.replace(tzinfo=UTC).timestamp() * 1000 if clock else None  # as the clock shows it, no zone
     return [
         {
@@ -337,7 +345,8 @@ def emulated_parts(parts: list[Attached], clock: datetime | None) -> list[dict[s
             "supply": limits(p) if p.supply else None,
             "pins": p.pins if p.device.on_spi else None, "from": p.after, "settings": p.settings,
             "lines": {n: (pin, n in p.held) for n, pin in p.pins.items()} if p.device.lines else None,
-            "clock": start if p.device.clock else None,
+            "clock": start if p.device.clock else None, "inputs": p.inputs,
+            "outputs": {o: numbers[p.ref, o] for o in p.device.outputs if (p.ref, o) in numbers},
         }
         for p in parts
     ]  # fmt: skip
@@ -392,7 +401,7 @@ def linked_pins(circuit: Circuit, board: Board, parts: list[Attached]) -> set[in
     linked: set[int] = set()
     for pin, net in board.nets.items():
         nets = reached(net)
-        others = {other for other, name in board.nets.items() if other != pin and name in nets}
+        others = {other for other in board.own if other != pin and board.nets[other] in nets}
         linked |= others | ({pin} if others else set())
     return linked
 
@@ -471,9 +480,14 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
         raise ValidationFailed("the moments must be in order, inside the run, and at least 20 us apart")
     code = code_for(ctx.project, inp.ref)
     bench = current_bench(ctx.project)
-    board = connected_board(bench.circuit, inp.ref, code.pins)
-    if any(c.control.startswith(f"{inp.ref}.") for m in (inp.before, *(m for _, m in moments)) for c in m):
-        raise ValidationFailed(f"the code decides what the pins of {inp.ref} do, so moments can't set them")
+    numbers = {pin: in_numbers(name) for pin, name in code.pins.items()}
+    every = attached(bench.circuit, inp.ref, numbers)
+    board = connected_board(bench.circuit, inp.ref, code.pins, every)
+    decided = {".".join(end): end[0] for end in board.ends.values()}
+    for change in itertools.chain(inp.before, *(m for _, m in moments)):
+        own = inp.ref if change.control.startswith(f"{inp.ref}.") else None
+        if ref := decided.get(change.control, own):
+            raise ValidationFailed(f"the code decides what the pins of {ref} do, so moments can't set them")
     perform(bench, inp.before, [])
     typed = [(t.at.m_as("s"), t.text.encode()) for t in inp.serial_input]
     at = [t for t, _ in typed]
@@ -481,13 +495,11 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
         raise ValidationFailed("the texts for Serial must be in order and inside the run")
     if sum(len(text) for _, text in typed) > MAX_TYPED:
         raise ValidationFailed(f"the texts for Serial can have {MAX_TYPED} bytes together")
-    numbers = {pin: in_numbers(name) for pin, name in code.pins.items()}
-    every = attached(bench.circuit, inp.ref, numbers)
     parts = [p for p in every if p.problem is None]  # the others can't answer, whatever the code does
     quiet = quiet_pins(bench.circuit, inp.ref, numbers, parts) & board.nets.keys()
     loud = loud_pins(parts) & quiet
     values = _measured(bench, parts, moments)
-    emulated = emulated_parts(parts, inp.clock)
+    emulated = emulated_parts(board, parts, inp.clock)
 
     ctx.progress(0.05, "compiling")
     program = program_of(inp.ref, code.text, code.board, lambda: ctx.cancelled)
@@ -517,7 +529,7 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
                 if ran.seconds >= seconds or emulator.full or hurried:
                     break
                 now = _states(board, ran)
-                used = [p for p in board.nets if p in linked or now[p] >= 2]
+                used = [p for p in board.own if p in linked or now[p] >= 2]
                 reads = _reads(board, used, parts, since(waves, play.hidden))
                 ran, steps, sending = emulator.go(seconds, reads, values, sending), steps + 1, []
                 hurried = steps >= MAX_STEPS or time.monotonic() - begun > STEPS_WALL_S
@@ -589,9 +601,13 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     )
 
 
-def connected_board(circuit: Circuit, ref: Ref, pins: dict[str, str]) -> Board:
+def connected_board(circuit: Circuit, ref: Ref, pins: dict[str, str], parts: list[Attached]) -> Board:
+    """`parts` are those that the code can command. Outputs of one with a mistake in its wires stay open."""
     nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins if len(n.pins) > 1}
     found = {in_numbers(code): (pin, nets[ref, pin].name) for pin, code in pins.items() if (ref, pin) in nets}
     if not found:
         raise NotFound(f"no pin of {ref} is connected yet, so nobody could see what the code does")
-    return Board(ref, {n: net for n, (_, net) in found.items()}, {n: pin for n, (pin, _) in found.items()})
+    ends = {n: (ref, pin) for n, (pin, _) in found.items()}
+    outputs = [(p.ref, o) for p in parts for o in p.device.outputs if (p.ref, o) in nets]
+    ends |= dict(enumerate(outputs, _CHIPS_FROM))
+    return Board(ref, {n: nets[end].name for n, end in ends.items()}, ends)

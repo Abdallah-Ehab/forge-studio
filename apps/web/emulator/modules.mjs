@@ -130,31 +130,127 @@ class Mpu6050 extends RegisterChip {
   remarks() { return this.woken ? [] : ['It sleeps, so all its results stay 0. Write 0 to register 0x6B first.'] }
 }
 
-/** PWM driver PCA9685, NXP rev 4. It counts to 4096 with a clock of 25 MHz. What hangs on its outputs doesn't move. */
+/**
+ * PWM driver PCA9685, NXP rev 4. It counts to 4096 with a clock of 25 MHz, and each output goes high and low at two numbers of that
+ * count. New numbers count from the beginning of the next cycle. All cycles begin when it wakes up.
+ */
 class Pca9685 extends RegisterChip {
-  reset() { this.registers = new Uint8Array(256); this.registers[0] = 0x11; this.registers[1] = 4; this.registers[0xfe] = 30; for (let n = 0; n < 16; n++) this.registers[9 + 4 * n] = 0x10 }
+  reset() {
+    this.registers = new Uint8Array(256)
+    this.registers[0] = 0x11; this.registers[1] = 4; this.registers[0xfe] = 30
+    for (let n = 0; n < 16; n++) this.registers[9 + 4 * n] = 0x10
+    this.round = 0
+    this.halted = false // it woke up, but waits until the code sets RESTART or a pulse
+    this.high = new Array(16).fill(false)
+    this.cycling = false
+    this.show()
+  }
   after(r) { return this.registers[0] & 0x20 ? (r === 69 ? 0 : (r + 1) & 0xff) : r }
   get(r) { return this.registers[r] }
   set(r, byte) {
+    if (r === 0) return this.mode(byte)
     if (r === 0xfe && !(this.registers[0] & 0x10)) { this.ignored = true; return }
     if (r === 0xfe) byte = Math.max(3, byte)
     this.registers[r] = byte
     if (r >= 0xfa && r <= 0xfd) for (let n = 0; n < 16; n++) this.registers[6 + 4 * n + r - 0xfa] = byte
+    if ((r >= 6 && r <= 69) || (r >= 0xfa && r <= 0xfd)) this.written = true
+  }
+  mode(byte) {
+    const [slept, restart] = [this.registers[0] & 0x10, this.registers[0] & 0x80]
+    const working = [...this.high.keys()].some((n) => !(this.registers[9 + 4 * n] & 0x10))
+    const sleeps = byte & 0x10
+    if (sleeps) this.registers[0] = (byte & 0x7f) | (restart || (!slept && working) ? 0x80 : 0)
+    else this.registers[0] = (byte & 0x7f) | (byte & 0x80 ? 0 : restart)
+    if (sleeps) this.stop()
+    else if (slept) { this.halted = !!(this.registers[0] & 0x80); this.start(this.now() + 0.0005) } // its clock needs a moment
+    else if (this.halted && !(this.registers[0] & 0x80)) { this.halted = false; this.start(this.now()) }
+  }
+  end() {
+    if (!this.written) return
+    this.written = false
+    this.registers[0] &= 0x7f
+    if (this.halted) { this.halted = false; this.start(this.now()) }
+    else if (!this.cycling && !(this.registers[0] & 0x10)) this.start(this.now())
+  }
+  input() { this.show() }
+
+  stop() { this.round++; this.cycling = false; this.high.fill(false); this.show() }
+  start(time) {
+    if (this.halted) return
+    const round = ++this.round
+    this.cycling = true
+    this.at(time, () => this.cycle(round, time))
+  }
+  cycle(round, begin) {
+    if (round !== this.round) return
+    const tick = (this.registers[0xfe] + 1) / 25e6
+    let busy = false
+    for (let n = 0; n < 16; n++) {
+      const [on, off] = this.counts(n)
+      const turn = (count, high) => this.at(begin + count * tick, () => { if (round === this.round) { this.high[n] = high; this.show(n) } })
+      const fixed = off & 0x1000 || on & 0x1000 || on === off
+      this.high[n] = fixed ? !(off & 0x1000) && !!(on & 0x1000) : on === 0 || on > off // from the cycle before
+      this.show(n)
+      if (fixed) continue
+      busy = true
+      if (on > 0) turn(on, true)
+      if (off > 0) turn(off, false)
+    }
+    if (busy) this.at(begin + 4096 * tick, () => this.cycle(round, begin + 4096 * tick))
+    else this.cycling = false
+  }
+  counts(n) { return [6, 8].map((at) => (this.registers[at + 4 * n] | (this.registers[at + 1 + 4 * n] << 8)) & 0x1fff) }
+  /** What the pins do, by MODE2 and OE. */
+  show(only) {
+    const mode = this.registers[1]
+    const [inverted, strong, disabled] = [mode & 0x10, mode & 4, mode & 3]
+    const off = disabled === 0 ? 0 : disabled === 1 && strong ? 1 : 2
+    for (let n = only ?? 0; n < (only === undefined ? 16 : only + 1); n++) {
+      const high = this.high[n] !== !!inverted
+      this.output(`PWM${n}`, this.inputs.oe ? off : high ? (strong ? 1 : 2) : 0)
+    }
   }
   remarks() {
     const r = this.registers
     if (r[0] & 0x10) return ['It sleeps, so all its outputs are off. Write 0x20 to register 0 after setting the frequency.']
+    if (this.halted) return ['It woke up again, but its outputs wait. Write 0xA0 to register 0, or new pulses.']
     const tick = (r[0xfe] + 1) / 25 // us
     const out = []
     for (let n = 0; n < 16; n++) {
-      const [on, off] = [6, 8].map((at) => r[at + 4 * n] | (r[at + 1 + 4 * n] << 8))
+      const [on, off] = this.counts(n)
       if (off & 0x1000) continue
       out.push(on & 0x1000 ? `PWM${n} always on` : `PWM${n} ${Math.round((((off - on) & 4095) * tick))} us`)
     }
     return [
+      ...(this.inputs.oe ? ['Its outputs are off, because OE is high.'] : []),
       ...(this.ignored ? ['The code changed the frequency while it was running, which it ignores. Let it sleep first (register 0, bit 4).'] : []),
       out.length ? `At the end its pulses were: ${out.join(', ')}, at ${(1e6 / (4096 * tick)).toFixed(0)} Hz.` : 'All its outputs are off.',
     ]
+  }
+}
+
+/**
+ * Shift register SN74HC595, TI SCLS041J. Each rising edge of SRCLK takes one bit from SER, and a rising edge of RCLK copies all eight
+ * to the outputs. The first bit ends up at QH. A real one starts with random bits.
+ */
+class Hc595 extends Chip {
+  reset() { this.register = 0; this.stored = 0; this.stores = 0; this.level = undefined; this.show() }
+  get out() { return this.powered ? this.register >> 7 : 0 }
+  shift(bit) { if (this.inputs.mr) this.register = ((this.register << 1) | bit) & 0xff }
+  select(high) {
+    if (high && this.level !== true) { this.stored = this.register; this.stores++; this.show() }
+    this.level = high
+  }
+  input(name) {
+    if (name === 'mr' && !this.inputs.mr) this.register = 0
+    if (name === 'oe') this.show()
+  }
+  show() { for (let n = 0; n < 8; n++) this.output(`Q${'ABCDEFGH'[n]}`, this.inputs.oe ? 2 : (this.stored >> n) & 1) }
+  remarks() {
+    if (!this.inputs.mr) return ['SRCLR is low, so it forgets every bit. Connect it to the supply.']
+    if (this.inputs.oe) return ['Its outputs are off, because OE is high. Connect it to ground.']
+    const on = [...'ABCDEFGH'].filter((_, n) => (this.stored >> n) & 1).map((x) => `Q${x}`)
+    return [on.length ? `At the end ${on.join(', ')} ${on.length > 1 ? 'were' : 'was'} high.` : 'At the end all its outputs were low.']
   }
 }
 
@@ -194,4 +290,4 @@ class At24c32 extends Chip {
   }
 }
 
-export const MODULES = { lcd1602: Lcd1602, mpu6050: Mpu6050, pca9685: Pca9685, at24c32: At24c32 }
+export const MODULES = { lcd1602: Lcd1602, mpu6050: Mpu6050, pca9685: Pca9685, hc595: Hc595, at24c32: At24c32 }

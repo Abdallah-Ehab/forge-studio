@@ -1,8 +1,8 @@
 """Circuit to SPICE netlist.
 
 Every component pin that matters is fed through a 0 V source, so ngspice reports the current into it.
-Behavioural models live in the parts library; microcontrollers are built here, because their pins depend on
-the stimuli.
+Behavioural models live in the parts library; microcontrollers and chips that they command are built here,
+because their pins depend on the stimuli.
 """
 
 import math
@@ -25,9 +25,11 @@ from forge_core.schemas import (
 )
 from forge_core.units import Duration, Quantity
 from forge_parts import get_part, spice_library_path
+from forge_parts.own import base_of
 from pydantic import Field, FiniteFloat, model_validator
 
 from forge_electronics.circuit import param, quantity
+from forge_electronics.devices import DEVICES, driven_pins
 
 AVERAGED_FROM_S = 1.0
 PULL_UP_OHM = 36e3
@@ -41,9 +43,10 @@ works."""
 
 
 class Stimulus(Model):
-    """What firmware does with one microcontroller pin. Pins without a stimulus are high-impedance inputs."""
+    """What firmware does with one microcontroller pin, or with an output of a chip that it commands, such as
+    a shift register. Pins without a stimulus are high-impedance inputs."""
 
-    ref: Ref = Field(description="The microcontroller, e.g. U1")
+    ref: Ref = Field(description="The microcontroller or chip, e.g. U1")
     pin: PinId
     kind: Literal["high", "low", "pwm", "pulse", "pullup"] = Field(
         description="pullup: an input with INPUT_PULLUP; "
@@ -362,6 +365,8 @@ class Builder:
             self._primitive(instance, part, part.spice.name)
         elif part.spice.name == "forge_mcu":
             self._mcu(instance, part)
+        elif part.spice.name == "forge_chip":
+            self._chip(instance, part)
         else:
             self._modelled(instance, part)
 
@@ -491,10 +496,33 @@ class Builder:
         else:
             self.lines.append(f"x_{name}_load {rail} {ground} forge_load IQ={_num(own)}")
         done = {str(part.params.get("logic_rail_pin")), str(part.params.get("supply_input_pin"))}
+        self._pins(instance, part, {k: v for k, v in nodes.items() if k not in done}, ground, rail)
+
+    def _chip(self, instance: ComponentInstance, part: Component) -> None:
+        """A chip whose outputs are high or low as somebody says, such as a shift register."""
+        device, name = DEVICES[base_of(part.id)], self.words[instance.ref]
+        nodes = {p.id: self.sense(instance, p.id) for p in instance.pins}
+        self.alias_first_pin(instance)
+        supply = next(iter(device.supplies))
+        rail, ground = nodes.pop(supply), nodes[device.ground]
+        self.libraries.add("spice/forge_models.lib")
+        own = _num(self.number(instance, part, "supply_current"))
+        self.lines.append(f"x_{name}_load {rail} {ground} forge_load IQ={own}")
+        if pull_up := quantity(instance, part, "bus_pull_up", "ohm"):
+            self.lines += [
+                f"r_{name}_{p.lower()}_up {rail} {nodes[p]} {_num(pull_up)}" for p in (device.sda, device.scl)
+            ]
+        self._pins(instance, part, nodes, ground, rail)
+
+    def _pins(
+        self, instance: ComponentInstance, part: Component, nodes: Mapping[str, str], ground: str, rail: str
+    ) -> None:
+        """What each pin does: outputs between `ground` and `rail` as the stimuli say; the others nothing."""
+        name = self.words[instance.ref]
         r_high = self.number(instance, part, "output_resistance_high")
         r_low = self.number(instance, part, "output_resistance_low")
         for pin in instance.pins:
-            if pin.id not in nodes or pin.kind == "ground" or pin.id in done:
+            if pin.id not in nodes or pin.kind == "ground":
                 continue
             stimulus = self.stimuli.get((instance.ref, pin.id))
             node, word = nodes[pin.id], f"{name}_{word_of(pin.id)}"
@@ -616,12 +644,13 @@ class Builder:
 
     def _check_stimulus(self, ref: str, pin_id: str) -> None:
         part = self.parts.get(ref)
-        if part is None or part.category != "mcu":
+        if part is None or not driven_pins(part):
             raise ValidationFailed(
-                f"stimulus for {ref}.{pin_id}: {ref!r} isn't a microcontroller in this circuit"
+                f"stimulus for {ref}.{pin_id}: {ref!r} isn't a microcontroller or a chip with outputs in "
+                "this circuit"
             )
         pin = next((p for p in part.pins if p.id == pin_id), None)
-        if pin is None or pin.kind != "bidirectional":
+        if pin is None or pin.id not in driven_pins(part):
             raise ValidationFailed(f"{ref}.{pin_id} isn't an output-capable pin")
         if (ref, pin_id) not in self.nets:
             raise ValidationFailed(f"{ref}.{pin_id} has a stimulus but isn't connected")

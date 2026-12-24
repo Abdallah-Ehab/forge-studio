@@ -17,7 +17,7 @@ from forge_core.units import QuantityVec3, q
 from forge_electronics.circuit import add_component
 from forge_electronics.reference import wire
 from forge_parts import get_part
-from forge_tools import ToolContext, call_tool, livecode
+from forge_tools import ToolContext, call_tool, livecode, playbook
 from forge_tools.coderuns import RUNNER
 
 needs_compiler = pytest.mark.skipif(
@@ -326,6 +326,40 @@ def test_a_servo_goes_where_its_pulses_say_as_fast_as_it_can(
     else:
         assert told["end"]["value"] < 0 and "M1.VCC" not in out["problems"]
     assert any("pulses of 1472 us" in a for a in out["assumptions"])
+
+
+@needs_compiler
+def test_a_servo_driver_turns_a_joint(bench: Bench) -> None:
+    c = servo_circuit()
+    add_component(c, "adafruit-815", "U2")
+    for net in c.nets:
+        net.pins = [p for p in net.pins if p.pin not in ("D9", "SIG")]
+    c.nets = [n for n in c.nets if n.name != "SIG"]
+    wire(c, {
+        "5V": "U2.V+", "LOGIC": "U1.5V U2.VCC", "GND": "U2.GND", "SDA": "U1.A4 U2.SDA", "SCL": "U1.A5 U2.SCL",
+        "SIG": "U2.PWM7 M1.SIG",
+    })  # fmt: skip
+    bench.circuit(c)
+    arm(bench, "hobby_servo", "towerpro-mg996r", 0.2)
+    page = playbook.read("modules").partition("## Servos with the PCA9685")[2]
+    code = page.partition("```arduino\n")[2].partition("```")[0]
+    code = code.replace("angle(0, 90);", "angle(7, 90);").replace(
+        "void loop() {}", "void loop() { delay(400); angle(7, 135); while (true); }"
+    )
+    bench("firmware_set", ref="U1", code=code)
+    out = bench("machine_run", length=qty(1.1, "s"))
+    ticks = (int(1500 * 4096 / 20000), int(1750 * 4096 / 20000))
+    before, after = (((t * 122 / 25) - 1472) / 10.31 for t in ticks)
+    places = [p["value"] for p in joint(out, "turn")["positions"]]
+    times = [t["value"] for t in out["times"]]
+    at = max(n for n, t in enumerate(times) if t <= 0.4)
+    assert places[at] == pytest.approx(before, abs=0.5)
+    assert joint(out, "turn")["end"]["value"] == pytest.approx(after, abs=0.5)
+    seen = watch(bench, 1.1)
+    assert np.degrees(seen["q(turn)"][-1]) == pytest.approx(after, abs=0.5)
+    assert np.degrees(seen["q(turn)"][int(0.4 / 1.1 * len(seen["q(turn)"]))]) == pytest.approx(
+        before, abs=0.5
+    )
 
 
 def test_a_small_geared_stepper_makes_its_steps(bench: Bench) -> None:

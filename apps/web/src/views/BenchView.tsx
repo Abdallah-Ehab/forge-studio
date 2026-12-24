@@ -342,7 +342,7 @@ function LiveBench({ projectId }: { projectId: string }) {
     return () => { gone = true }
   }, [projectId, written, design, agentEdit, bench?.circuit.components.length]) // eslint-disable-line
   const board = boards[0] ?? null
-  const shownControls = code ? (bench?.controls ?? []).filter((c) => !(c.kind === 'pin' && c.ref === code.ref)) : (bench?.controls ?? [])
+  const shownControls = code ? (bench?.controls ?? []).filter((c) => c.kind !== 'pin') : (bench?.controls ?? [])
   const wanted = useUi((s) => s.liveCode)
   useEffect(() => {
     if (!wanted || !bench || busy || !boards.includes(wanted)) return

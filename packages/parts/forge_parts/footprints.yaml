@@ -559,6 +559,7 @@ parts:
     use: [digit-0.56in]
     pins: {"1": E, "2": D, "3": CC, "4": C, "5": DP, "6": B, "7": A, "8": CC, "9": F, "10": G}
     marks: {"1": E}
+  sn74hc595n: {use: [dip-16], pins: number, marks: {"1": QB}}
   at24c32: {use: [dip-8], pins: number, marks: {"1": A0}}
   hc-sr04: {use: [header], wires: [VCC, TRIG, ECHO, GND]}
   dht11-module-generic: {use: [header], wires: [DATA, VCC, GND], notes: &order ["Makers put these pins in different orders. Compare the names on the board with those on your module."]}

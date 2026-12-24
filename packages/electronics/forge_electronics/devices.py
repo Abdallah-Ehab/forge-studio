@@ -102,6 +102,13 @@ class Device:
     levels: tuple[PinId, ...] = ()
     """Pins of which it needs to know whether they are at a supply."""
     look: Look = "dots"
+    outputs: tuple[PinId, ...] = ()
+    """Pins that the chip drives in the circuit, as its code or a person says."""
+    inputs: Mapping[str, tuple[PinId, bool | None]] = field(default_factory=dict)
+    """Pins of which only the level counts: a name for `devices.mjs`, the pin, and its level when nothing is
+    connected to it. None: something has to be connected."""
+    wants: str = "16 bits, and then CS from low to high"
+    """SPI: what a complete message is."""
     next_part: bool = False
     """Several can be in a row: the line `din` of one at the pin `dout` of the one before."""
 
@@ -149,7 +156,15 @@ DEVICES: dict[str, Device] = {
             Reading("temperature", "Temperature", "degC", -40, 85),
         ),
     ),
-    "adafruit-815": Device("pca9685", "servo driver", {"VCC": None}, sda="SDA", scl="SCL"),
+    "adafruit-815": Device(
+        "pca9685", "servo driver", {"VCC": None}, sda="SDA", scl="SCL", inputs={"oe": ("OE", False)},
+        outputs=tuple(f"PWM{n}" for n in range(16)),
+    ),
+    "sn74hc595n": Device(
+        "hc595", "shift register", {"VCC": None}, din="SER", clk="SRCLK", cs="RCLK", dout="QH'",
+        inputs={"oe": ("OE", None), "mr": ("SRCLR", None)}, outputs=tuple(f"Q{x}" for x in "ABCDEFGH"),
+        wants="8 bits, and then RCLK from low to high",
+    ),
     "at24c32": Device(
         "at24c32", "memory chip", {"VCC": None}, sda="SDA", scl="SCL", up={"A0": 1, "A1": 2, "A2": 4},
         levels=("WP",),
@@ -215,6 +230,15 @@ DEVICES: dict[str, Device] = {
 }  # fmt: skip
 
 
+def driven_pins(part: Component) -> set[PinId]:
+    """The pins that code or a person can make high or low: those of controllers, and the outputs of chips
+    such as a shift register."""
+    if part.category == "mcu":
+        return {p.id for p in part.pins if p.kind == "bidirectional"}
+    device = DEVICES.get(base_of(part.id))
+    return {*device.outputs} if device else set()
+
+
 @dataclass(frozen=True)
 class Seen:
     """A part that shows or sounds something by its current alone, which the circuit simulation knows."""
@@ -245,6 +269,8 @@ class Attached:
     """The board's pin for each signal of SPI (din, clk, cs) or of `Device.lines`, by its number in code."""
     held: set[str] = field(default_factory=set)
     """Those of `Device.lines` that are high while nobody uses them, because a resistor pulls them up."""
+    inputs: dict[str, tuple[int | None, bool]] = field(default_factory=dict)
+    """For each of `Device.inputs`: the board's pin that leads there, and its level without it."""
     after: Ref | None = None
     """The part whose output leads to din."""
     supply: tuple[str, str, float, float] | None = None
@@ -341,6 +367,14 @@ class _Wiring:
                     share += 1 / own
         return share >= 1 / MAX_PULL_UP_OHM * (1 - 1e-9)
 
+    def rest(self, ref: Ref, pin: PinId) -> bool | None:
+        """The level that wires and resistors give this pin. None if they don't."""
+        nets = self.line(ref, pin)
+        for name in [*nets, *(other for at in nets for _, other, _ in self.ends.get(at, []))]:
+            if self.grounded(name) or self.supplied(name):
+                return self.supplied(name)
+        return None
+
     def ends_at_supply(self, ref: Ref, pin: PinId) -> bool:
         """Whether this pin is at ground or a supply, perhaps through a small resistor."""
         nets = self.line(ref, pin)
@@ -390,7 +424,7 @@ def attached(circuit: Circuit, board: Ref, pins: Mapping[PinId, int]) -> list[At
                 net = wiring.nets.get((ref, pin))
                 if net and wiring.supplied(net.name) and found.address is not None:
                     found.address |= more
-            found.problem = found.problem or _on_i2c(wiring, found, device)
+            found.problem = found.problem or _on_i2c(wiring, found, device) or _levels(wiring, found)
             continue
         if device.look == "sound":
             found.problem = _buzzer(wiring, found)
@@ -413,6 +447,7 @@ def attached(circuit: Circuit, board: Ref, pins: Mapping[PinId, int]) -> list[At
         missing = [signals[role] for role in signals if role not in there]
         if device.enough:
             missing = [signals[g[0]] for g in device.enough if not there & {*g}]
+        found.problem = found.problem or _levels(wiring, found)
         if missing:
             found.problem = found.problem or f"Its {_and(missing)} {_lead(missing)} to no pin of {board}."
         elif device.needs_pull_up and not found.held:
@@ -422,6 +457,19 @@ def attached(circuit: Circuit, board: Ref, pins: Mapping[PinId, int]) -> list[At
                 "board's chip (INPUT_PULLUP) is too weak to rely on."
             )
     return out
+
+
+def _levels(wiring: _Wiring, found: Attached) -> str | None:
+    """Look where `Device.inputs` lead. Such a pin must not be open, unless its board takes care of it."""
+    for name, (pin, open_level) in found.device.inputs.items():
+        number, level = wiring.number(found.ref, pin), wiring.rest(found.ref, pin)
+        if number is None and level is None and open_level is None:
+            return (
+                f"Its {pin} isn't connected, so the chip does what it likes. Connect OE to ground and SRCLR "
+                "to the supply, or either of them to a pin."
+            )
+        found.inputs[name] = number, bool(open_level if level is None else level)
+    return None
 
 
 def _buzzer(wiring: _Wiring, found: Attached) -> str | None:
@@ -520,6 +568,7 @@ def quiet_pins(circuit: Circuit, board: Ref, pins: Mapping[PinId, int], parts: l
     wiring = _Wiring(circuit, board, pins)
     refs = {p.ref for p in parts if p.pins} | {board}
     used = {number for p in parts for number in p.pins.values()}
+    used |= {number for p in parts if p.pins for number, _ in p.inputs.values() if number is not None}
 
     def alone(pin: PinId) -> bool:
         for name in wiring.line(board, pin):

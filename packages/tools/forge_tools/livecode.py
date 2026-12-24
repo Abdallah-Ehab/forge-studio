@@ -83,9 +83,9 @@ class Program:
 def program_for(ctx: ToolContext, bench: Bench, ref: Ref, clock: Any = None) -> Program:
     """Compile the saved code of a board. Raises ValidationFailed if it has mistakes."""
     code = code_for(ctx.project, ref)
-    board = connected_board(bench.circuit, ref, code.pins)
     numbers = {pin: in_numbers(name) for pin, name in code.pins.items()}
     every = attached(bench.circuit, ref, numbers)
+    board = connected_board(bench.circuit, ref, code.pins, every)
     parts = [p for p in every if p.problem is None]
     quiet = quiet_pins(bench.circuit, ref, numbers, parts) & board.nets.keys()
     ctx.progress(0.2, "compiling", record=False)
@@ -106,7 +106,7 @@ class Engine:
         self.circuit, self.unfinished = runnable(bench.circuit)
         self.t = 0.0
         self.operated: dict[str, BenchChange] = {}
-        self.pins: dict[int, str] = {}
+        self.pins: dict[int, tuple[Ref, str]] = {}
         self._by_hand: dict[str, PinSetting] = {}
         self._now: dict[str, str] = {}
         changing, hand = {}, []
@@ -127,9 +127,9 @@ class Engine:
         if program:
             board = program.board
             there = {(p.ref, p.pin) for n in self.circuit.nets for p in n.pins}
-            self.pins = {n: name for n, name in board.names.items() if (board.ref, name) in there}
+            self.pins = {n: end for n, end in board.ends.items() if end in there}
             self.linked = linked_pins(self.circuit, board, program.every)
-            hand = [(board.ref, name) for name in self.pins.values()]
+            hand = list(self.pins.values())
         self.live = self.open(changing, hand)
         self.emulator: Emulator | None = None
         try:
@@ -139,7 +139,7 @@ class Engine:
                     program.board.nets,
                     self.linked | {_EVERY_TURN},
                     cancelled,
-                    emulated_parts(program.parts, program.clock),
+                    emulated_parts(program.board, program.parts, program.clock),
                     program.quiet,
                     _MOST_CHANGES,
                     loud_pins(program.parts) & program.quiet,
@@ -236,7 +236,8 @@ class Engine:
 
     def _voltages(self, program: Program) -> Inputs:
         volts, now = self.live.last, self.live.t
-        out: Inputs = {pin: [(now, volts[f"V({program.board.nets[pin]})"])] for pin in self.pins}
+        board = program.board
+        out: Inputs = {pin: [(now, volts[f"V({board.nets[pin]})"])] for pin in board.own if pin in self.pins}
         for p in program.parts:
             if p.supply is None:
                 continue
@@ -259,7 +260,7 @@ class Engine:
                 if pin in self.pins:
                     at = min(max(t, self.live.t + 1e-7), until)
                     over = self.edge_s if pin not in self.linked and state < 2 else 1e-7
-                    ref, name = self.program.board.ref, self.pins[pin]
+                    ref, name = self.pins[pin]
                     edges += self.live.pin_edges(at, ref, name, LEVELS[state], over)
             paused = ran.seconds < until - 2 * _ANSWER_S
             rows.append(self.on(ran.seconds + _ANSWER_S if paused else until, edges))

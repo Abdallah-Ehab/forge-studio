@@ -458,6 +458,14 @@ class _Auto:
                     self.limit(name, found[0], most, "A", "RMS over the worst 10 ms" + found[2], refs)
                 if peak is not None:
                     self.limit(f"{name} peak", found[1], peak, "A", "peak" + found[2], refs)
+            total = rating("total_current", "A")
+            for pin in (p for p in instance.pins if p.kind in ("power_in", "ground")):
+                amps = self.w.amps(ref, pin.id)
+                if total is not None and amps is not None:
+                    message = "all outputs together, highest 10 ms average"
+                    self.limit(
+                        f"{ref}.{pin.id} current", self.w.sustained(np.abs(amps)), total, "A", message, refs
+                    )
         elif category == "motor":
             rated = rating("rated_current", "A")
             for pin in pins if rated is not None else []:

@@ -389,6 +389,28 @@ def test_letters_on_an_lcd(run: Run) -> None:
     assert "while it was busy" in out["said"]["X1"]
 
 
+def test_an_lcd_as_its_library_writes(run: Run) -> None:
+    """LiquidCrystal_I2C sends each half of a byte three times, in a message of its own, and starts by
+    asking for eight bits three times. This is code of our own with the same signals."""
+    code = """
+    #include <Wire.h>
+    void send(byte b) { Wire.beginTransmission(0x27); Wire.write(b | 8); Wire.endTransmission(); }
+    void half(byte b) { send(b); send(b | 4); delayMicroseconds(1); send(b & ~4); delayMicroseconds(50); }
+    void full(byte b, byte mode) { half((b & 0xF0) | mode); half((b << 4) | mode); }
+    void setup() {
+      Wire.begin(); delay(50); send(0); delay(1000);
+      half(0x30); delayMicroseconds(4500); half(0x30); delayMicroseconds(4500); half(0x30);
+      delayMicroseconds(150); half(0x20);
+      full(0x28, 0); full(0x0C, 0); full(0x01, 0); delayMicroseconds(2000); full(0x06, 0);
+      full(0x02, 0); delayMicroseconds(2000); full(0x80 | 0x43, 0);
+      for (const char *c = "It works"; *c; c++) full(*c, 1);
+    }
+    void loop() {}"""
+    out = run(code, {"X1": "lcd-1602-i2c"}, I2C, length=s(1.2))
+    assert look(out, 1.2, "X1").split("\n")[1] == "   It works"
+    assert out["said"]["X1"] == "It answered at 0x27."
+
+
 def test_acceleration(run: Run) -> None:
     out = run(
         sketch("Acceleration"),
@@ -414,12 +436,177 @@ def test_acceleration(run: Run) -> None:
 
 
 def test_servo_driver(run: Run) -> None:
-    out = run(sketch("Servos"), {"X1": "adafruit-815"}, I2C, length=s(0.1))
+    out = run(sketch("Servos with the PCA9685"), {"X1": "adafruit-815"}, I2C, length=s(0.1))
     said = re.fullmatch(
         r"It answered at 0x40\. At the end its pulses were: PWM0 (\d+) us, PWM3 (\d+) us, at 50 Hz\.",
         out["said"]["X1"],
     )
     assert said and [int(x) for x in said.groups()] == pytest.approx([1500, 1000], abs=8)
+
+
+def pulses(out: dict[str, Any], net: str) -> list[tuple[float, float]]:
+    """When each complete pulse on a net began, and how long it was, in ms."""
+    t, channels = waves(out)
+    high = np.concatenate([[False], channels[f"V({net})"] > 2.5, [False]])
+    edges = np.flatnonzero(np.diff(high.astype(int)))
+    found = [(t[a] * 1e3, (t[b - 1] - t[a]) * 1e3) for a, b in zip(edges[::2], edges[1::2], strict=True)]
+    return [
+        p
+        for p, (a, b) in zip(found, zip(edges[::2], edges[1::2], strict=True), strict=True)
+        if a and b < len(t)
+    ]
+
+
+SERVO = {
+    "5V": "U1.5V X1.VCC", "6V": "PS1.V+ X1.V+ M1.VCC M2.VCC", "GND": "U1.GND X1.GND PS1.V- M1.GND M2.GND",
+    "SDA": "U1.A4 X1.SDA", "SCL": "U1.A5 X1.SCL", "P0": "X1.PWM0 M1.SIG", "P3": "X1.PWM3 M2.SIG",
+}  # fmt: skip
+
+
+def test_the_servo_driver_gives_pulses_in_the_circuit(run: Run) -> None:
+    parts = {"X1": "adafruit-815", "M1": "towerpro-mg996r", "M2": "towerpro-mg996r", "PS1": "battery-4xaa"}
+    out = run(sketch("Servos with the PCA9685"), parts, SERVO, length=s(0.2))
+    for net, length in (("P0", 1.5), ("P3", 1.0)):
+        found = pulses(out, net)
+        assert len(found) >= 8 and [n for _, n in found] == pytest.approx([length] * len(found), abs=0.02)
+        assert np.diff([t for t, _ in found]) == pytest.approx(20, abs=0.05)
+    # OE at the supply turns the outputs off.
+    nets = {**SERVO, "5V": SERVO["5V"] + " X1.OE"}
+    out = run(sketch("Servos with the PCA9685"), parts, nets, length=s(0.1))
+    assert pulses(out, "P0") == [] and "OE is high" in out["said"]["X1"]
+
+
+def test_a_servo_moves_on_and_sleeps(run: Run) -> None:
+    code = sketch("Servos with the PCA9685").replace(
+        "void loop() {}",
+        """void loop() {
+      delay(60); angle(0, 0);                            // a new angle
+      delay(60); set(0, 0x10); delay(40); set(0, 0x20);  // asleep, and awake again
+      delay(40); set(0, 0xA0);                           // and only now it goes on
+      while (true);
+    }""",
+    )
+    out = run(code, {"X1": "adafruit-815", "M1": "towerpro-mg996r"}, {
+        **I2C, "S": "X1.PWM0 M1.SIG", "5V": "U1.5V X1.VCC M1.VCC", "GND": "U1.GND X1.GND M1.GND"
+    }, length=s(0.3))  # fmt: skip
+    found = pulses(out, "S")
+    assert [n for t, n in found if t < 60] == pytest.approx([1.5] * 3, abs=0.02)
+    assert [n for t, n in found if 82 < t < 119] == pytest.approx([1.0] * 2, abs=0.02)
+    assert not [t for t, _ in found if 125 < t < 202] and len([t for t, _ in found if t > 202]) >= 4
+
+
+@pytest.mark.parametrize("pin", [9, 6])
+def test_a_servo_library_would_work(run: Run, pin: int) -> None:
+    """What the library Servo does: an interrupt of timer 1 begins and ends each pulse with digitalWrite, on
+    any pin. This is code of our own, because the library isn't on every computer."""
+    code = f"""
+    const int PINS[] = {{{pin}, 5}}; volatile unsigned int ticks[] = {{3000, 2000}}; volatile int now = -1;
+    ISR(TIMER1_COMPA_vect) {{
+      if (now < 0) TCNT1 = 0; else digitalWrite(PINS[now], LOW);
+      if (++now < 2) {{ OCR1A = TCNT1 + ticks[now]; digitalWrite(PINS[now], HIGH); }}
+      else {{ OCR1A = 40000; now = -1; }}
+    }}
+    void setup() {{
+      pinMode(PINS[0], OUTPUT); pinMode(PINS[1], OUTPUT);
+      TCCR1A = 0; TCCR1B = _BV(CS11); TCNT1 = 0; TIFR1 |= _BV(OCF1A); TIMSK1 |= _BV(OCIE1A);
+    }}
+    void loop() {{ delay(100); noInterrupts(); ticks[0] = 4000; interrupts(); while (true); }}"""
+    nets = {
+        "A": f"U1.D{pin} M1.SIG",
+        "B": "U1.D5 M2.SIG",
+        "5V": "U1.5V M1.VCC M2.VCC",
+        "GND": "U1.GND M1.GND M2.GND",
+    }
+    out = run(code, {"M1": "towerpro-mg996r", "M2": "towerpro-mg996r"}, nets, length=s(0.25))
+    found = pulses(out, "A")
+    assert [n for t, n in found if t < 95] == pytest.approx([1.5] * 4, abs=0.02)
+    assert [n for t, n in found if t > 125] == pytest.approx([2.0] * 6, abs=0.02)
+    assert np.diff([t for t, _ in found]) == pytest.approx(20, abs=0.05)
+    assert [n for _, n in pulses(out, "B")] == pytest.approx([1.0] * 11, abs=0.02)
+
+
+def test_servo_pulses_without_a_library(run: Run) -> None:
+    nets = {"S": "U1.D9 M1.SIG", "5V": "U1.5V M1.VCC", "GND": "U1.GND M1.GND"}
+    out = run(sketch("Servos without a library"), {"M1": "towerpro-mg996r"}, nets, length=s(0.7))
+    found = pulses(out, "S")
+    assert found[5][1] == pytest.approx(1.25, abs=0.02) and found[-2][1] == pytest.approx(1.75, abs=0.02)
+
+
+def lights(chips: str, ohms: str = "470 ohm") -> tuple[dict[str, str], dict[str, str]]:
+    """Eight LEDs at each of these chips."""
+    parts, nets = {}, {"GND": "U1.GND", "5V": "U1.5V"}
+    for n, chip in enumerate(chips.split()):
+        parts[chip] = "sn74hc595n"
+        nets["GND"] += f" {chip}.GND {chip}.OE"
+        nets["5V"] += f" {chip}.VCC {chip}.SRCLR"
+        for k, x in enumerate("ABCDEFGH", 1 + 8 * n):
+            parts |= {f"R{k}": ohms, f"D{k}": "kingbright-wp7113id"}
+            nets |= {f"O{k}": f"{chip}.Q{x} R{k}.1", f"L{k}": f"R{k}.2 D{k}.A"}
+            nets["GND"] += f" D{k}.K"
+    return parts, nets
+
+
+def lit(out: dict[str, Any], seconds: float, count: int) -> list[int]:
+    t, channels = waves(out)
+    at = int(np.searchsorted(t, seconds))
+    return [k for k in range(1, count + 1) if channels[f"I(D{k})"][at] > 2e-3]
+
+
+def test_a_running_light(run: Run) -> None:
+    parts, nets = lights("U2")
+    nets |= {"SER": "U1.D11 U2.SER", "CLK": "U1.D13 U2.SRCLK", "LATCH": "U1.D10 U2.RCLK"}
+    out = run(sketch("More outputs"), parts, nets, length=s(0.85))
+    assert [lit(out, 0.05 + 0.1 * n, 8) for n in range(8)] == [[n + 1] for n in range(8)]
+    assert out["said"]["U2"] == "It works, at D11, D13 and D10. At the end QA was high."
+    assert not [c for c in out["run"]["checks"] if not c["passed"]] and out["seconds"] == 0.85
+    # The other way round, and on other pins.
+    nets |= {"SER": "U1.D2 U2.SER", "CLK": "U1.D3 U2.SRCLK", "LATCH": "U1.D4 U2.RCLK"}
+    code = sketch("More outputs").replace("11, CLOCK = 13, LATCH = 10", "2, CLOCK = 3, LATCH = 4")
+    out = run(code.replace("MSBFIRST", "LSBFIRST"), parts, nets, length=s(0.15))
+    assert lit(out, 0.05, 8) == [8]
+
+
+def test_two_shift_registers_on_spi(run: Run) -> None:
+    parts, nets = lights("U2 U3")
+    nets |= {
+        "SER": "U1.D11 U2.SER", "NEXT": "U2.QH' U3.SER", "CLK": "U1.D13 U2.SRCLK U3.SRCLK",
+        "LATCH": "U1.D10 U2.RCLK U3.RCLK",
+    }  # fmt: skip
+    out = run(sketch("More outputs", 1), parts, nets, length=s(0.82))
+    assert [lit(out, 0.025 + 0.05 * n, 16) for n in range(16)] == [[n + 1] for n in range(16)]
+    assert out["said"]["U3"].startswith("It works")
+
+
+def test_all_lights_at_once_are_too_much(run: Run) -> None:
+    parts, nets = lights("U2", "150 ohm")
+    nets |= {"SER": "U1.D11 U2.SER", "CLK": "U1.D13 U2.SRCLK", "LATCH": "U1.D10 U2.RCLK"}
+    code = sketch("More outputs").replace("show(1 << i)", "show(255)")
+    out = run(code, parts, nets, length=s(0.1))
+    failed = {c["name"] for c in out["run"]["checks"] if not c["passed"]}
+    assert {"U2.VCC current"} == failed  # 8 x 15 mA, but each output alone may give that
+    amps = waves(out)[1]["I(D1)"].max()
+    assert amps == pytest.approx((5 - 1.95) / (150 + 33), rel=0.1)
+
+
+def test_output_enable_and_clear(run: Run) -> None:
+    parts, nets = lights("U2")
+    nets |= {"SER": "U1.D11 U2.SER", "CLK": "U1.D13 U2.SRCLK", "LATCH": "U1.D10 U2.RCLK"}
+    nets["GND"] = nets["GND"].replace(" U2.OE", "")
+    nets["5V"] = nets["5V"].replace(" U2.SRCLR", "")
+    out = run(sketch("More outputs"), parts, nets, length=s(0.05))
+    assert "OE isn't connected" in out["said"]["U2"] and lit(out, 0.04, 8) == []
+    # A resistor holds OE high until the code says otherwise.
+    nets |= {"OE": "U1.D6 U2.OE R9.1", "MR": "U1.D7 U2.SRCLR"}
+    nets["5V"] += " R9.2"
+    code = """void setup() { pinMode(7, OUTPUT); digitalWrite(7, HIGH);
+      pinMode(10, OUTPUT); pinMode(11, OUTPUT); pinMode(13, OUTPUT);
+      shiftOut(11, 13, MSBFIRST, 0x0F); digitalWrite(10, HIGH); delay(50);
+      digitalWrite(6, LOW); pinMode(6, OUTPUT); delay(50);            // now it shows them
+      digitalWrite(7, LOW); digitalWrite(7, HIGH); delay(50);         // the outputs keep what they had
+      digitalWrite(10, LOW); digitalWrite(10, HIGH); }                // until now
+    void loop() {}"""
+    out = run(code, {**parts, "R9": "10 kohm"}, nets, length=s(0.2))
+    assert [lit(out, t, 8) for t in (0.03, 0.08, 0.13, 0.18)] == [[], [1, 2, 3, 4], [1, 2, 3, 4], []]
 
 
 def test_memory(run: Run) -> None:

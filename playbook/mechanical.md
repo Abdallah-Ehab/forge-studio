@@ -59,7 +59,8 @@ pressed too late, a motor that stalls.
    Also try what goes wrong: remove the link of an end switch and see whether the code stops the motor anyway.
 5. **Without code**, set `use_code` to false. Then `before` and `moments` set the controller's pins, such as `U1.D9` to high.
 
-DC gearmotors, hobby servos, and steppers with a driver are simulated, each as far as the library has its data. `analogWrite` takes long to
+DC gearmotors, hobby servos (at a pin or at a PCA9685), and steppers with a driver are simulated, each as far as the library has its
+data. `analogWrite` takes long to
 calculate: pins 3, 9, 10 and 11 switch at half the speed of 5 and 6, so they run about twice as fast here. Read the `assumptions`, and tell
 the user the important ones. Parts don't touch each other, so also check collisions. The user can watch the run in the Motion sim tab, and
 start the machine there under Live. It's a run of the draft and never evidence for a gate.

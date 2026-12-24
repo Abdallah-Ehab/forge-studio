@@ -11,7 +11,7 @@ from forge_electronics.bench import controls, operate
 from forge_electronics.checks import run_checks
 from forge_electronics.circuit import add_component
 from forge_electronics.live import LiveCircuit
-from forge_electronics.netlist import Analysis, Steps, build_netlist
+from forge_electronics.netlist import Analysis, Steps, Stimulus, build_netlist
 from forge_electronics.reference import wire
 from forge_electronics.simulation import Waveforms, simulate
 
@@ -301,6 +301,7 @@ def test_an_irf520_at_5_volts_is_a_bad_switch(run: Run) -> None:
         ("mpu6050-gy-521", "VCC", 0.005),
         ("adafruit-815", "VCC", 0.01),
         ("at24c32", "VCC", 0.003),
+        ("sn74hc595n", "VCC", 80e-6),
         ("tm1637-4-digit", "VCC", 0.08),
         ("ws2812b-strip-8", "5V", 0.48),
         ("ws2812b-ring-12", "5V", 0.72),
@@ -310,6 +311,25 @@ def test_an_irf520_at_5_volts_is_a_bad_switch(run: Run) -> None:
 def test_module_supply_current(run: Run, part: str, supply: str, amps: float) -> None:
     c = build({"PS1": "5 V", "U1": part}, {"5V": f"PS1.V+ U1.{supply}", "GND": "PS1.V- U1.GND"})
     assert last(run(c), f"I(U1.{supply})") == pytest.approx(amps, rel=0.02)
+
+
+def test_the_outputs_of_a_shift_register() -> None:
+    """The typical voltages of the datasheet at 4.5 V and 6 mA, and an output that turns off."""
+    nets = {
+        "5V": "PS1.V+ U1.VCC U1.SRCLR R2.1", "GND": "PS1.V- U1.GND U1.OE R1.2 R3.2",
+        "A": "U1.QA R1.1", "B": "U1.QB R2.2", "C": "U1.QC R3.1",
+    }  # fmt: skip
+    c = build(
+        {"PS1": "4.5 V", "U1": "sn74hc595n", "R1": "717 ohm", "R2": "717 ohm", "R3": "10 kohm"},
+        nets,
+    )
+    does = [Stimulus(ref="U1", pin="QA", kind="high"), Stimulus(ref="U1", pin="QB", kind="low")]
+    waves = simulate(c, Analysis(stop_time=q("1 ms"), stimuli=does))
+    assert last(waves, "V(A)") == pytest.approx(4.3, abs=0.01)
+    assert last(waves, "V(B)") == pytest.approx(0.2, abs=0.01)  # 0.17 V typical; the larger resistance counts
+    assert last(waves, "V(C)") == pytest.approx(0, abs=0.01)
+    assert last(waves, "I(U1.VCC)") == pytest.approx(0.006 + 80e-6, rel=0.02)
+    assert {x.id for x in controls(c, {}) if x.kind == "pin"} == {"U1.QA", "U1.QB", "U1.QC"}
 
 
 def test_a_keypad_is_open(run: Run) -> None:

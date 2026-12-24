@@ -28,9 +28,12 @@ export class Buses {
    * `parts`: [{ ref, chip, address, pins: { din, clk, cs }, from, supply: [low, high], clock }], where `from` is the part whose
    * output leads to `din`. Parts with signals of their own have `lines` instead of `pins`: { name: [pin, held] }, where a resistor
    * holds `held` lines high. `supply` is null for parts that need none, and `settings` are for the chip.
+   * `outputs` gives the number of each output pin that leads somewhere, and `inputs` the pins of which only the level counts:
+   * { name: [pin or null, level without it] }.
    * `states` holds what each pin of the board does, `reads(pin)` what the circuit does to it, and `put(pin, high)` sets what it reads.
+   * `told(number, state)` hears of each change of an output: 0 low, 1 high, 2 open.
    */
-  constructor({ cpu, hz, twi, spi, states, reads, put, parts }) {
+  constructor({ cpu, hz, twi, spi, states, reads, put, told, parts }) {
     Object.assign(this, { cpu, hz, states, reads, put })
     this.now = () => cpu.cycles / hz
     /** The lines at each pin, and the level that each of these pins has now. */
@@ -40,6 +43,13 @@ export class Buses {
       const chip = new DEVICES[q.chip](this.now, { ...q.settings, ref: q.ref })
       if (q.clock !== undefined && q.clock !== null) chip.clock = q.clock
       const p = { ...q, chip, calls: 0, answers: 0, bytes: 0, bits: 0, waiting: false, last: '', at: -1, epoch: 0, round: 0, known: {}, driven: {} }
+      const shown = {}
+      chip.output = (name, state) => {
+        if (q.outputs?.[name] === undefined || (shown[name] ?? 2) === state) return
+        shown[name] = state
+        told(q.outputs[name], state)
+      }
+      chip.at = (time, act) => this.later(time, p, act)
       if (q.lines) this.wire(p)
       return p
     })
@@ -120,7 +130,6 @@ export class Buses {
       p.driven[line] = level
       if (p.lines[line]) this.settle(p.lines[line][0])
     }
-    p.chip.at = (time, act) => this.later(time, p, act)
     p.chip.tie = (lines) => {
       const old = p.tied
       const pins = lines?.map((line) => p.lines[line]?.[0])
@@ -175,6 +184,7 @@ export class Buses {
   /** A pin of the board now does something else. */
   moved(pin, state, before) {
     if (this.wires.has(pin)) this.settleWith(pin)
+    for (const p of this.parts) for (const [name, [from]] of Object.entries(p.inputs ?? {})) if (from === pin) this.hear(p, name)
     if (state === before || (state >= 2 && before >= 2)) return
     if (state === 1) {
       const group = this.onSpi.filter((p) => p.pins.clk === pin)
@@ -186,6 +196,16 @@ export class Buses {
       p.chip.select(state === 1)
       this.look(p)
     }
+  }
+
+  /** Tell a part the level of one of its `inputs`. If the board lets go, a wire or a resistor decides. */
+  hear(p, name) {
+    const [pin, rest] = p.inputs[name]
+    const state = pin === null ? 2 : this.states[pin]
+    const high = state === 2 ? rest : state > 0
+    if (p.chip.inputs[name] === high) return
+    p.chip.inputs[name] = high
+    if (p.chip.powered) p.chip.input(name)
   }
 
   // --- Power, measured values and pictures ---
@@ -231,7 +251,9 @@ export class Buses {
       p.driven = {}
       p.tied = null
       p.known = Object.fromEntries(Object.keys(p.chip.values).map((name) => [name, p.chip.value(name)])) // `reset` looks at them
+      for (const name of Object.keys(p.inputs ?? {})) this.hear(p, name)
       p.chip.setPower(on)
+      if (!on) for (const name of Object.keys(p.outputs ?? {})) p.chip.output(name, 2)
       if (p.lines) for (const [pin] of Object.values(p.lines)) this.settle(pin)
     }
     this.look(p)
