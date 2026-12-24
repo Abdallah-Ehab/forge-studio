@@ -252,10 +252,10 @@ def _problems(board: Board, copper: CopperReport) -> list[BoardProblem]:
         )
         for m in missing_parts(board)
     ]  # fmt: skip
-    out += [BoardProblem(severity="error", text=f"{s} touch each other.") for s in copper.shorts]
+    out += [BoardProblem(severity="error", text=f"The copper of {s} touches.") for s in copper.shorts]
     out += [
         BoardProblem(
-            severity="error", text=f"{a or 'Loose copper'} and {b or 'loose copper'} are too close together."
+            severity="error", text=f"The copper of {a or 'a pin'} and {b or 'a pin'} is too close together."
         )
         for a, b in copper.tight
     ]

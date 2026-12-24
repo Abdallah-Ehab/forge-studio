@@ -1,11 +1,11 @@
 import { useUi } from '@/state/ui'
 import { Segmented } from './ui'
 
-/** Switches the circuit tab between the circuit itself and the recorded simulations of the agent. */
+/** Switches the circuit tab between the circuit itself, recorded simulations of it, and the circuit board made from it. */
 export function CircuitModes() {
   const mode = useUi((s) => s.circuitMode)
   return (
-    <Segmented label="Show" value={mode === 'runs' ? 'runs' : 'edit'} onChange={(circuitMode) => useUi.getState().set({ circuitMode })}
-      options={[{ value: 'edit', label: 'Build and try' }, { value: 'runs', label: 'Recordings' }]} />
+    <Segmented label="Show" value={mode === 'design' ? 'edit' : mode} onChange={(circuitMode) => useUi.getState().set({ circuitMode })}
+      options={[{ value: 'edit', label: 'Build and try' }, { value: 'runs', label: 'Recordings' }, { value: 'board', label: 'Board' }]} />
   )
 }

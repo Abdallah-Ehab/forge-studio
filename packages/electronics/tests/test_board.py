@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from forge_core.schemas import Circuit
+from forge_core.schemas import Circuit, Params
 from forge_core.units import q
 from forge_electronics.board import (
     RULES,
@@ -75,7 +75,7 @@ def traffic_light() -> Circuit:
 
 def motor_driver() -> Circuit:
     c = Circuit()
-    supply = {"output_voltage": q("7.5 V"), "max_current": q("3 A")}
+    supply: Params = {"output_voltage": q("7.5 V"), "max_current": q("3 A")}
     add_component(c, "generic-dc-source", "PS1", params=supply)
     add_component(c, "arduino-nano", "U1")
     add_component(c, "pololu-drv8833-carrier", "U2")

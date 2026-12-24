@@ -7,6 +7,7 @@ const CONTENTS = [
   { id: 'print', label: '3D printing', hint: 'One STL file for each printed part' },
   { id: 'cad', label: 'CAD', hint: 'STEP files of every part, and the whole assembly' },
   { id: 'circuit', label: 'Circuit', hint: 'A KiCad project' },
+  { id: 'board', label: 'Circuit board', hint: 'Files for a board maker and drawings to print, if you made a board' },
   { id: 'code', label: 'Code', hint: 'The program of each microcontroller, for the Arduino IDE' },
   { id: 'parts_list', label: 'Parts list', hint: 'What to buy and what to make, as a spreadsheet' },
   { id: 'guide', label: 'Build guide', hint: 'How to build it step by step, as a page to print' },

@@ -4,7 +4,7 @@ Produce what the user needs to build the approved design. There is no gate after
 closed: if you find a design error now, tell the user which gate has to be reopened.
 
 1. Call `outputs_export`. It packs everything into one ZIP: STL files for 3D printing, STEP files, the KiCad project,
-   the code and a parts list. Pass on what its `notes` say was left out.
+   the circuit board if there is one, the code and a parts list. Pass on what its `notes` say was left out.
 2. Check the printed parts with `print_check_parts`:
    - It needs a printer and a material. If none is chosen, ask the user which they have with `question_ask`. Offer what
      `print_list_profiles` knows, then record the answer with `print_choose_profiles`. For another printer, ask for its
@@ -19,7 +19,9 @@ closed: if you find a design error now, tell the user which gate has to be reope
      Then repeat `assembly_check_interference`, `fasten_check` and the simulations. `print_join_part` undoes it.
    - `print_arrange_beds` lays the printed parts out on the bed and writes one 3MF file per bed. The same button is in the **Print** tab.
 3. Read the parts list's facts with `circuit_get` and `assembly_get`. Point out every `unverified` part.
-4. Make the build guide with `outputs_build_guide`: what to buy and print, each assembly step with a picture, every wire, and the first
+4. If the user wants a circuit board, make it with `board_make`, as the electronics page describes, and check it with
+   `board_check` before you export.
+5. Make the build guide with `outputs_build_guide`: what to buy and print, each assembly step with a picture, every wire, and the first
    test. Read it as if you had to build it. Forge takes the order from the joints, so it can't see whether a screwdriver still reaches a
    screw, or whether a wire has to go in before a lid. Tell the user about such places. The user has the guide in the **Build guide** tab.
 

@@ -89,6 +89,32 @@ them about it when the code works, and what to try. Forge has ready-made circuit
 - The sensors here have no noise. Parts on a serial line, I2C on other pins, and the alarm pin of the clock aren't imitated.
   The graphs don't show the pulses of the buses. Say so if the user relies on them.
 
+## Circuit board
+
+If the user wants a real board instead of a breadboard, make one when the circuit works. It is possible at any stage, changes
+nothing in the circuit, and is never evidence for a gate. The user can do all of it in the **Board** view of the **Circuit** tab.
+
+1. `board_make` gives every part a footprint and a place. Without a size, the board gets as large as it needs. Ask first whether they
+   will order the board or etch it at home (`rules`), and what size or case it has to fit. Motors, supplies and switches outside the
+   board get a terminal or header for their wires.
+2. Read the result. It names every part that Forge knows no footprint for: with `board_edit`, put it on with a place for its wires, or
+   leave it out with a reason. Never guess a footprint. Pass on the `notes` of the parts, because sizes of
+   generic parts are only typical ones. In `nets`, look at the currents: they are worst-case estimates, and set the width of the
+   tracks. Correct one with the operation `current` if you know better.
+3. Move parts with `board_edit` if the user needs a connector on a certain side. What was moved by hand stays there. `board_arrange`
+   places the others again.
+4. `board_route` draws the tracks. If `missing` isn't empty, make the board larger or move parts apart, and route again. Never call a
+   board finished while something is missing.
+5. `board_check` compares the copper with the circuit and runs KiCad's design rules check, if KiCad is installed. What
+   says "not checked" hasn't passed. Repair every problem and check again.
+6. `board_export` makes a ZIP for a board maker, or drawings to print. It orders nothing. Don't upload a design anywhere yourself.
+
+After a change of the circuit, the board is `stale`. Call `board_make` again: parts and tracks that still fit are kept. Then route with
+`only_missing` and check.
+
+Say what isn't checked: noise, heat, impedance, high voltage and radio interference. A person who knows circuit boards should look at
+it before it's ordered. Forge refuses boards for more than 60 V. For mains voltage, use a finished, certified supply outside the board.
+
 ## Gate G2
 
 Every requirement tagged `electrical` needs a check in a passing SPICE run made with the current circuit. Changing the

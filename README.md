@@ -18,7 +18,7 @@ Forge runs on Linux. It has been tested on Arch only; reports from other distrib
 | ngspice, with its shared library | circuit simulation |
 | bubblewrap | running the agent's scripts and code safely |
 | [arduino-cli](https://arduino.github.io/arduino-cli) (optional) | checking and running Arduino code |
-| KiCad (optional) | checking exported schematics |
+| KiCad (optional) | checking schematics and circuit boards, and making the files for a board maker |
 
 On Arch Linux:
 
@@ -129,8 +129,9 @@ you approve it. The project then has two approvals instead of four, and no 3D ta
 
 **A circuit in a case.** Forge builds a printed box with a lid around your boards, and checks that everything fits, that you can reach
 every connector, switch and knob, and that the lid closes. The lid is held by screws, or by hooks that
-snap into slots in the walls. It needs the real dimensions of your boards, so the agent may ask you to
-measure them. Heat and strength aren't checked, and Forge can't design a circuit board.
+snap into slots in the walls. It needs the real dimensions of your boards, so the agent may ask you to measure them. If Forge made the
+circuit board, it knows where its holes and connectors are, but you still have to measure how high the parts are. Heat and strength
+aren't checked.
 
 **Only 3D parts**, such as a watch, a bracket or something you turn by hand. There is no circuit and no motor, so Forge measures the 3D
 model instead: sizes, holes, gaps and mass, and whether parts overlap when you move them. The card lists the requirements that
@@ -147,7 +148,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | Tab | Shows |
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
-| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent |
+| Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent. **Board** makes a circuit board from it |
 | Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. For the Arduino Uno and Nano, **Check code** finds mistakes and **Run code** runs it together with your circuit, if you installed `arduino-cli`. Other boards only have the editor |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions, or point at a place and ask for a change |
@@ -193,6 +194,24 @@ wheel zooms.
 
 **Replay session** steps through everything that happened.
 
+## Make a circuit board
+
+Open the **Circuit** tab and choose **Board**. Forge puts every part of your circuit on a board: connectors at the edge, small parts next to
+the chip they belong to. Motors, supplies and other parts outside the board get a terminal for their wires.
+
+1. Drag the parts where you want them, or use the arrow keys, and set the size. Yellow lines show what still has to be connected.
+2. **Route** draws the copper tracks on both sides. Tracks that carry more current get wider. Forge says which connections it couldn't make;
+   a larger board often helps.
+3. **Check** follows the finished copper and compares it with your circuit. If KiCad is installed, it also runs KiCad's design rules check.
+4. **Download** gives you a ZIP to upload to a board maker (this needs KiCad), or drawings to print at real size if you etch the board
+   yourself. You can also open the board in KiCad: it is in the KiCad project of **Download files**.
+
+If you change the circuit later, the board tells you and takes over what is new.
+
+Every footprint comes with a link to the drawing it was taken from. Generic parts, such as capacitors, have typical sizes, so compare them
+with the parts you have. Forge doesn't check noise, heat or radio interference. Let somebody who knows circuit boards look at your board
+before you order it. Forge makes no boards for more than 60 V, and never for mains voltage.
+
 ## Print the parts
 
 Open the **Print** tab when the project has 3D parts. First choose your printer and material: Forge never assumes them. If yours isn't
@@ -227,7 +246,8 @@ Click **Download files** at the top. Forge makes these itself, so it doesn't mat
 |---|---|
 | 3D printing | one STL file for each printed part, in millimetres |
 | CAD | STEP files of every part, and the whole assembly as GLB |
-| Circuit | a KiCad project with the schematic |
+| Circuit | a KiCad project with the schematic, and the board if you made one |
+| Circuit board | Gerber and drill files for a board maker, and drawings to print |
 | Code | an Arduino sketch for each microcontroller |
 | Parts list | a spreadsheet of what to buy and what to make |
 

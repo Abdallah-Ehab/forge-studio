@@ -299,7 +299,8 @@ def _anneal(
         if change <= 0 or dice.random() < math.exp(-change / heat):
             now += change
             if now < best - 1e-6:
-                best, saved = now, [(i.part.x, i.part.y, i.part.rotation) for i in table.items]
+                best = now
+                saved = [(i.part.x, i.part.y, i.part.rotation) for i in table.items]
         else:
             for p, x, y, rotation in was:
                 p.x, p.y, p.rotation = x, y, rotation

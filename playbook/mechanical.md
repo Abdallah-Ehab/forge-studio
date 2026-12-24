@@ -48,6 +48,7 @@ In a `case` project:
 
 1. **Get real dimensions** of every board: size, thickness, mounting holes, and place and size of its connectors, switches, knobs and
    LEDs. Read them from the supplier's drawing, or ask the user to measure them. Put that in `source`. Never guess.
+   `board_describe_case` describes a circuit board made in Forge in this form. It only needs the heights of the parts.
 2. **Build** with `case_create`. Say for every item from which side it must be reached or seen. A component that isn't in the case,
    such as a wall supply, goes in `outside` with the reason.
 3. **Check** with `case_check`, and with `assembly_check_interference`. If a check fails, change the contents or the style and build

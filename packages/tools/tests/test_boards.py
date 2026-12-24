@@ -10,9 +10,12 @@ from forge_core.errors import Conflict, NotFound, ValidationFailed
 from forge_core.schemas import Actor, Circuit
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
+from forge_electronics.board_route import route
 from forge_electronics.circuit import add_component
 from forge_electronics.reference import rail, wire
+from forge_mechanical.enclosure import CaseContents, CaseStyle, plan_case
 from forge_tools import boards
+from forge_tools.cases import listing_problems
 from forge_tools.registry import ToolContext, call_tool
 
 KICAD = shutil.which("kicad-cli") is not None
@@ -231,14 +234,14 @@ def test_stop_and_cancel(made: ProjectStore) -> None:
     with pytest.raises(Exception, match="cancelled"):
         call_tool("board_route", {}, ToolContext(Workspace(made.root.parent), made.id, cancel=cancel))
     assert boards._path(made).read_text() == before
-    real = boards.route
+    real = route
 
     def stopping(board: Any, **options: Any) -> Any:
         call(made, "board_stop")
         return real(board, **options)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(boards, "route", stopping)
+        patch.setattr("forge_tools.boards.route", stopping)
         out = call(made, "board_route")
     assert out["stopped"] == "it was stopped"
     assert call(made, "board_route")["stopped"] == ""  # an old request doesn't count
@@ -248,7 +251,7 @@ def test_stop_and_cancel(made: ProjectStore) -> None:
         return real(board, **options)
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(boards, "route", changing)
+        patch.setattr("forge_tools.boards.route", changing)
         with pytest.raises(Conflict):
             call(made, "board_route")
 
@@ -263,6 +266,11 @@ def test_a_case_for_the_board(made: ProjectStore) -> None:
     assert items["sw1"]["opening"] == "top" and items["ps1"]["opening"] in ("left", "right", "front", "back")
     side, axis = items["ps1"]["opening"], "x" if items["ps1"]["opening"] in ("left", "right") else "y"
     assert (items["ps1"][axis]["value"] > 0) == (side in ("right", "back"))
+    # case_create can work with it as it is.
+    contents = CaseContents.model_validate({"boards": [case]})
+    assert listing_problems(made, contents)[0] == []
+    plan = plan_case(contents, CaseStyle())
+    assert plan.outside_size[0] > 40 and len(plan.scripts) == 3
 
 
 def test_calls_that_repeat_are_not_logged(made: ProjectStore) -> None:

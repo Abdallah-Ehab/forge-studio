@@ -56,7 +56,7 @@ function follow(events: ForgeEvent[]): void {
     if (!tab) continue
     const ui = useUi.getState()
     if (e.type === 'sim.started') ui.set(tab === 'circuit' ? { tab, circuitMode: 'runs', spiceRun: e.data.run_id } : { tab, motionRun: e.data.run_id })
-    else ui.set(tab === 'circuit' ? { tab, circuitMode: 'edit' } : { tab })
+    else ui.set(tab === 'circuit' ? { tab, circuitMode: e.type === 'board.changed' ? 'board' : 'edit' } : { tab })
     return
   }
 }
