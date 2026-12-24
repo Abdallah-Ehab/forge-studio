@@ -38,6 +38,7 @@ TOOL_MODULES = (
     "outputs",
     "bench",
     "whatif",
+    "battery",
     "boards",
     "breadboards",
     "assess",

@@ -147,6 +147,7 @@ class Analysis(Model):
         return 0.0
 
 
+BOARD_REGULATOR_A = 0.005  # what the regulator on an Arduino uses itself
 MIN_GAP_S = 2e-5
 """Changes need this much time between them, because each one is a short ramp."""
 
@@ -593,7 +594,7 @@ class Builder:
                     f"{instance.ref}: its regulator is assumed to limit at 1.5 times the rated current"
                 )
             pico = part.id == "raspberry-pi-pico"
-            drop, own = (0.1, 0.001) if pico else (1.3, 0.005)
+            drop, own = (0.1, 0.001) if pico else (1.3, BOARD_REGULATOR_A)
             self.lines.append(
                 f"x_{name}_reg {nodes[str(input_pin)]} {ground} {rail} forge_ldo"
                 f" VNOM={_num(volts)} VDROP={_num(drop)} ILIM={_num(limit)} IQ={_num(own)}"

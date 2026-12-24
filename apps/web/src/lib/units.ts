@@ -23,7 +23,7 @@ export function si(v: number, unit: string, digits = 3): string {
 }
 
 const PRETTY: Record<string, string> = {
-  'N*m': 'N·m', 'mN*m': 'mN·m', 'kg*cm': 'kg·cm', ohm: 'Ω', kohm: 'kΩ', degree: '°', deg: '°', 'deg/s': '°/s', 'degree/s': '°/s',
+  'N*m': 'N·m', 'mN*m': 'mN·m', 'kg*cm': 'kg·cm', 'mA*h': 'mAh', ohm: 'Ω', kohm: 'kΩ', degree: '°', deg: '°', 'deg/s': '°/s', 'degree/s': '°/s',
   'degree/second': '°/s', 'cm^3': 'cm³', 'mm^3': 'mm³', 'mm**3': 'mm³', uF: 'µF', dimensionless: '', degC: '°C', percent: '%', lx: 'lx',
 }
 export function prettyUnit(u: string): string {

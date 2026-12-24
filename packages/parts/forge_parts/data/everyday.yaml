@@ -9,6 +9,7 @@
   params:
     output_voltage: !q 9 V
     internal_resistance: !q 1.7 ohm
+    capacity: !q 600 mA*h
     supply_kind: source
   pins: &battery [V+ power_out, V- ground]
   spice: &cell
@@ -21,6 +22,7 @@
   datasheet_url: https://data.energizer.com/pdfs/522.pdf
   notes:
     - "Unverified: 1.7 ohm is a usual value for a fresh one, but wasn't confirmed. The voltage is Energizer's."
+    - "capacity is for 10 mA. At 50 mA it gives about 440 mAh, and less than that to a device that needs 7 V."
     - "Energizer's tests go up to 50 mA. Motors, servos and LED strips need stronger batteries, such as 4 x AA."
     - &empty "Assumed: a fresh battery that never gets weaker. Move its voltage down to see what an old one does."
 - &aa2
@@ -31,6 +33,7 @@
   params:
     output_voltage: !q 3 V
     internal_resistance: !q 0.45 ohm
+    capacity: !q 3000 mA*h
     supply_kind: source
   pins: *battery
   spice: *cell
@@ -39,20 +42,22 @@
   source_urls: [https://data.energizer.com/pdfs/alkaline_appman.pdf]
   notes:
     - &aacell "Energizer gives 1.5 V and 0.15 to 0.3 ohm for a fresh E91 cell. The middle is used for each cell; the holder and its wires aren't counted."
+    - &aacharge "capacity is for 25 mA, down to 0.8 V in each cell. At 500 mA it gives less than half. Cells in a row don't add up."
     - *empty
 - <<: *aa2
   id: battery-3xaa
   name: Battery holder 3 x AA (4.5 V)
   description: Three alkaline AA cells in a row, 4.5 V.
-  params: {output_voltage: !q 4.5 V, internal_resistance: !q 0.675 ohm, supply_kind: source}
+  params: {output_voltage: !q 4.5 V, internal_resistance: !q 0.675 ohm, capacity: !q 3000 mA*h, supply_kind: source}
 - <<: *aa2
   id: battery-4xaa
   name: Battery holder 4 x AA (6 V)
   description: Four alkaline AA cells in a row, 6 V. Good for small motors and servos.
-  params: {output_voltage: !q 6 V, internal_resistance: !q 0.9 ohm, supply_kind: source}
+  params: {output_voltage: !q 6 V, internal_resistance: !q 0.9 ohm, capacity: !q 3000 mA*h, supply_kind: source}
   notes:
     - *aacell
     - "Four rechargeable NiMH cells give 4.8 V instead: set output_voltage."
+    - *aacharge
     - *empty
 - id: battery-18650-samsung-25r
   category: power
@@ -70,6 +75,7 @@
   spice: *cell
   verification: verified
   datasheet_url: https://www.powerstream.com/p/INR18650-25R-datasheet.pdf
+  source_urls: [https://batteryuniversity.com/article/bu-802b-what-does-elevated-self-discharge-do]
   notes:
     - "It has 4.2 V when full, 3.6 V most of the time, and is empty at 2.5 V. Its resistance is the measured mean for direct current."
     - "Danger: a short circuit can start a fire. Use a holder with a protection circuit and a real lithium charger. Other cells allow far less than 20 A."
@@ -89,7 +95,9 @@
   spice: *cell
   verification: verified
   datasheet_url: https://data.energizer.com/pdfs/cr2032.pdf
-  source_urls: [https://conrad.ba/download/668]
+  source_urls:
+    - https://conrad.ba/download/668
+    - https://data.energizer.com/wp-content/uploads/2026/05/Lithium-Coin-app-manual-0526.pdf
   notes:
     - "internal_resistance is read from Energizer's chart for a fresh cell. It rises to over 100 ohm when the cell is nearly empty."
     - "The maker tests it with 0.19 mA, and pulses of 6.8 mA. An Arduino empties it within hours."

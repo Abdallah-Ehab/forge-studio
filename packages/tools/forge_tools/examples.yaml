@@ -429,6 +429,45 @@
         delay(100);
       }
 
+- id: battery-lamp
+  title: Lamp on a battery
+  level: 2
+  summary: A light that comes on in the dark, on a 9 V battery. It is empty after a few hours. Find out why.
+  tips:
+    - Choose How long will BT1 last? beside the circuit. It is only hours, although the light is small.
+    - Look at what the Arduino itself draws. It is far more than the light.
+    - Choose Add a sleeping phase. Even then the board draws a lot, so it is still only hours.
+    - Run the code, and choose its recording under Current from. That counts what the code really does.
+    - A light with R3 and a switch on three AA cells, without any Arduino, lasts for more than a week. Try it.
+  parts:
+    BT1: {part: battery-9v-block, at: [-34, 0]}
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    R1: {part: photoresistor-gl5528, at: [-20, -8]}
+    R2: {part: resistor-generic, value: 10 kohm, at: [-20, 4]}
+    R3: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+    D1: {part: kingbright-wp7113qwc-d, at: [32, 0]}
+  nets:
+    9V: BT1.V+ U1.VIN
+    5V: U1.5V R1.1
+    LIGHT: R1.2 R2.1 U1.A0
+    PIN9: U1.D9 R3.1
+    LAMP: R3.2 D1.A
+    GND: BT1.V- U1.GND R2.2 D1.K
+  code:
+    U1: |
+      const int LIGHT = A0;        // the more light, the higher the voltage
+      const int LAMP = 9;
+      const int DARK = 400;        // below this number it counts as dark
+
+      void setup() {
+        pinMode(LAMP, OUTPUT);
+      }
+
+      void loop() {
+        digitalWrite(LAMP, analogRead(LIGHT) < DARK);
+        delay(500);                // the chip only waits here: it does not sleep
+      }
+
 - id: lcd-thermometer
   title: Thermometer with letters
   level: 2

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AssessDraft } from '@/components/AssessDraft'
+import { BatteryLife } from '@/components/BatteryLife'
 import { ControlRow } from '@/components/Controls'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
@@ -504,6 +505,7 @@ function LiveBench({ projectId }: { projectId: string }) {
         </section>
         {code && <LiveCodePanel state={code} send={sendText} />}
         {part && <BenchPart projectId={projectId} key={`${part.ref} ${JSON.stringify(part.value)}`} c={part} circuit={circuit} library={parts} edit={edit} />}
+        <BatteryLife projectId={projectId} bench={bench} library={parts} busy={busy} />
         <div role="tablist" aria-label="Side panel" className="flex border-b border-edge text-sm">
           {(['controls', 'parts', 'whatif'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{{ controls: 'Controls', parts: 'Add parts', whatif: 'What if' }[t]}</button>)}
         </div>

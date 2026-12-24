@@ -85,7 +85,10 @@ class Titled(Model):
     )
 
 
-def _record(ctx: ToolContext, kind: str, title: str, inp: Model, result: CalcResult) -> CalcOut:
+def record_calculation(
+    ctx: ToolContext, kind: str, title: str, inp: Model, result: CalcResult, draft: bool = False
+) -> CalcOut:
+    """Keep a calculation as evidence. One with values of the user's `draft` proves nothing."""
     verdict = None
     if result.checks:
         verdict = "pass" if all(c.passed for c in result.checks) else "fail"
@@ -95,7 +98,10 @@ def _record(ctx: ToolContext, kind: str, title: str, inp: Model, result: CalcRes
         kind=SimKind.ENGCALC,
         title=title.strip() or kind,
         inputs_hash=content_hash([kind, inp.model_dump(mode="json", exclude={"title"})]),
-        parameters={k: v for k, v in given.items() if isinstance(v, (Quantity, bool, int, float, str))},
+        parameters={
+            **{k: v for k, v in given.items() if isinstance(v, (Quantity, bool, int, float, str))},
+            **({"draft": True} if draft else {}),
+        },
         status="completed",
         verdict=verdict,
         checks=result.checks,
@@ -117,7 +123,9 @@ def calc_load_torque(ctx: ToolContext, inp: LoadTorqueIn) -> CalcOut:
     """Calculate the peak torque of a rotary load, or the peak force of a linear one, from gravity, friction
     and acceleration, with the speed the move needs. Returns every step with its formula. The result is at
     the joint: gearing and motor choice are separate calculations."""
-    return _record(ctx, f"Load torque ({inp.load.kind})", inp.title, inp.load, engcalc.load_torque(inp.load))
+    return record_calculation(
+        ctx, f"Load torque ({inp.load.kind})", inp.title, inp.load, engcalc.load_torque(inp.load)
+    )
 
 
 class DrivetrainIn(Titled):
@@ -129,7 +137,9 @@ def calc_drivetrain(ctx: ToolContext, inp: DrivetrainIn) -> CalcOut:
     """Calculate a gear, belt, lead screw or rack drive: torque and speed at the motor side, main dimensions,
     tooth or belt load, reflected inertia, and for screws the efficiency and whether they are self-locking.
     It doesn't check tooth strength, wear or shaft bending."""
-    return _record(ctx, f"Drivetrain ({inp.drive.kind})", inp.title, inp.drive, engcalc.drivetrain(inp.drive))
+    return record_calculation(
+        ctx, f"Drivetrain ({inp.drive.kind})", inp.title, inp.drive, engcalc.drivetrain(inp.drive)
+    )
 
 
 class SizeMotorIn(engcalc.MotorSizingIn, Titled):
@@ -161,12 +171,12 @@ def calc_motor_sizing(ctx: ToolContext, inp: SizeMotorIn) -> CalcOut:
     speed with a safety factor. Returns the actual safety factor and the range of gear ratios that would work
     with this motor. It covers one operating point; it doesn't check heating."""
     if inp.component_id is None:
-        return _record(ctx, "Motor sizing", inp.title, inp, engcalc.motor_sizing(inp))
+        return record_calculation(ctx, "Motor sizing", inp.title, inp, engcalc.motor_sizing(inp))
     curve = motor_curve(get_part(inp.component_id), inp.supply_voltage, inp.current_limit)
     found = {"torque_speed_curve": curve.points, "rotor_inertia": inp.rotor_inertia or curve.rotor_inertia}
     result = engcalc.motor_sizing(inp.model_copy(update=found))
     result.assumptions[:0] = curve.assumptions
-    return _record(ctx, f"Motor sizing ({inp.component_id})", inp.title, inp, result)
+    return record_calculation(ctx, f"Motor sizing ({inp.component_id})", inp.title, inp, result)
 
 
 class PowerBudgetToolIn(engcalc.PowerBudgetIn, Titled):
@@ -177,7 +187,7 @@ class PowerBudgetToolIn(engcalc.PowerBudgetIn, Titled):
 def calc_power_budget(ctx: ToolContext, inp: PowerBudgetToolIn) -> CalcOut:
     """Add up the power of all loads, including converter losses, and compare the peak current with the
     supply's rating and a margin."""
-    return _record(ctx, "Power budget", inp.title, inp, engcalc.power_budget(inp))
+    return record_calculation(ctx, "Power budget", inp.title, inp, engcalc.power_budget(inp))
 
 
 class WireGaugeIn(engcalc.WireIn, Titled):
@@ -188,7 +198,7 @@ class WireGaugeIn(engcalc.WireIn, Titled):
 def calc_wire_gauge(ctx: ToolContext, inp: WireGaugeIn) -> CalcOut:
     """Find the thinnest AWG copper wire within a voltage drop and a current density, or check a given one.
     Returns its resistance, voltage drop and heat."""
-    return _record(ctx, "Wire gauge", inp.title, inp, engcalc.wire_gauge(inp))
+    return record_calculation(ctx, "Wire gauge", inp.title, inp, engcalc.wire_gauge(inp))
 
 
 class TemperatureIn(engcalc.HeatIn, Titled):
@@ -199,7 +209,7 @@ class TemperatureIn(engcalc.HeatIn, Titled):
 def calc_heat(ctx: ToolContext, inp: TemperatureIn) -> CalcOut:
     """Calculate the steady temperature of a part from its power loss and thermal resistance, and compare it
     with a limit. It ignores warm-up time and nearby heat sources."""
-    return _record(ctx, "Heat dissipation", inp.title, inp, engcalc.heat(inp))
+    return record_calculation(ctx, "Heat dissipation", inp.title, inp, engcalc.heat(inp))
 
 
 class MotorCurveIn(Model):

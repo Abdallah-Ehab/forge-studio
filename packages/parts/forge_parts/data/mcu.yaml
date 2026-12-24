@@ -88,6 +88,8 @@
     output_resistance_low: !q 40 ohm
     logic_rail_pin: 5V
     supply_input_pin: VIN
+    awake_current: !q 50 mA
+    sleeping_current: !q 34.5 mA
   pins:
     - IOREF power_out JANALOG-2
     - RESET input JANALOG-3
@@ -119,12 +121,14 @@
   spice: {kind: behavioral, name: forge_mcu}
   verification: verified
   datasheet_url: https://docs.arduino.cc/resources/datasheets/A000066-datasheet.pdf
-  source_urls: &avr_sources
-    - https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf
+  source_urls:
+    - &avr_source https://ww1.microchip.com/downloads/en/DeviceDoc/Atmel-7810-Automotive-Microcontrollers-ATmega328P_Datasheet.pdf
+    - https://www.gammon.com.au/power
   notes:
     - "Logic levels (0.6 and 0.3 x VCC at 5 V) and 20 mA drive come from the ATmega328P automotive datasheet, DC characteristics."
     - "Output resistances are derived from VOH >= 4.1 V and VOL <= 0.8 V at 20 mA."
-    - "The board's own supply current isn't in its datasheet, so power budgets leave it out and say so."
+    - "The board's own supply current isn't in its datasheet, so simulations and power budgets leave it out and say so."
+    - "awake_current and sleeping_current were measured by Nick Gammon on one Uno with nothing connected. Asleep, the regulator, the USB chip and the power light still run. Only the battery life counts them."
     - "GND stands for all ground pins. Pads follow the datasheet's connector tables."
     - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A, uses 5 mA and has 10 uF at its output."
 
@@ -137,6 +141,8 @@
   params:
     <<: *avr
     input_voltage_max: !q 15 V
+    awake_current: !q 19 mA
+    sleeping_current: !q 10 mA
   pins:
     - 3V3 power_out A-1
     - A0 bidirectional A-2
@@ -168,11 +174,15 @@
   spice: {kind: behavioral, name: forge_mcu}
   verification: verified
   datasheet_url: https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf
-  source_urls: *avr_sources
+  source_urls:
+    - *avr_source
+    - https://asset.conrad.com/media10/add/160267/c1/-/en/001172623DS01/datablad-1172623-arduino-ag-kort-nano-atmega328.pdf
+    - https://forum.arduino.cc/t/guide-using-arduino-nano-for-battery-powered-projects/402598
   notes:
     - "Logic levels (0.6 and 0.3 x VCC at 5 V) and 20 mA drive come from the ATmega328P automotive datasheet, DC characteristics."
     - "Output resistances are derived from VOH >= 4.1 V and VOL <= 0.8 V at 20 mA."
-    - "The board's own supply current isn't in its datasheet, so power budgets leave it out and say so."
+    - "The board's own supply current isn't in its datasheet, so simulations and power budgets leave it out and say so."
+    - "awake_current is from Arduino's product page. sleeping_current is a measurement by a user of the Arduino forum; other boards had 2 to 18 mA. Only the battery life counts them."
     - "Pads are connector table rows, not physical pin numbers: the datasheet numbers GND and VIN both 12."
     - "Assumed: the on-board regulator drops 1.3 V, supplies up to 0.8 A, uses 5 mA and has 10 uF at its output."
 

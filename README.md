@@ -165,6 +165,10 @@ To see signals move in the Circuit tab, there are three ways:
 - **What if** tries a part or a slider with many values at once and draws what changes. It also tries the worst cases with real parts,
   which are never exact, and says which part matters most.
 
+**How long will BT1 last?** appears beside a circuit with a battery. Forge takes the current that the battery gives now, or in a recording,
+adds what an Arduino itself draws, and looks up how much the battery can give at that current. Add a sleeping phase to see what sleeping
+saves. The answer is a range or an "up to", says what it assumes, and names what uses the most.
+
 **Ask the AI to assess** gets you an opinion on your draft: what is good, wrong or dangerous, and what to change. The built-in agent
 answers in the chat. For an agent in another program, Forge gives you a text to paste there. Your draft stays as it is.
 

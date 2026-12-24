@@ -10,6 +10,7 @@ export function Icon({ name, size = 16, className = '' }: { name: keyof typeof I
   )
 }
 const ICONS = {
+  battery: 'M1.8 5h10.4v6H1.8zM14.2 7v2M4.4 7.2v1.6M7 7.2v1.6',
   mute: 'M2.5 6v4h2.6L8.5 13V3L5.1 6H2.5zM11 6.2l3 3.6M14 6.2l-3 3.6', loud: 'M2.5 6v4h2.6L8.5 13V3L5.1 6H2.5zM10.8 5.8a3 3 0 010 4.4M12.6 4a5.6 5.6 0 010 8',
   check: 'M3 8.5l3.2 3.2L13 4.8', cross: 'M4 4l8 8M12 4l-8 8', warn: 'M8 2.5L14.2 13H1.8L8 2.5zM8 6.5v3M8 11.4v.1',
   play: 'M5 3.2v9.6L12.5 8 5 3.2z', pause: 'M5.5 3.5v9M10.5 3.5v9', back: 'M10.5 3.5L6 8l4.5 4.5M4 3.5v9', next: 'M5.5 3.5L10 8l-4.5 4.5M12 3.5v9',

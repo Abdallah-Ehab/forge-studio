@@ -12,6 +12,8 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 
 1. **Power budget first.** `calc_power_budget` with every load at its worst case, motors at stall current. This sets
    the supply, the regulator and the wire sizes.
+   For a battery, `calc_battery_life` tells how long it lasts. Give it `phases`, such as awake and asleep, and tell the user
+   its warnings and assumptions, not only the hours. An Arduino Uno or Nano draws a lot even while its chip sleeps.
 2. **Choose parts** with `parts_search`, and read each one's limits with `parts_get`. Don't rely on remembered
    datasheet values. If a part is `unverified`, tell the user.
    Prefer parts that have a simulation model: the search results show which do. Without one, this gate can't be
