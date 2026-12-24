@@ -698,6 +698,7 @@ version = "0.1.0"
 source = { editable = "packages/mechanical" }
 dependencies = [
     { name = "build123d" },
+    { name = "fonttools" },
     { name = "forge-core" },
     { name = "forge-parts" },
     { name = "numpy" },
@@ -713,6 +714,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "build123d", specifier = ">=0.15,<0.16" },
+    { name = "fonttools", specifier = ">=4.39" },
     { name = "forge-core", editable = "packages/core" },
     { name = "forge-parts", editable = "packages/parts" },
     { name = "numpy", specifier = ">=2" },

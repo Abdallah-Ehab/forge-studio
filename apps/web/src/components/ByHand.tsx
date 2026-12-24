@@ -48,7 +48,7 @@ interface Generator {
   name: string; title: string; category: string; description: string; simplified: string; default_material: string
   params: { name: string; kind: 'length' | 'angle' | 'number' | 'integer' | 'text'; default: Scalar }[]
 }
-const GROUPS: Record<string, string> = { structure: 'Shapes and brackets', motion: 'Gears, shafts, bearings', fastener: 'Screws, nuts, pins', motor: 'Motors and horns' }
+const GROUPS: Record<string, string> = { structure: 'Shapes and brackets', everyday: 'Wheels, knobs, trays', motion: 'Gears, shafts, bearings', fastener: 'Screws, nuts, pins', motor: 'Motors and horns' }
 const MATERIALS = ['pla', 'petg', 'abs', 'nylon', 'aluminium', 'steel', 'stainless_steel', 'brass', 'acrylic', 'rubber']
 
 /** Adds a ready-made shape and puts it beside what is already there. */

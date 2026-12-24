@@ -4,23 +4,36 @@ import pytest
 from build123d import Axis, Location
 from forge_mechanical.stdlib import (
     GENERATORS,
+    ball,
     belt_loop,
+    box,
     cap_screw,
+    cone,
+    cylinder,
     extrusion,
     gear_centre_distance,
     gear_mesh_angle,
+    gear_rack,
     gt2_pulley,
+    handle,
     hex_nut,
+    hook,
+    knob,
     linear_bearing,
     motor_mount_bracket,
     motor_mount_plate,
+    name_plate,
     plate,
     radial_bearing,
+    rounded_box,
     servo_horn,
     shaft,
     spur_gear,
     stepper_motor,
+    tray,
     u_bracket,
+    wedge,
+    wheel,
 )
 
 
@@ -166,3 +179,75 @@ def test_gt2_pulley_and_belt():
 def test_servo_horn_reach():
     horn = servo_horn(arms=4, arm_length=16, tip_diameter=5)
     assert size(horn)[:2] == pytest.approx([2 * (16 + 2.5)] * 2)
+
+
+# --- Everyday things ------------------------------------------------------------------------------
+
+
+def test_simple_solids():
+    assert cylinder(20, 10).volume == pytest.approx(pi * 100 * 10)
+    assert ball(20).volume == pytest.approx(4 / 3 * pi * 1000)
+    standing = ball(20, flat_diameter=12)
+    assert size(standing) == pytest.approx([20, 20, 18], abs=1e-3)  # the cut is 8 mm below the centre
+    assert standing.bounding_box().min.Z == pytest.approx(0, abs=1e-6)
+    assert cone(20, 0, 30).volume == pytest.approx(pi * 100 * 30 / 3)
+    ramp = wedge(40, 20, 10)
+    assert ramp.volume == pytest.approx(40 * 20 * 10 / 2) and size(ramp) == pytest.approx([40, 20, 10])
+    assert ramp.center().X > 0  # it rises along +X
+    assert size(rounded_box(40, 30, 20, 3)) == pytest.approx([40, 30, 20])
+
+
+def test_tray_has_equal_spaces():
+    made = tray(100, 60, 20, wall=2, floor=2, columns=3, rows=2, corner_radius=0)
+    space_x, space_y = (100 - 4 * 2) / 3, (60 - 3 * 2) / 2
+    assert made.volume == pytest.approx(100 * 60 * 20 - 6 * space_x * space_y * 18)
+    with pytest.raises(ValueError, match="narrower"):
+        tray(30, 30, columns=12)
+
+
+def test_a_d_shaped_shaft_fits_and_cannot_turn():
+    cut = box(3, 3, 12).moved(Location((1.0 + 1.5, 0, 0)))  # 2.5 mm from the flat to the round side
+    rod = shaft(3, 12) - cut
+    part = wheel(shaft_diameter=3.2, flat=2.7)
+    assert overlap(rod, part) == pytest.approx(0, abs=1e-6)
+    assert overlap(rod.rotate(Axis.Z, 40), part) > 0.1
+    turning = knob(shaft_diameter=6.2, flat=0)
+    assert overlap(shaft(6, 10), turning) == pytest.approx(0, abs=1e-6)
+    with pytest.raises(ValueError, match="flat"):
+        wheel(shaft_diameter=3.2, flat=1)
+
+
+def test_handle_and_hook_take_screws():
+    grip = handle(100, 35, 10, 12, hole_diameter=4.4)
+    assert size(grip) == pytest.approx([100, 12, 35])
+    assert overlap(shaft(4, 60).moved(Location((40, 0, -5))), grip) == pytest.approx(0, abs=1e-6)
+    wall = hook(20, 60, 30, 6, hole_diameter=4.4)
+    assert size(wall) == pytest.approx([30, 60, 20])
+    screw = shaft(4, 20).rotate(Axis.Y, 90).moved(Location((-5, 60 - 6.6, 10)))
+    assert overlap(screw, wall) == pytest.approx(0, abs=1e-6)
+
+
+def test_name_plate_says_what_it_should():
+    plain, named = name_plate("I", 80, 25, 3, 1), name_plate("HELLO", 80, 25, 3, 1)
+    assert size(named) == pytest.approx([80, 25, 4])
+    assert named.volume > plain.volume > 80 * 25 * 3 - 30
+    assert name_plate("HELLO", hole_diameter=4).volume < name_plate("HELLO").volume
+    assert name_plate("Zoë Groß").is_valid
+    with pytest.raises(ValueError, match="电"):
+        name_plate("电 ok")
+    with pytest.raises(ValueError, match="letters"):
+        name_plate("   ")
+
+
+@pytest.mark.parametrize("teeth", [20, 32])
+def test_a_gear_runs_along_a_rack(teeth: int):
+    module, track = 1.0, gear_rack(1, 30, 8)
+    gear = spur_gear(module, teeth, width=8).rotate(Axis.Z, -90)  # with a tooth towards -Y
+    axis = module * teeth / 2
+    turned = 7.0  # degrees; the gear rolls, so it moves along by as much as its pitch circle turns
+    for angle in (0.0, turned):
+        along = axis * angle * pi / 180
+        rolled = gear.rotate(Axis.Z, angle).moved(Location((-along, axis, 0)))
+        assert overlap(rolled, track) < 0.02
+        assert overlap(rolled.moved(Location((0, -0.3, 0))), track) > 0.5  # so it was close
+    assert overlap(gear.moved(Location((pi / 2, axis, 0))), track) > 5  # tooth on tooth

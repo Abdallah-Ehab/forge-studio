@@ -8,6 +8,7 @@ dependencies = [
     "forge-parts",
     "build123d>=0.15,<0.16",
     "numpy>=2",
+    "fonttools>=4.39",
     "pillow>=11",
     "scipy>=1.14",
 ]

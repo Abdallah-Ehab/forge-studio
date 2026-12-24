@@ -93,6 +93,39 @@ test('projects are renamed and put away, and nothing is lost', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Bedroom lamp' })).toBeVisible()
 })
 
+test.describe('everyday things', () => {
+  test.use({ allowErrors: [/status of 4\d\d/] }) // a refused name plate
+
+  test('a name plate with your own words', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto(BASE)
+    await page.getByLabel('Project name').fill('Workshop')
+    await page.getByRole('button', { name: 'Create project' }).click()
+    await openTab(page, '3D model')
+    await page.getByRole('button', { name: 'Start by hand' }).click()
+    const form = page.getByRole('form', { name: 'Add a part' })
+    const parts = page.getByRole('list', { name: 'Parts' })
+    const add = async (shape: string, values: Record<string, string>) => {
+      await page.getByRole('button', { name: 'Add a part…' }).click()
+      await form.getByLabel('Shape').selectOption(shape)
+      for (const [label, value] of Object.entries(values)) await form.getByLabel(label).fill(value)
+      await form.getByRole('button', { name: 'Add it' }).click()
+    }
+    await add('name_plate', { Text: '电' })
+    await expect(form.getByRole('alert')).toContainText('there are no letters for 电')
+    await form.getByLabel('Text').fill('Zoë’s lab')
+    await form.getByLabel('Hole diameter').fill('5')
+    await form.getByRole('button', { name: 'Add it' }).click()
+    await expect(parts.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 })
+    for (const [n, shape] of ['tray', 'wheel', 'knob', 'handle'].entries()) {
+      await add(shape, shape === 'tray' ? { Columns: '3', Rows: '2' } : {})
+      await expect(parts.getByRole('listitem')).toHaveCount(n + 2, { timeout: 30_000 })
+    }
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: 'test-results/everyday.png' })
+  })
+})
+
 test('a person puts 3D parts together without any agent', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto(BASE)
@@ -104,7 +137,7 @@ test('a person puts 3D parts together without any agent', async ({ page }) => {
   await page.getByRole('button', { name: 'Start by hand' }).click()
   await page.getByRole('button', { name: 'Add a part…' }).click()
   const form = page.getByRole('form', { name: 'Add a part' })
-  await form.getByLabel('Name').fill('Wall plate')
+  await form.getByLabel('Name', { exact: true }).fill('Wall plate')
   await form.getByLabel('Length').fill('80')
   await form.getByLabel('Width').fill('40')
   await form.getByLabel('Height').fill('6')
@@ -146,7 +179,7 @@ test('a person puts 3D parts together without any agent', async ({ page }) => {
   await parts.getByRole('button', { name: 'Shaft or rod' }).first().click()
   await place.getByRole('button', { name: 'Remove' }).click()
   await page.getByRole('button', { name: 'Add a part…' }).click()
-  await form.getByLabel('Name').fill('Block')
+  await form.getByLabel('Name', { exact: true }).fill('Block')
   for (const [label, value] of [['Length', '40'], ['Width', '40'], ['Height', '20']] as const) await form.getByLabel(label).fill(value)
   await form.getByRole('button', { name: 'Add it' }).click()
   await expect(parts.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })

@@ -6,8 +6,8 @@ Build the parts, assemble them, and prove that every driven joint does its job.
 
 1. **Fix the interfaces first**: motor faces, shafts, bearings, screws, the payload mount. Take the dimensions from
    the parts library with `parts_get`.
-2. **Make parts** with `cad_create_part`. Look in `cad_list_generators` first: gears, bearings, motor envelopes,
-   brackets and fasteners already exist. Write a script only for the shapes that are special to this design, and make
+2. **Make parts** with `cad_create_part`. Look in `cad_list_generators` first: gears and racks, bearings, motor envelopes,
+   brackets, fasteners, trays, wheels, knobs, handles, hooks and name plates already exist. Write a script only for the shapes that are special to this design, and make
    every dimension a parameter, so that a later change is `cad_update_part` and not a rewrite.
    - Give the parameters names that a person understands, such as "wall_thickness", and pass each length and angle with
      its unit. The user can change them in the 3D tab. A part without parameters can't be changed there.
