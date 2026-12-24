@@ -56,6 +56,26 @@ def test_every_board_has_pins_in_code() -> None:
     assert [esp.in_code(p) for p in ("IO25", "VP", "D2", "3V3", "GND")] == ["25", "36", None, None, None]
 
 
+def test_parts_on_a_bus_are_told_with_their_mistakes(store: ProjectStore) -> None:
+    call(store, "bench_open")
+    parts = {"arduino-uno-r3": 0, "oled-ssd1306-128x64-generic": 20, "adafruit-3013": 40}
+    call(
+        store,
+        "bench_edit",
+        operations=[{"op": "add", "part_id": p, "x": x, "y": 0} for p, x in parts.items()],
+    )
+    wires = "U1.5V DS1.VCC U1.A4 DS1.SDA U1.A5 DS1.SCL U1.5V U2.VIN".split()
+    joined = [{"op": "connect", "a": a, "b": b} for a, b in zip(wires[::2], wires[1::2], strict=True)]
+    grounds = [{"op": "ground", "pin": f"{ref}.GND"} for ref in ("U1", "DS1", "U2")]
+    call(store, "bench_edit", operations=[*joined[:3], *grounds, joined[3]])
+    (board,) = call(store, "firmware_get")["boards"]
+    display, clock = board["bus_parts"]
+    assert (display["address"], display["problem"], clock["clock"]) == ("0x3C", None, True)
+    assert "SDA is not connected to U1" in clock["problem"]
+    assert "const byte DS1_ADDRESS = 0x3C;" in board["starter"] and "Wire.begin();" in board["starter"]
+    assert "U2_ADDRESS" not in board["starter"] and "A4;" not in board["starter"]
+
+
 def test_pins_and_starter_come_from_the_circuit(store: ProjectStore) -> None:
     assert call(store, "firmware_get") == {"boards": []}
     with store.edit_circuit() as circuit:

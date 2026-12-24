@@ -7,6 +7,10 @@ other's result: the circuit needs the outputs of the code, and the code reads vo
   the whole run, until the readings don't change any more.
 - Where an output does lead to an input, as in a thermostat, that may never end. Then the emulator pauses at
   each change of such an output, and the circuit is calculated again before the code goes on.
+
+Parts on I2C and SPI are emulated beside the chip (`forge_electronics.devices` and `devices.mjs`). The circuit
+decides whether they are connected and have power, but it doesn't see the signals of these buses: thousands of
+pulses in each second would take ngspice hours.
 """
 
 import contextlib
@@ -20,17 +24,21 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Self
 
 import numpy as np
 from forge_core.errors import Cancelled, NotFound, ValidationFailed
-from forge_core.schemas import Circuit, Model, Net, ParamValue, Ref, SimRun
+from forge_core.schemas import Circuit, ImageRef, Model, Net, ParamValue, Ref, SimRun
 from forge_core.units import Duration, Quantity
 from forge_electronics.bench import PinSetting
+from forge_electronics.circuit import find_component, param
+from forge_electronics.devices import Attached, attached, quiet_pins
 from forge_electronics.netlist import MIN_GAP_S
 from forge_electronics.simulation import Waveforms
-from pydantic import Field
+from forge_parts import get_part
+from pydantic import AwareDatetime, Field, NaiveDatetime
 
 from forge_tools.arduino import build_sketch
 from forge_tools.bench import (
@@ -44,7 +52,17 @@ from forge_tools.bench import (
     simulate_play,
     since,
 )
-from forge_tools.firmware import code_for
+from forge_tools.busparts import (
+    BusPart,
+    describe,
+    images,
+    limits,
+    shown,
+    strangers,
+    to_file,
+    volts_across,
+)
+from forge_tools.firmware import code_for, in_numbers
 from forge_tools.registry import ToolContext, tool
 
 RUNNER = Path(__file__).resolve().parents[3] / "apps" / "web" / "emulator" / "run.mjs"
@@ -52,6 +70,7 @@ MAX_RUN_S = 20.0
 MAX_CHANGES = 4000  # of all pins together; more make the circuit slow to simulate
 WALL_S = 90
 ROUNDS = 5
+MAX_TYPED = 2000  # bytes in one run
 MAX_STEPS, STEPS_WALL_S = 250, 60.0
 _FIRST_LOOK_S = 0.05
 _PIN_GAP_S = 1e-6
@@ -60,22 +79,40 @@ _LEVELS = ("low", "high", "off", "pullup")  # in the order of the runner's state
 
 Change = tuple[float, int, int]
 """Time in seconds, pin number, state."""
-Inputs = dict[int, list[tuple[float, float]]]
-"""Points of the voltage on each pin: time in seconds, volts. Straight lines connect them."""
+Points = list[tuple[float, float]]
+Inputs = dict[int | str, Points]
+"""Points of the voltage on each pin, by its number, and across the supply of each part on a bus, by its ref:
+time in seconds, volts. Straight lines connect them."""
+Values = dict[Ref, dict[str, Points]]
+"""What sensors measure: time in seconds, value. Each one holds until the next."""
+Typed = list[tuple[float, bytes]]
+"""Text that arrives over USB: time in seconds, bytes."""
 
 
 @dataclass
 class Emulated:
     changes: list[Change] = field(default_factory=list)
-    serial: str = ""
+    serial: bytes = b""
     seconds: float = 0.0
+    unheard: int = 0
+    """Bytes that arrived before the code began Serial."""
+    pictures: list[tuple[Ref, float, float, str]] = field(default_factory=list)
+    """Of the displays: part, time, brightness, pixels."""
+    report: dict[str, Any] = field(default_factory=dict)
+    """How the parts on the buses got on, from `buses.mjs`."""
 
 
 class Emulator:
     """A board that runs a compiled program, and can pause. Use it in a `with` block."""
 
     def __init__(
-        self, program: str, watch: Iterable[int], pause: Iterable[int], cancelled: Callable[[], bool]
+        self,
+        program: str,
+        watch: Iterable[int],
+        pause: Iterable[int],
+        cancelled: Callable[[], bool],
+        parts: list[dict[str, Any]] | None = None,
+        quiet: Iterable[int] = (),
     ) -> None:
         node = shutil.which("node")
         if node is None or not (RUNNER.parents[1] / "node_modules" / "avr8js").exists():
@@ -91,8 +128,16 @@ class Emulator:
         )
         self._answers: queue.Queue[bytes] = queue.Queue()
         threading.Thread(target=self._listen, daemon=True).start()
+        still = set(quiet)
         self._tell(
-            {"hex": program, "watch": sorted(watch), "pause": sorted(pause), "max_changes": MAX_CHANGES}
+            {
+                "hex": program,
+                "watch": sorted(set(watch) - still),
+                "pause": sorted(set(pause) - still),
+                "quiet": sorted(still),
+                "parts": parts or [],
+                "max_changes": MAX_CHANGES,
+            }
         )
 
     def __enter__(self) -> Self:
@@ -123,9 +168,20 @@ class Emulator:
     def full(self) -> bool:
         return len(self.ran.changes) >= MAX_CHANGES
 
-    def go(self, until: float, inputs: Inputs) -> Emulated:
-        """Go on until this time, or until a change that it has to pause for. Returns everything so far."""
-        self._tell({"until": until, "inputs": list(inputs.items())})
+    def go(
+        self, until: float, inputs: Inputs, values: Values | None = None, typed: Typed | None = None
+    ) -> Emulated:
+        """Go on until this time, or until a change that it has to pause for. Returns everything so far. The
+        inputs and values count from now on; `typed` comes on top of what is still on its way."""
+        self._tell(
+            {
+                "until": until,
+                "inputs": [(k, v) for k, v in inputs.items() if isinstance(k, int)],
+                "supplies": [(k, v) for k, v in inputs.items() if isinstance(k, str)],
+                "values": list((values or {}).items()),
+                "typed": [(t, list(text)) for t, text in typed or []],
+            }
+        )
         start = time.monotonic()
         while True:
             try:
@@ -142,14 +198,13 @@ class Emulator:
             raise ValidationFailed("the emulator stopped unexpectedly", {"output": output})
         said = json.loads(line)
         self.ran.changes += [(t, p, s) for t, p, s in said["changes"]]
-        self.ran.serial += said["serial"]
+        self.ran.changes.sort(key=lambda c: c[0])  # those of quiet pins come late
+        self.ran.serial += said["serial"].encode("latin-1")
+        self.ran.unheard += said["unheard"]
         self.ran.seconds = said["now"]
+        self.ran.report = said["parts"]
+        self.ran.pictures += [(r, t, light, rows) for r, t, light, rows in said["parts"]["pictures"]]
         return self.ran
-
-
-def number(in_code: str) -> int:
-    """9 for "9", and 14 for "A0"."""
-    return 14 + int(in_code[1:]) if in_code.startswith("A") else int(in_code)
 
 
 @dataclass
@@ -224,26 +279,60 @@ def _listening(board: _Board, ran: Emulated) -> set[int]:
     return {p for p, t in total.items() if t > 1e-3}
 
 
-def _reads(board: _Board, pins: Iterable[int], waves: Waveforms) -> Inputs:
-    """The voltages on these pins, without the points that say nothing new."""
-    out: Inputs = {}
-    for pin in pins:
-        points = list(zip(waves.axis.tolist(), waves.channels[f"V({board.nets[pin]})"].tolist(), strict=True))
-        kept = points[:1]
-        for before, now in itertools.pairwise(points):
-            if abs(now[1] - kept[-1][1]) > 0.005:
-                if before != kept[-1]:
-                    kept.append(before)  # where the change begins
-                kept.append(now)
-        out[pin] = [(max(t, 0.0), round(v, 4)) for t, v in kept]
+def _points(waves: Waveforms, volts: Any) -> Points:
+    """A curve without the points that say nothing new."""
+    points = list(zip(waves.axis.tolist(), volts.tolist(), strict=True))
+    kept = points[:1]
+    for before, now in itertools.pairwise(points):
+        if abs(now[1] - kept[-1][1]) > 0.005:
+            if before != kept[-1]:
+                kept.append(before)  # where the change begins
+            kept.append(now)
+    return [(max(t, 0.0), round(v, 4)) for t, v in kept]
+
+
+def _reads(board: _Board, pins: Iterable[int], parts: list[Attached], waves: Waveforms) -> Inputs:
+    """The voltages on these pins and across these parts."""
+    out: Inputs = {pin: _points(waves, waves.channels[f"V({board.nets[pin]})"]) for pin in pins}
+    return out | {p.ref: _points(waves, volts_across(p, waves)) for p in parts}
+
+
+def _measured(bench: Bench, parts: list[Attached], moments: list[tuple[float, list[BenchChange]]]) -> Values:
+    """What the sensors measure during the run, as the draft and the moments say."""
+    circuit = bench.circuit
+    states, _ = perform(bench.model_copy(deep=True), [], moments)
+    out: Values = {}
+    for p in parts:
+        instance = find_component(circuit, p.ref)
+        for reading in p.device.readings:
+            always = [param(instance, get_part(instance.component_id), reading.name)] * (len(moments) + 1)
+            values = states.get((p.ref, reading.name), always)
+            out.setdefault(p.ref, {})[reading.name] = [
+                (t, v.m_as(reading.unit))
+                for t, v in zip([0.0, *(t for t, _ in moments)], values, strict=True)
+                if isinstance(v, Quantity)
+            ]
     return out
+
+
+def _emulated(parts: list[Attached], clock: datetime | None) -> list[dict[str, Any]]:
+    """For `buses.mjs`."""
+    start = clock.replace(tzinfo=UTC).timestamp() * 1000 if clock else None  # as the clock shows it, no zone
+    return [
+        {
+            "ref": p.ref, "chip": p.device.chip, "address": p.address, "supply": limits(p),
+            "pins": p.pins if p.device.din else None, "from": p.after,
+            "clock": start if p.device.clock else None,
+        }
+        for p in parts
+    ]  # fmt: skip
 
 
 def _alike(a: Inputs, b: Inputs, seconds: float) -> bool:
     """Whether the code reads the same. A step may come a moment earlier or later."""
     grid = np.linspace(0, seconds, 5000)
 
-    def on_grid(points: list[tuple[float, float]] | None):
+    def on_grid(points: Points | None):
         if not points:
             return np.zeros(len(grid))
         t, v = np.array(points).T
@@ -253,14 +342,16 @@ def _alike(a: Inputs, b: Inputs, seconds: float) -> bool:
     return all(np.mean(np.abs(on_grid(a.get(p)) - on_grid(b.get(p))) > _SAME_V) < 0.003 for p in pins)
 
 
-def _linked(circuit: Circuit, board: _Board) -> set[int]:
-    """The pins that lead to another pin of the board through parts, not counting ground and the supplies."""
+def _linked(circuit: Circuit, board: _Board, parts: list[Attached]) -> set[int]:
+    """The pins that lead to another pin of the board through parts, not counting ground and the supplies. The
+    emulator itself connects the pins of parts on a bus."""
+    left_out = {board.ref, *(p.ref for p in parts)}
     kinds = {n.name: n.kind for n in circuit.nets}
     touching: dict[str, set[str]] = {}
     for net in circuit.nets:
         if net.kind not in ("ground", "power") and not _is_supply(circuit, net):
             for p in net.pins:
-                if p.ref != board.ref:
+                if p.ref not in left_out:
                     touching.setdefault(p.ref, set()).add(net.name)
     group = {name: name for name in kinds}
 
@@ -283,15 +374,36 @@ def _is_supply(circuit: Circuit, net: Net) -> bool:
     return bool(kinds & {"ground", "power_in", "power_out"})
 
 
+class TypedText(Model):
+    """Text sent to the board, as with the Serial Monitor of the Arduino IDE."""
+
+    at: Duration = Field(description="Time since the start of the run. Send it after Serial.begin")
+    text: Annotated[str, Field(min_length=1, max_length=1000)] = Field(
+        description="Exactly what is sent. The Serial Monitor adds a line end, so usually end with one too"
+    )
+
+
 class FirmwareRunIn(Model):
     ref: Ref = Field(description="The board, such as U1")
     length: Duration = Field(
         default=Quantity(value=5, unit="s"), description="In the time of the board, at most 20 s"
     )
+    before: list[BenchChange] = Field(
+        default_factory=list,
+        description="Settings at the start, where they differ from the draft's, such as U2.temperature",
+    )
     moments: Annotated[list[BenchMoment], Field(max_length=100)] = Field(
         default_factory=list,
         description="What somebody does with the switches and knobs meanwhile, such as pressing a button at "
-        "1 s and letting go at 1.2 s",
+        "1 s and letting go at 1.2 s. Also what sensors measure from then on, such as U2.temperature",
+    )
+    serial_input: Annotated[list[TypedText], Field(max_length=100)] = Field(
+        default_factory=list, description="Text for Serial.read, in order"
+    )
+    clock: AwareDatetime | NaiveDatetime | None = Field(
+        default=None,
+        description="What clock parts (DS3231) show at the start, such as 2025-06-30T12:00:00; a time zone "
+        "is ignored. Without it they are like new: never set, at 2000-01-01 00:00:00",
     )
     title: Annotated[str, Field(min_length=1, max_length=80)] | None = None
 
@@ -301,6 +413,8 @@ class FirmwareRunOut(Model):
     serial: str = Field(description="What the code printed with Serial")
     seconds: float = Field(description="How long it ran; shorter than asked if the pins changed too often")
     settled: bool = Field(description="False if code and circuit didn't agree in the end; don't trust it")
+    parts: list[BusPart] = Field(description="Displays, sensors and clocks on I2C or SPI: did they answer?")
+    images: list[ImageRef] = Field(description="What each display shows at the end")
     notes: list[str]
 
 
@@ -314,8 +428,10 @@ class FirmwareRunOut(Model):
 def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     """Run the saved program of an Arduino Uno or Nano in an emulator, together with the user's circuit draft,
     or the design if there is no draft. The code sees the voltages of the circuit, and `moments` press buttons
-    and turn knobs. The user can watch the result under Recordings. Parts that talk over I2C, SPI or serial
-    don't answer. It's a run of the draft, so it is no evidence for a gate."""
+    and turn knobs. The user can watch the result under Recordings. These parts answer on I2C or SPI if they
+    are connected well: SSD1306 displays, MAX7219 matrices, and the sensors BME280, DS3231 and AS5600. Their
+    controls, such as U2.temperature, set what they measure. `serial_input` is text for Serial.read. It's a
+    run of the draft, so it is no evidence for a gate."""
     seconds = inp.length.m_as("s")
     if not 0.01 <= seconds <= MAX_RUN_S:
         raise ValidationFailed(f"a run must last between 10 ms and {MAX_RUN_S:g} s")
@@ -326,8 +442,21 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     code = code_for(ctx.project, inp.ref)
     bench = current_bench(ctx.project)
     board = _connected(bench.circuit, inp.ref, code.pins)
-    if any(c.control.startswith(f"{inp.ref}.") for _, changes in moments for c in changes):
+    if any(c.control.startswith(f"{inp.ref}.") for m in (inp.before, *(m for _, m in moments)) for c in m):
         raise ValidationFailed(f"the code decides what the pins of {inp.ref} do, so moments can't set them")
+    perform(bench, inp.before, [])
+    typed = [(t.at.m_as("s"), t.text.encode()) for t in inp.serial_input]
+    at = [t for t, _ in typed]
+    if at != sorted(at) or any(not 0 <= t < seconds for t in at):
+        raise ValidationFailed("the texts for Serial must be in order and inside the run")
+    if sum(len(text) for _, text in typed) > MAX_TYPED:
+        raise ValidationFailed(f"the texts for Serial can have {MAX_TYPED} bytes together")
+    numbers = {pin: in_numbers(name) for pin, name in code.pins.items()}
+    every = attached(bench.circuit, inp.ref, numbers)
+    parts = [p for p in every if p.problem is None]  # the others can't answer, whatever the code does
+    quiet = quiet_pins(bench.circuit, inp.ref, numbers, parts) & board.nets.keys()
+    values = _measured(bench, parts, moments)
+    emulated = _emulated(parts, inp.clock)
 
     ctx.progress(0.05, "compiling")
     check, program = build_sketch(inp.ref, code.text, code.board, lambda: ctx.cancelled)
@@ -348,13 +477,13 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     def stop() -> bool:
         return ctx.cancelled
 
-    linked = _linked(bench.circuit, board)
+    linked = _linked(bench.circuit, board, every)
     settled, hurried = True, False
     if linked:
         # An output may lead to an input, so the circuit answers after every change of such a pin.
         begun = time.monotonic()
-        with Emulator(program, board.nets, linked, stop) as emulator:
-            ran, steps = emulator.ran, 0
+        with Emulator(program, board.nets, linked, stop, emulated, quiet) as emulator:
+            ran, steps, sending = emulator.ran, 0, typed
             while True:
                 ctx.check_cancelled()
                 ctx.progress(0.1 + 0.8 * ran.seconds / seconds, "running the code and the circuit")
@@ -363,25 +492,26 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
                     break
                 now = _states(board, ran)
                 used = [p for p in board.nets if p in linked or now[p] >= 2]
-                ran, steps = emulator.go(seconds, _reads(board, used, since(waves, play.hidden))), steps + 1
+                reads = _reads(board, used, parts, since(waves, play.hidden))
+                ran, steps, sending = emulator.go(seconds, reads, values, sending), steps + 1, []
                 hurried = steps >= MAX_STEPS or time.monotonic() - begun > STEPS_WALL_S
         if ran.seconds < seconds:
             seconds = ran.seconds
             final, play, waves, checks, assumptions = circuit(ran, seconds)
     else:
         # A first look shows which pins are inputs, so that the circuit can tell what they read.
-        with Emulator(program, board.nets, (), stop) as emulator:
+        with Emulator(program, board.nets, (), stop, emulated, quiet) as emulator:
             ran = emulator.go(min(_FIRST_LOOK_S, seconds), {})
         _, play, waves, _, _ = circuit(ran, seconds)
-        inputs, turn = _reads(board, _listening(board, ran), since(waves, play.hidden)), 0
+        inputs, turn = _reads(board, _listening(board, ran), parts, since(waves, play.hidden)), 0
         while True:
             ctx.check_cancelled()
             ctx.progress(0.1 + 0.8 * turn / ROUNDS, "running the code and the circuit")
-            with Emulator(program, board.nets, (), stop) as emulator:
-                ran = emulator.go(seconds, inputs)
+            with Emulator(program, board.nets, (), stop, emulated, quiet) as emulator:
+                ran = emulator.go(seconds, inputs, values, typed)
             seconds = ran.seconds
             final, play, waves, checks, assumptions = circuit(ran, seconds)
-            reads = _reads(board, _listening(board, ran), since(waves, play.hidden))
+            reads = _reads(board, _listening(board, ran), parts, since(waves, play.hidden))
             settled, turn = _alike(reads, inputs, seconds), turn + 1
             if settled or turn == ROUNDS:
                 break
@@ -402,22 +532,40 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
             "The code and the circuit kept changing each other's result, so the signals may be wrong. "
             "A shorter run can help."
         )
+    if ran.unheard:
+        notes.append(
+            f"{ran.unheard} characters came before the code had called Serial.begin, so the board missed "
+            "them. Send them later."
+        )
+    notes += strangers(bench.circuit, every, ran.report)
+    displays = shown(every, ran.pictures, seconds)
     kept = keep_run(
         ctx, final.circuit, play, waves, checks,
         [
             *notes,
-            "The code ran in an emulator of the ATmega328P chip (avr8js). Parts that talk over I2C, SPI or "
-            "serial don't answer in it",
+            "The code ran in an emulator of the ATmega328P chip (avr8js)",
+            *(["Parts on I2C and SPI were emulated by their datasheets, without noise or errors. The graphs "
+               "don't show the pulses on their wires"] if every else []),
             *assumptions,
         ],
-        inp.title or f"Code of {inp.ref}", seconds, {"code": code.revision},
+        inp.title or f"Code of {inp.ref}", seconds,
+        {"code": code.revision, **({"displays": ", ".join(d.ref for d in displays)} if displays else {})},
+        to_file(displays),
     )  # fmt: skip
-    return FirmwareRunOut(run=kept, serial=ran.serial, seconds=seconds, settled=settled, notes=notes)
+    return FirmwareRunOut(
+        run=kept,
+        serial=ran.serial.decode(errors="replace"),
+        seconds=seconds,
+        settled=settled,
+        parts=describe(every, ran.report, since(waves, play.hidden), {n: pin for pin, n in numbers.items()}),
+        images=images(ctx.project, kept.id, displays, seconds),
+        notes=notes,
+    )
 
 
 def _connected(circuit: Circuit, ref: Ref, pins: dict[str, str]) -> _Board:
     nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins if len(n.pins) > 1}
-    found = {number(code): (pin, nets[ref, pin].name) for pin, code in pins.items() if (ref, pin) in nets}
+    found = {in_numbers(code): (pin, nets[ref, pin].name) for pin, code in pins.items() if (ref, pin) in nets}
     if not found:
         raise NotFound(f"no pin of {ref} is connected yet, so nobody could see what the code does")
     return _Board(ref, {n: net for n, (_, net) in found.items()}, {n: pin for n, (pin, _) in found.items()})

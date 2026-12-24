@@ -42,6 +42,7 @@ TOOL_MODULES = (
     "spots",
     "examples",
     "firmware",
+    "busparts",
     "coderuns",
     "questions",
     "messages",

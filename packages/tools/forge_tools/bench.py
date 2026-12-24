@@ -759,8 +759,10 @@ def keep_run(
     title: str,
     length: float,
     parameters: Params | None = None,
+    files: dict[str, str] | None = None,
 ) -> SimRun:
-    """Keep a run of the draft in the recordings. It proves nothing about the design."""
+    """Keep a run of the draft in the recordings, with other `files` beside its results. It proves nothing
+    about the design."""
     store, kind = ctx.project, SimKind.SPICE_TRAN
     visible = since(waves, play.hidden)
     run = SimRun(
@@ -777,6 +779,8 @@ def keep_run(
     results = store.run_path(run.id, kind, "results.npz")
     results.parent.mkdir(parents=True, exist_ok=True)
     save_waveforms(visible, results)
+    for name, text in (files or {}).items():
+        write_text_atomic(results.with_name(name), text)
     run.results_ref = store.relative(results)
     store.save_run(run)
     ctx.emit("sim.started", SimStarted(run_id=run.id, kind=kind, title=run.title, circuit=circuit))

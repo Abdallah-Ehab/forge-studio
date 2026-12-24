@@ -24,6 +24,7 @@ from forge_core.schemas import (
 )
 from forge_core.store import ProjectStore
 from forge_core.units import Quantity
+from forge_electronics.devices import SCL, SDA, Attached, attached
 from forge_parts import get_part
 from pydantic import Field
 
@@ -69,6 +70,16 @@ class BoardPin(Model):
     input_only: bool
 
 
+class BusWiring(Model):
+    """A part on I2C or SPI that Forge can imitate when the code runs."""
+
+    ref: Ref
+    name: str
+    address: str | None = Field(description="On I2C, such as 0x3C")
+    problem: str | None = Field(description="Why it can't answer the code, if the circuit already shows that")
+    clock: bool = Field(description="It shows the time, which firmware_run can set")
+
+
 class BoardCode(Model):
     ref: Ref
     name: str
@@ -76,6 +87,9 @@ class BoardCode(Model):
     in_circuit: bool = Field(description="False for code whose board was removed")
     can_check: bool = Field(default=False, description="Whether firmware_check knows this board")
     pins: list[BoardPin] = Field(description="The connected pins that code can use")
+    bus_parts: list[BusWiring] = Field(
+        default_factory=list, description="Displays, sensors and clocks on I2C or SPI"
+    )
     path: RelPath
     code: str | None = Field(description="None if nothing was written yet")
     revision: str | None = Field(description="Changes with the code; firmware_set needs it")
@@ -185,14 +199,49 @@ _DRIVEN = {ComponentCategory.SEMICONDUCTOR, ComponentCategory.DRIVER, ComponentC
 _READ = {ComponentCategory.SENSOR, ComponentCategory.SWITCH}
 
 
+def in_numbers(in_code: str) -> int:
+    """9 for "9", and 14 for "A0"."""
+    return 14 + int(in_code[1:]) if in_code.startswith("A") else int(in_code)
+
+
+def _on_buses(circuit: Circuit, ref: Ref, board: Component) -> list[Attached]:
+    """The parts on I2C and SPI, seen from this board."""
+    known = BOARDS.get(board.id)
+    if known is None or known.compiler_name is None:
+        return []
+    numbers = {p.id: in_numbers(name) for p in board.pins if (name := known.in_code(p.id))}
+    return attached(circuit, ref, numbers)
+
+
 def _starter(
-    circuit: Circuit, ref: Ref, name: str, pins: list[BoardPin], reached: dict[str, set[Ref]]
+    circuit: Circuit,
+    ref: Ref,
+    name: str,
+    pins: list[BoardPin],
+    reached: dict[str, set[Ref]],
+    buses: list[Attached],
 ) -> str:
     parts = {c.ref: c for c in circuit.components}
     constants: list[str] = []
     setup: list[str] = []
     used: set[str] = set()
+    on_i2c = [p for p in buses if p.address is not None and not p.problem]
+    for p in on_i2c:
+        base = re.sub(r"\W", "_", p.ref).upper()
+        constants.append(f"const byte {base}_ADDRESS = 0x{p.address:02X};  // {p.device.title}, on I2C")
+    if on_i2c:
+        constants = ["#include <Wire.h>  // I2C: SDA is A4 and SCL is A5", "", *constants]
+        setup.append("  Wire.begin();")
+    roles = {(p.ref, number): role for p in buses for role, number in p.pins.items()}
     for p in pins:
+        number = in_numbers(p.in_code) if buses else -1
+        if on_i2c and number in (SDA, SCL):
+            continue
+        if role := next((role for (_, n), role in roles.items() if n == number), None):
+            on = " and ".join(sorted({r for (r, n), _ in roles.items() if n == number}))
+            constants.append(f"const int {role.upper()}_PIN = {p.in_code};  // {on}")
+            setup.append(f"  pinMode({role.upper()}_PIN, OUTPUT);")
+            continue
         known = {r: part.category for r in sorted(reached[p.pin]) if (part := _part(parts[r]))}
         driven = next((r for r, c in known.items() if c in _DRIVEN), None)
         read = next((r for r, c in known.items() if c in _READ), None)
@@ -256,7 +305,7 @@ def _describe(
         return out
     circuit, _, part = found
     pins, reached = _pins(circuit, ref, part)
-    known = BOARDS.get(part.id)
+    known, buses = BOARDS.get(part.id), _on_buses(circuit, ref, part)
     return out.model_copy(
         update={
             "name": part.name,
@@ -264,7 +313,17 @@ def _describe(
             "in_circuit": True,
             "can_check": bool(known and known.compiler_name),
             "pins": pins,
-            "starter": _starter(circuit, ref, part.name, pins, reached),
+            "starter": _starter(circuit, ref, part.name, pins, reached, buses),
+            "bus_parts": [
+                BusWiring(
+                    ref=p.ref,
+                    name=p.device.title,
+                    address=f"0x{p.address:02X}" if p.address else None,
+                    problem=p.problem,
+                    clock=p.device.clock,
+                )
+                for p in buses
+            ],  # fmt: skip
         }
     )
 

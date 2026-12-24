@@ -2,9 +2,14 @@
 // emulated chip: it can't reach files, the network or this process.
 //
 // Every line on stdin is a JSON object, and every line on stdout the answer to one.
-// First:  { hex, watch: [pin], pause: [pin], max_changes }  (no answer)
-// Then:   { until, inputs: [[pin, [[time, volts], ...]], ...] }  go on until this time, with these voltages on the pins
-// Answer: { changes: [[time, pin, state]], serial, now }  what is new. state: 0 low, 1 high, 2 input, 3 pull-up
+// First:  { hex, watch: [pin], pause: [pin], quiet: [pin], parts, max_changes }  (no answer)
+// Then:   { until, inputs: [[pin, [[time, volts], ...]], ...], supplies, values, typed }
+//         go on until this time, with these voltages on the pins. `supplies` are the voltages across the parts, by part, and
+//         `values` what they measure: [[part, { name: [[time, value], ...] }]]. `typed` is text for Serial: [[time, [byte]]]
+// Answer: { changes: [[time, pin, state]], serial, unheard, now, parts }  what is new, but `parts` counts from the start.
+//         state: 0 low, 1 high, 2 input, 3 pull-up. serial: a character for each byte
+// Pins in `quiet` only lead to parts of a bus. Their fast signals aren't reported, only levels that last, perhaps late.
+// The parts are in `devices.mjs`, and `buses.mjs` connects them.
 // It stops earlier after max_changes in total, or as soon as a pin in `pause` changes, so that the circuit can answer.
 // If `pause` isn't empty, it also stops when any watched pin becomes an input or stops being one.
 // Pins count like in Arduino code: 0 to 13, and 14 to 21 for A0 to A7. Voltages go straight from point to point.
@@ -13,12 +18,14 @@ import {
   adcConfig, AVRADC, AVREEPROM, avrInstruction, AVRIOPort, AVRSPI, AVRTimer, AVRTWI, AVRUSART, CPU, EEPROMMemoryBackend,
   portBConfig, portCConfig, portDConfig, spiConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config,
 } from 'avr8js'
+import { Buses } from './buses.mjs'
 
 const HZ = 16e6
 const VOLTS = 5
 const HIGH = 0.6 * VOLTS // read as high from here
 const LOW = 0.3 * VOLTS // and as low from here
 const MAX_SERIAL = 20_000
+const LASTING_S = 0.05
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
 const job = JSON.parse((await lines.next()).value)
 
@@ -33,8 +40,8 @@ for (const line of job.hex.split('\n')) {
 
 const cpu = new CPU(program)
 for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(cpu, config)
-new AVRSPI(cpu, spiConfig, HZ)
-new AVRTWI(cpu, twiConfig, HZ)
+const spi = new AVRSPI(cpu, spiConfig, HZ)
+const twi = new AVRTWI(cpu, twiConfig, HZ)
 new AVREEPROM(cpu, new EEPROMMemoryBackend(1024))
 const adc = new AVRADC(cpu, adcConfig)
 const usart = new AVRUSART(cpu, usart0Config, HZ)
@@ -42,21 +49,40 @@ let serial = ''
 let printed = 0
 usart.onByteTransmit = (byte) => { if (printed++ < MAX_SERIAL) serial += String.fromCharCode(byte) }
 
+/** Text on its way to the board. Each byte takes its time, and is lost if the code hasn't begun Serial. */
+const sent = []
+let unheard = 0
+function send() {
+  while (sent.length && !usart.rxBusy) {
+    const byte = sent.shift()
+    if (!usart.writeByte(byte)) unheard++
+  }
+}
+usart.onRxComplete = send
+
 const ports = [[portDConfig, 0, 8], [portBConfig, 8, 6], [portCConfig, 14, 6]]
   .map(([config, first, count]) => ({ port: new AVRIOPort(cpu, config), first, count }))
 const watched = new Set(job.watch)
 const pausing = new Set(job.pause)
+const quiet = new Map(job.quiet.map((pin) => [pin, { state: 2, from: 0, told: 2 }]))
 let pause = false
 let total = 0
 const states = new Array(20).fill(2)
 let changes = []
+/** What the circuit does to the pins of the board. */
+const given = new Map()
+const buses = new Buses({ cpu, hz: HZ, twi, spi, states, reads: (pin) => given.get(pin) ?? false, parts: job.parts })
 for (const { port, first, count } of ports) {
   port.addListener(() => {
     for (let i = 0; i < count; i++) {
       const state = port.pinState(i)
       if (state === states[first + i]) continue
-      const turned = state >= 2 || states[first + i] >= 2 // into an input or out of one, which the circuit feels
+      const before = states[first + i]
+      const turned = state >= 2 || before >= 2 // into an input or out of one, which the circuit feels
       states[first + i] = state
+      buses.moved(first + i, state, before)
+      const calm = quiet.get(first + i)
+      if (calm) { lasting(first + i, calm); Object.assign(calm, { state, from: cpu.cycles / HZ }) }
       if (!watched.has(first + i)) continue
       changes.push([cpu.cycles / HZ, first + i, state])
       total++
@@ -65,12 +91,19 @@ for (const { port, first, count } of ports) {
   })
 }
 
-/** The digital inputs still to come: [cycle, pin, high]. */
-let flips = []
+/** Report the level of a quiet pin once it has lasted. */
+function lasting(pin, { state, from, told }) {
+  if (state === told || cpu.cycles / HZ - from < LASTING_S) return
+  quiet.get(pin).told = state
+  changes.push([from, pin, state])
+  total++
+}
+
 /** Points of the voltage on each analog channel, and where the last reading was found. */
 const curves = new Map()
 
 function setPin(pin, high) {
+  given.set(pin, high)
   const found = ports.find((p) => pin >= p.first && pin < p.first + p.count)
   if (found) found.port.setPin(pin - found.first, high)
 }
@@ -89,9 +122,9 @@ for (let channel = 0; channel < 8; channel++) {
   Object.defineProperty(adc.channelValues, channel, { get: () => volts(channel) })
 }
 
-/** New voltages replace the old ones from now on. */
+/** New voltages replace the old ones from now on. Returns the changes still to come: [cycle, action]. */
 function listen(inputs) {
-  flips = []
+  const coming = []
   for (const [pin, points] of inputs) {
     if (!points.length) continue
     if (pin >= 14) curves.set(pin - 14, { points, at: 0 })
@@ -106,28 +139,33 @@ function listen(inputs) {
       high = !high
       const cycle = (v1 === v0 ? t1 : t0 + ((limit - v0) / (v1 - v0)) * (t1 - t0)) * HZ
       if (cycle <= cpu.cycles) now = high
-      else flips.push([cycle, pin, high])
+      else {
+        const level = high
+        coming.push([cycle, () => setPin(pin, level)])
+      }
     }
     setPin(pin, now)
   }
-  flips.sort((a, b) => a[0] - b[0])
+  return coming
 }
 
+/** Texts still to come, in their order. */
+const texts = []
 for await (const line of lines) {
-  const { until, inputs } = JSON.parse(line)
-  listen(inputs)
+  const { until, inputs, supplies, values, typed } = JSON.parse(line)
+  texts.push(...typed.map(([t, bytes]) => [t * HZ, () => { texts.shift(); sent.push(...bytes); send() }]))
+  const coming = [...listen(inputs), ...buses.listen(supplies, values).map(([t, act]) => [t * HZ, act]), ...texts].sort((a, b) => a[0] - b[0])
   const end = until * HZ
   let next = 0
   pause = false
   while (cpu.cycles < end && total < job.max_changes && !pause) {
-    while (next < flips.length && cpu.cycles >= flips[next][0]) {
-      setPin(flips[next][1], flips[next][2])
-      next++
-    }
+    while (next < coming.length && cpu.cycles >= coming[next][0]) coming[next++][1]()
     avrInstruction(cpu)
     cpu.tick()
   }
-  process.stdout.write(`${JSON.stringify({ changes, serial, now: Math.min(cpu.cycles, end) / HZ })}\n`)
+  for (const [pin, calm] of quiet) lasting(pin, calm)
+  process.stdout.write(`${JSON.stringify({ changes, serial, unheard, now: Math.min(cpu.cycles, end) / HZ, parts: buses.report() })}\n`)
   changes = []
   serial = ''
+  unheard = 0
 }

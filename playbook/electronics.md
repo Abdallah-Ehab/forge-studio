@@ -59,8 +59,32 @@ If the circuit has a microcontroller, write its program with `firmware_set` once
 connected pins, what they lead to and how the code calls them. Read it again before every change, because the user edits the
 same code. After you move a wire to another pin, update the code too. Then run `firmware_check`, which compiles it, and
 repair what it finds. `firmware_run` runs it together with the circuit (Arduino Uno and Nano): press the buttons with `moments`,
-use Serial to see what the code thinks, and look at the recorded signals. Parts on I2C, SPI or serial don't answer there. For
-other boards, tell the user that the code is untested. A code run is never evidence for a gate.
+use Serial to see what the code thinks, and look at the recorded signals. `serial_input` sends text to the code, and `before` sets
+switches, knobs and sensors for the start. For other boards, tell the user that the code is untested. A code run is never
+evidence for a gate.
+
+**Displays and sensors.** These parts answer the code on I2C or SPI:
+
+| Part | Id | On the bus |
+|---|---|---|
+| OLED display 128x64, SSD1306 | `oled-ssd1306-128x64-generic` | I2C, 0x3C |
+| LED matrix 8x8, MAX7219 | `led-matrix-max7219-8x8-generic` | SPI. For several in a row, connect DOUT to the next DIN |
+| Temperature, humidity and air pressure, BME280 | `adafruit-2652` | I2C, 0x77, or 0x76 with SDO on ground |
+| Clock with thermometer, DS3231 | `adafruit-3013` | I2C, 0x68. `clock` sets its time |
+| Magnetic angle sensor, AS5600 | `as5600` | I2C, 0x36. Needs pull-up resistors |
+
+- On the Uno and Nano, I2C is SDA on A4 and SCL on A5. SPI.h uses D13 as the clock and D11 as data.
+- They only answer if the circuit gives them power, ground, the right pins and, on I2C, pull-up resistors. `firmware_get` also lists
+  these parts, with the mistakes in their wires. After a run, `parts` says for each one whether it answered, and why not.
+- What a sensor measures is a control, such as `U2.temperature`. Set it in `before`, and change it in `moments`.
+- You get a picture of each display at the end of the run. `firmware_get_display` shows it at another moment.
+- **Libraries.** Wire, SPI, EEPROM and SoftwareSerial are always there. Others, such as Adafruit_SSD1306, are only there if the
+  user has installed them, and Forge never downloads any. If `firmware_check` says "No such file or directory" for a header, write
+  to the chip with Wire or SPI yourself, by its datasheet, or ask the user to install the library.
+- Two mistakes leave a display dark: an SSD1306 needs its charge pump (0x8D, 0x14) and then 0xAF, and a MAX7219 sleeps until
+  register 0x0C is 1. A new SSD1306 shows random dots until the code clears its memory.
+- The sensors here have no noise. Parts on a serial line, I2C on other pins, and the alarm pin of the clock aren't imitated.
+  The graphs don't show the pulses of the buses. Say so if the user relies on them.
 
 ## Gate G2
 
