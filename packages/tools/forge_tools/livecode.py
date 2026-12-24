@@ -101,6 +101,8 @@ class Engine:
     the pins of controllers do what the draft says. Call `close` in the end."""
 
     step_s = STEP_S
+    edge_s = 1e-7
+    """How long an output takes to change, if nobody has to know at once."""
 
     def __init__(self, bench: Bench, program: Program | None, cancelled: Callable[[], bool]) -> None:
         self.program = program
@@ -124,12 +126,12 @@ class Engine:
             value = param(instance, get_part(instance.component_id), name)
             if value is not None:
                 changing[control.ref, name] = value
-        linked: set[int] = set()
+        self.linked: set[int] = set()
         if program:
             board = program.board
             there = {(p.ref, p.pin) for n in self.circuit.nets for p in n.pins}
             self.pins = {n: name for n, name in board.names.items() if (board.ref, name) in there}
-            linked = linked_pins(self.circuit, board, program.every)
+            self.linked = linked_pins(self.circuit, board, program.every)
             hand = [(board.ref, name) for name in self.pins.values()]
         self.live = self.open(changing, hand)
         self.emulator: Emulator | None = None
@@ -138,7 +140,7 @@ class Engine:
                 self.emulator = Emulator(
                     program.hex,
                     program.board.nets,
-                    linked | {_EVERY_TURN},
+                    self.linked | {_EVERY_TURN},
                     cancelled,
                     emulated_parts(program.parts, program.clock),
                     program.quiet,
@@ -219,7 +221,7 @@ class Engine:
             for n in range(math.floor(start / period), math.ceil(until / period) + 1):
                 for at, level in ((n * period, "high"), ((n + setting.duty) * period, "low")):
                     if start <= at < until:
-                        edges += self.live.pin_edges(max(at, start + self.soon), ref, pin, level)
+                        edges += self.live.pin_edges(max(at, start + self.soon), ref, pin, level, self.edge_s)
             self._now[key] = "pwm"
         return edges
 
@@ -257,7 +259,9 @@ class Engine:
             for t, pin, state in moved:
                 if pin in self.pins:
                     at = min(max(t, self.live.t + 1e-7), until)
-                    edges += self.live.pin_edges(at, self.program.board.ref, self.pins[pin], LEVELS[state])
+                    over = self.edge_s if pin not in self.linked and state < 2 else 1e-7
+                    ref, name = self.program.board.ref, self.pins[pin]
+                    edges += self.live.pin_edges(at, ref, name, LEVELS[state], over)
             paused = ran.seconds < until - 2 * _ANSWER_S
             rows.append(self.on(ran.seconds + _ANSWER_S if paused else until, edges))
             edges = []

@@ -86,6 +86,9 @@ class Live:
     def __init__(self, job: dict[str, Any]) -> None:
         self.sources = {name: Source(level) for name, level in job["sources"].items()}
         self.known: dict[bytes, Any] = {name.encode(): s.at for name, s in self.sources.items()}
+        self.at: dict[Any, Any] = {}  # the same by the address of the name, which stays
+        self.asked = -1.0
+        self.level: dict[Any, float] = {}  # of each source at the time `asked`
         self.shafts: Any = None
         if job.get("shafts"):
             self.shafts = shafts_of(job["shafts"])
@@ -110,13 +113,23 @@ class Live:
     # --- Called by ngspice, in its own thread
 
     def value(self, out: Any, t: float, name: Any, *_: Any) -> int:
-        if t > self.until + _TINY:
-            with self.state:
-                self.waiting = True
-                self.state.notify_all()
-                self.state.wait_for(lambda: t <= self.until + _TINY)
-                self.waiting = False
-        out[0] = self.known[FFI.string(name).lower()](t)
+        """ngspice asks some 50 times for every step that it takes, so this has to be short."""
+        if t != self.asked:
+            if t > self.until + _TINY:
+                with self.state:
+                    self.waiting = True
+                    self.state.notify_all()
+                    self.state.wait_for(lambda: t <= self.until + _TINY)
+                    self.waiting = False
+            self.asked = t
+            self.level.clear()
+        level = self.level.get(name)
+        if level is None:
+            at = self.at.get(name)
+            if at is None:
+                at = self.at[name] = self.known[FFI.string(name).lower()]
+            level = self.level[name] = at(t)
+        out[0] = level
         return 0
 
     def limit(self, t: float, delta: Any, *_: Any) -> int:
@@ -132,8 +145,11 @@ class Live:
             if corner > t + _TINY:
                 end = min(end, corner)
                 break
-        if t + delta[0] > end:
-            delta[0] = end - t
+        left = end - t
+        if delta[0] >= left:
+            delta[0] = left
+        elif 2 * delta[0] > left:  # no tiny step at the end, because the next ones grow from it
+            delta[0] = left / 2
         return 0
 
     def data(self, values: Any, *_: Any) -> int:
@@ -148,6 +164,7 @@ class Live:
         t0, old = self.t, self.now
         if self.shafts and t > t0:
             names = self.names
+            self.asked = -1.0
             self.shafts.go(t, dict(zip(names, old, strict=True)), dict(zip(names, new, strict=True)))
         while t > (edge := (self.count + 0.5) * self.dt):
             part = (edge - t0) / (t - t0)
@@ -190,6 +207,7 @@ class Live:
             for source in self.sources.values():
                 source.forget(self.t - 1e-3)
             self.until = until
+            self.asked = -1.0
             self.first = _CALM_S if calm else _FIRST_S
             self.waiting = False
             self.state.notify_all()

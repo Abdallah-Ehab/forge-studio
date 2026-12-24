@@ -168,12 +168,13 @@ class LiveCircuit:
 
     # --- Changes ---
 
-    def pin_edges(self, t: float, ref: Ref, pin: PinId, state: str) -> list[list[Any]]:
-        """What to pass to `step` when a pin becomes `off`, `low`, `high` or `pullup`."""
+    def pin_edges(self, t: float, ref: Ref, pin: PinId, state: str, over: float = 1e-7) -> list[list[Any]]:
+        """What to pass to `step` when a pin becomes `off`, `low`, `high` or `pullup`. A slower change, `over`
+        more seconds, takes ngspice fewer steps."""
         word = f"{self._builder.words[ref]}_{word_of(pin)}"
         n = STATES.index(state)
         return [
-            [t, f"v_{word}_{end}", self._steps.sources[f"v_{word}_{end}"][n], 1e-7] for end in ("en", "dc")
+            [t, f"v_{word}_{end}", self._steps.sources[f"v_{word}_{end}"][n], over] for end in ("en", "dc")
         ]
 
     def _setting(self, ref: Ref) -> str:

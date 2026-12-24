@@ -36,7 +36,8 @@ _INPUT_OHM = 1e7
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 _ASSUMED = "Assumed: "
 _SHAFT_SOURCES = {"forge_dc_motor": 1, "forge_stepper": 2, "forge_unipolar_stepper": 4, "forge_servo": 1}
-"""How many values a `_driven` model takes from its shaft: voltages that turning makes, or how hard it works."""
+"""How many values a `_driven` model takes from its shaft: voltages that turning makes, or how hard it
+works."""
 
 
 class Stimulus(Model):
@@ -427,6 +428,8 @@ class Builder:
             values["VLOGIC"] = self.logic_voltage
         steps = self.steps
         if instance.ref in self.driven:
+            if model not in _SHAFT_SOURCES:
+                raise ValidationFailed(f"{instance.ref} ({part.id}) is no motor that can turn a joint")
             for n in range(_SHAFT_SOURCES[model]):
                 node = self.names.take(f"x_{name}_shaft{n}")
                 self.lines.append(f"v{node} {node} 0 dc 0 external")

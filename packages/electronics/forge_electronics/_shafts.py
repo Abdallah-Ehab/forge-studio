@@ -4,11 +4,12 @@ that ngspice calculates, because a small motor speeds up within a millisecond.
 Who owns what, so that nothing counts twice:
 - ngspice has the winding: its resistance, its inductance, and the voltage that the turning shaft makes in it.
 - This file has the speed and position of the joints, the inertia of rotors and parts, and every friction.
-- The caller works out what changes slowly with the pose (inertia, gravity) and sends it for each short stretch.
+- The caller works out what changes slowly with the pose (inertia, gravity), and sends it for each stretch.
 
 The torque of a winding is k * current, and its voltage k * speed, with the same k. So what leaves the circuit
-is exactly what arrives at the shaft. A motor's published torque constant is smaller than its voltage constant;
-the difference is lost in its gears, and counts here as friction that grows with the torque.
+is exactly what arrives at the shaft. The torque constant that is published for a gearmotor is smaller than
+its voltage constant. The difference is lost in its gears, and counts here as friction that grows with the
+torque.
 
 Only plain Python: the process that loads this has no numpy. SI units, angles in rad.
 """

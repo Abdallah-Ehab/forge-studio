@@ -2,14 +2,11 @@
 
 import shutil
 from pathlib import Path
-from typing import Any
 
-import gate
 import pytest
 from forge_core import workflow
 from forge_core.schemas import Stage
 from forge_core.store import ProjectStore, Workspace
-from forge_tools import ToolContext, call_tool
 
 needs_compiler = pytest.mark.skipif(
     not shutil.which("arduino-cli")

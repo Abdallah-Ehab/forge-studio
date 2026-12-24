@@ -29,6 +29,7 @@ from forge_core.schemas import (
     Joint,
     Model,
     Ref,
+    SimCheck,
     SimKind,
     SimRun,
     content_hash,
@@ -72,7 +73,7 @@ EXCHANGE_S = 0.0025
 MAX_RUN_S = 60.0
 WALL_S = 240.0
 _CALM_S = 6e-5
-"""Switches that a joint presses change this long after the exchange, so that its last step needn't be tiny."""
+"""Switches that a joint presses change this long after an exchange, so that the next step needn't be tiny."""
 _PIECE_S = 0.5  # the limits of the parts are checked on pieces of this length
 _STUCK_S = 0.1
 _POSITIONS = 21  # of each joint, in the facts
@@ -374,6 +375,7 @@ class MachineEngine(Engine):
     """Code, circuit and moving parts together."""
 
     step_s = STEP_S
+    edge_s = 2e-6
 
     def __init__(
         self, machine: Machine, bench: Bench, program: Program | None, cancelled: Callable[[], bool]
@@ -690,9 +692,7 @@ class MotorFacts(Model):
     joint_id: Id
     mean_current: Current = Field(description="Mean of the size. For a stepper, of its first winding")
     peak_current: Current = Field(description="Highest mean over 5 ms")
-    energy: Quantity = Field(
-        description="From the circuit, without the heat of the winding"
-    )
+    energy: Quantity = Field(description="From the circuit, without the heat of the winding")
     stalls: list[StallFact] = Field(description="Times when it pushed but didn't turn")
     lost_steps: int | None = Field(description="Steppers: full steps that the shaft didn't follow")
 
@@ -810,13 +810,25 @@ def _motor_facts(engine: MachineEngine, motion: Any, samples: Any) -> list[Motor
     return out
 
 
-def _limits(engine: MachineEngine, samples: Any) -> list[Any]:
+def _nearer(a: SimCheck, b: SimCheck) -> bool:
+    """Whether `a` came closer to its limit."""
+
+    def far(c: SimCheck) -> float:
+        if not isinstance(c.actual, Quantity) or not isinstance(c.expected, Quantity):
+            return 0.0
+        return abs(c.actual.m_as(c.expected.unit) - c.expected.value)
+
+    return far(a) < far(b)
+
+
+def _limits(engine: MachineEngine, samples: Any) -> list[SimCheck]:
     """The limits of the parts, on short pieces of the run. For each check, the first piece where it fails."""
-    size, found = round(_PIECE_S / SAMPLE_S), dict[str, Any]()
+    size, found = round(_PIECE_S / SAMPLE_S), dict[str, SimCheck]()
     ends = [*range(0, max(len(samples) - size // 2, 1), size), len(samples)]
     for a, b in pairwise(ends):
         for check in limits_of(engine.circuit, waves_of(engine.live, samples[a:b])):
-            if check.name not in found or (found[check.name].passed and not check.passed):
+            old = found.get(check.name)
+            if old is None or (old.passed and (not check.passed or _nearer(check, old))):
                 found[check.name] = check
     return list(found.values())
 
