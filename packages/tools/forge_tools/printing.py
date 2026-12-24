@@ -85,8 +85,8 @@ def is_printed(plan: PrintPlan, part: Part) -> bool:
 
 
 def current_parts(store: ProjectStore) -> list[Part]:
-    """Every part, without wholes that are split and pieces that were put back together. Their files stay, but
-    nobody has to print them."""
+    """Every part, without wholes that are split, pieces that were put back together, and what combined parts
+    are made of. Their files stay, but nobody has to print them."""
     parts = store.list_parts()
     used = {i.part_id for i in store.load_assembly().instances}
 
@@ -95,6 +95,9 @@ def current_parts(store: ProjectStore) -> list[Part]:
 
     split = {p.piece.of for p in parts if p.piece and live(p)}
     left = {p.id for p in parts if p.piece} | {f"{p.piece.of}-pin" for p in parts if p.piece}
+    for part in parts:
+        if made := part.combined:
+            left |= {part.id, made.first, made.second}
     return [p for p in parts if p.id not in split and (p.id in used or p.id not in left)]
 
 

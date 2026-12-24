@@ -186,6 +186,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
     void call('assembly_add_part', { id, part_id: instance.part_id, transform: { translation: { value: [at[0]! + 20, at[1]! + 20, at[2]!], unit: 'mm' }, rotation: instance.transform.rotation } }, `Add ${name}`, [['assembly_remove', { kind: 'instance', id }]]).then(() => useUi.getState().select({ kind: 'instance', id }))
   }
   return (
+    <>
     <form aria-label="Place" className="mt-4 text-sm" onSubmit={(e) => { e.preventDefault(); void move(read()) }}>
       <h3 className="font-semibold">Place</h3>
       <div className="mt-1.5 grid grid-cols-3 gap-2">{(['X', 'Y', 'Z'] as const).map((axis, i) => (
@@ -206,6 +207,60 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
         <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }, `Remove ${name}`, putBack(assembly!, instance)).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
+    <Combine instance={instance} />
+    </>
+  )
+}
+
+const WAYS = { cut: 'Cut it out', join: 'Join them', overlap: 'Keep what they share' } as const
+
+/** Makes one part out of the chosen one and another one, or takes such a part apart again. */
+function Combine({ instance }: { instance: PartInstance }) {
+  const projectId = useStudio((s) => s.projectId)
+  const all = useStudio((s) => s.live.assembly?.instances) ?? []
+  const parts = useStudio((s) => s.live.parts)
+  const [other, setOther] = useState('')
+  const [way, setWay] = useState<keyof typeof WAYS>('cut')
+  const [keep, setKeep] = useState(false)
+  const [gap, setGap] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const part = parts[instance.part_id]
+  const others = all.filter((i) => i.id !== instance.id)
+  const room = gap.trim() ? number(gap) : 0
+  const run = async (tool: string, args: object, label: string, back: (made: unknown) => Call[]) => {
+    setBusy(true)
+    setError(null)
+    try { remember(label, back(await api.callTool(projectId!, tool, args)), [[tool, args]]); setOther('') } catch (e) { setError(errorText(e, 'That didn’t work.')) }
+    setBusy(false)
+  }
+  const combine = () => {
+    const args = { first: instance.id, second: other, way, ...(way === 'cut' ? { keep, gap: { value: room, unit: 'mm' } } : {}) }
+    void run('cad_combine_parts', args, WAYS[way], () => [['cad_take_apart', { instance_id: instance.id, second: other }]])
+  }
+  const apart = () => {
+    const made = part!.combined!
+    void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }]])
+  }
+  return (
+    <section aria-label="Combine" className="mt-4 text-sm">
+      <h3 className="font-semibold">Combine</h3>
+      {part?.combined && <p className="mt-1.5"><button type="button" className="btn" disabled={busy} onClick={apart}>Take it apart</button> <span className="text-soft">It’s made of two shapes.</span></p>}
+      {others.length > 0 && <label className="mt-1.5 block text-soft">With
+        <select className="field mt-0.5 text-ink" value={other} disabled={busy} onChange={(e) => { setOther(e.target.value); setError(null) }}>
+          <option value="">Choose another part…</option>
+          {others.map((i) => <option key={i.id} value={i.id}>{parts[i.part_id]?.name ?? i.id}{all.filter((x) => x.part_id === i.part_id).length > 1 ? ` (${i.id})` : ''}</option>)}
+        </select></label>}
+      {other && <>
+        <div role="radiogroup" aria-label="How" className="mt-2 grid gap-1">{(Object.keys(WAYS) as (keyof typeof WAYS)[]).map((w) => <label key={w} className="flex items-center gap-2"><input type="radio" className="accent-beam" checked={way === w} onChange={() => setWay(w)} />{WAYS[w]}</label>)}</div>
+        {way === 'cut' && <div className="mt-2 grid gap-1.5">
+          <label className="flex items-center gap-2"><input type="checkbox" className="accent-beam" checked={keep} onChange={(e) => setKeep(e.target.checked)} />Keep the other part, so that this is its pocket</label>
+          <label className="flex items-center gap-2">Room around it (mm)<input className="field w-16 py-0.5 text-right font-read" inputMode="decimal" value={gap} placeholder="0" onChange={(e) => setGap(e.target.value)} /></label>
+        </div>}
+        <button type="button" className="btn btn-main mt-2.5" disabled={busy || room === null} onClick={combine}>{busy ? 'Working…' : WAYS[way]}</button>
+      </>}
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </section>
   )
 }
 

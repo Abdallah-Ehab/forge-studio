@@ -110,6 +110,21 @@ export interface Circuit {
   subcircuits: SubCircuit[];
 }
 
+/** Two parts that this one is made of. They stay in the project, so that their sizes can still change. */
+export interface Combined {
+  /** cut: the first without the second. overlap: what both share */
+  way: "join" | "cut" | "overlap";
+  /** Part whose coordinates and place the combined one has */
+  first: string;
+  second: string;
+  /** Of the second, in the coordinates of the first */
+  place: Transform;
+  /** Room that a cut leaves around the second */
+  gap: Quantity;
+  /** The second is still in the assembly as well */
+  kept: boolean;
+}
+
 /** A parts-library entry. */
 export interface Component {
   id: string;
@@ -334,6 +349,8 @@ export interface Part {
   snaps: PartSnap[];
   /** Set if it is cut from another part */
   piece: Piece | null;
+  /** Set if it is made of two other parts */
+  combined: Combined | null;
   exports: PartExports;
 }
 

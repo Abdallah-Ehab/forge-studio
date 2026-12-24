@@ -190,6 +190,9 @@ it, or click a flat face with **Point and ask** and drill a hole there, or put i
 **A file of your own**, also under **Add a part…**, makes a part from a STEP model, such as makers offer for their motors, or from an SVG
 drawing: a badge, a stamp or a cookie cutter. Its size can be changed afterwards.
 
+**Combine** in the panel of a part makes one part out of two: cut one out of the other, join them, or keep only what they share. So a box and a
+cylinder become a pen holder, and a motor gets a pocket that fits. The sizes of both shapes can still be changed, and **Take it apart** undoes it.
+
 **Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
 Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it

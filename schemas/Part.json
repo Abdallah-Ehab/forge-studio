@@ -17,6 +17,56 @@
       "title": "BoundingBox",
       "type": "object"
     },
+    "Combined": {
+      "additionalProperties": false,
+      "description": "Two parts that this one is made of. They stay in the project, so that their sizes can still change.",
+      "properties": {
+        "first": {
+          "description": "Part whose coordinates and place the combined one has",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "First",
+          "type": "string"
+        },
+        "gap": {
+          "$ref": "#/$defs/Quantity",
+          "description": "Room that a cut leaves around the second"
+        },
+        "kept": {
+          "description": "The second is still in the assembly as well",
+          "title": "Kept",
+          "type": "boolean"
+        },
+        "place": {
+          "$ref": "#/$defs/Transform",
+          "description": "Of the second, in the coordinates of the first"
+        },
+        "second": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Second",
+          "type": "string"
+        },
+        "way": {
+          "description": "cut: the first without the second. overlap: what both share",
+          "enum": [
+            "join",
+            "cut",
+            "overlap"
+          ],
+          "title": "Way",
+          "type": "string"
+        }
+      },
+      "required": [
+        "way",
+        "first",
+        "second",
+        "place",
+        "gap",
+        "kept"
+      ],
+      "title": "Combined",
+      "type": "object"
+    },
     "Inertia": {
       "additionalProperties": false,
       "description": "Symmetric inertia tensor about the centre of mass.",
@@ -303,6 +353,31 @@
       ],
       "title": "QuantityVec3",
       "type": "object"
+    },
+    "Transform": {
+      "additionalProperties": false,
+      "description": "Pose in the parent frame. Right-handed, Z-up.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion w, x, y, z",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Rotation",
+          "type": "array"
+        },
+        "translation": {
+          "$ref": "#/$defs/QuantityVec3"
+        }
+      },
+      "required": [
+        "translation",
+        "rotation"
+      ],
+      "title": "Transform",
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -329,6 +404,18 @@
         }
       ],
       "default": null
+    },
+    "combined": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Combined"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Set if it is made of two other parts"
     },
     "component_id": {
       "anyOf": [
@@ -498,6 +585,7 @@
     "holes",
     "snaps",
     "piece",
+    "combined",
     "exports"
   ],
   "title": "Part",

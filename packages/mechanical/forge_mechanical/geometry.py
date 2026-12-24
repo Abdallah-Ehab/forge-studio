@@ -117,6 +117,13 @@ def to_matrix(transform: Transform) -> np.ndarray:
     return out
 
 
+def from_matrix(matrix: np.ndarray) -> Transform:
+    q = to_location(matrix).wrapped.Transformation().GetRotation()
+    turn = np.array([q.W(), q.X(), q.Y(), q.Z()])
+    turn = turn / np.linalg.norm(turn)
+    return Transform(translation=mm_vector(matrix[:3, 3].round(6)), rotation=[float(v) for v in turn])
+
+
 def to_location(matrix: np.ndarray) -> Location:
     trsf = gp_Trsf()
     r = matrix[:3, :3]

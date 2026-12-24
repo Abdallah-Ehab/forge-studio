@@ -275,6 +275,7 @@ def _check_parts(content: Content) -> None:
         if part.generator is not None and part.generator not in GENERATORS:
             raise ValidationFailed(f"{part.name} was made by a newer version of Forge")
         part.exports = PartExports(glb=glb if glb in content else None)
+        _check_made_of(parts, part_id, wrong)
         whole, seen = part, {part_id}
         while whole.piece:
             if whole.piece.of not in parts or whole.piece.of in seen:
@@ -286,6 +287,18 @@ def _check_parts(content: Content) -> None:
         if missing := {i.part_id for i in assembly.instances} - parts.keys():
             raise ValidationFailed(f"the part {min(missing)!r} is missing")
         validate_joints(assembly)
+
+
+def _check_made_of(parts: Mapping[str, Part], part_id: str, wrong: str) -> None:
+    """Whatever it's made of must be there, and nothing may be made of itself."""
+    seen, layer = 0, {part_id}
+    while layer:
+        layer = {
+            used for i in layer if (made := parts[i].combined) for used in (made.first, made.second)
+        }  # fmt: skip
+        seen += 1
+        if part_id in layer or layer - parts.keys() or seen > len(parts):
+            raise ValidationFailed(wrong)
 
 
 def _check_glb(data: bytes, path: str) -> None:

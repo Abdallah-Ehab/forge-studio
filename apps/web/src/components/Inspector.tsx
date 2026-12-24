@@ -7,7 +7,7 @@ import { spicePlayback } from '@/state/playback'
 import type { RunView } from '@/state/reducer'
 import { useStudio } from '@/state/studio'
 import { isSpice, useUi } from '@/state/ui'
-import type { Params, Requirement, SimCheck, SimRun } from '@/types/forge'
+import type { Params, Part, Requirement, SimCheck, SimRun } from '@/types/forge'
 import { PlacePart } from './ByHand'
 import { PartDimensions } from './PartDimensions'
 import { addTrace } from './Scope'
@@ -117,7 +117,7 @@ function Selected() {
       <section data-testid="part-inspector">
         <H>{part.name}</H>
         <p className="mb-2 text-sm text-soft">{part.material ?? 'No material set'}{part.mass && <>, <Reading v={part.mass} /></>}</p>
-        <PartDimensions key={part.id} part={part} />
+        <Sizes part={part} parts={view.parts} />
         {inst && !replaying && <PlacePart key={`place ${inst.id}`} instance={inst} />}
         {part.script_path && <p className="mt-2 text-sm break-all text-soft">Built by {part.script_path}</p>}
       </section>
@@ -128,6 +128,13 @@ function Selected() {
     return r ? <RunDetails run={r.run} /> : null
   }
   return null
+}
+
+/** A part's dimensions, or for a combined part those of the shapes that it's made of. */
+function Sizes({ part, parts }: { part: Part; parts: Record<string, Part> }) {
+  const shapes = part.combined ? [parts[part.combined.first], parts[part.combined.second]] : []
+  if (!shapes.length) return <PartDimensions key={part.id} part={part} />
+  return <div className="grid gap-3">{shapes.map((p, i) => p && <div key={`${p.id} ${i}`}><h3 className="text-sm font-semibold">{p.name}</h3><Sizes part={p} parts={parts} /></div>)}</div>
 }
 
 export function CheckRow({ c }: { c: SimCheck }) {

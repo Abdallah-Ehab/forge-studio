@@ -1,0 +1,124 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    },
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    },
+    "Transform": {
+      "additionalProperties": false,
+      "description": "Pose in the parent frame. Right-handed, Z-up.",
+      "properties": {
+        "rotation": {
+          "description": "Unit quaternion w, x, y, z",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "title": "Rotation",
+          "type": "array"
+        },
+        "translation": {
+          "$ref": "#/$defs/QuantityVec3"
+        }
+      },
+      "required": [
+        "translation",
+        "rotation"
+      ],
+      "title": "Transform",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Two parts that this one is made of. They stay in the project, so that their sizes can still change.",
+  "properties": {
+    "first": {
+      "description": "Part whose coordinates and place the combined one has",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "First",
+      "type": "string"
+    },
+    "gap": {
+      "$ref": "#/$defs/Quantity",
+      "description": "Room that a cut leaves around the second"
+    },
+    "kept": {
+      "description": "The second is still in the assembly as well",
+      "title": "Kept",
+      "type": "boolean"
+    },
+    "place": {
+      "$ref": "#/$defs/Transform",
+      "description": "Of the second, in the coordinates of the first"
+    },
+    "second": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Second",
+      "type": "string"
+    },
+    "way": {
+      "description": "cut: the first without the second. overlap: what both share",
+      "enum": [
+        "join",
+        "cut",
+        "overlap"
+      ],
+      "title": "Way",
+      "type": "string"
+    }
+  },
+  "required": [
+    "way",
+    "first",
+    "second",
+    "place",
+    "gap",
+    "kept"
+  ],
+  "title": "Combined",
+  "type": "object"
+}

@@ -12,6 +12,7 @@ from forge_core.files import write_text_atomic
 from forge_core.schemas import (
     Actuator,
     Assembly,
+    Combined,
     Id,
     ImageRef,
     Joint,
@@ -43,6 +44,7 @@ from forge_mechanical.assembly import (
     sweep_positions,
     validate_joints,
 )
+from forge_mechanical.combining import combine
 from forge_mechanical.fastening import cut_holes
 from forge_mechanical.geometry import (
     GlbNode,
@@ -54,6 +56,7 @@ from forge_mechanical.geometry import (
     placed,
     save_shape,
     tessellate,
+    to_matrix,
     write_assembly_glb,
     write_glb,
     write_step,
@@ -107,6 +110,12 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
         data["whole"] = part_data(store, store.load_part(part.piece.of))
     else:
         del data["piece"]
+    if part.combined:
+        data["made_of"] = [
+            part_data(store, store.load_part(p)) for p in (part.combined.first, part.combined.second)
+        ]
+    else:
+        del data["combined"]
     if part.file:
         data["file"] = hashlib.sha256(store.resolve(part.file).read_bytes()).hexdigest()
     else:
@@ -153,6 +162,7 @@ class PartSource(Model):
     holes: list[PartHole] = Field(default_factory=list)
     snaps: list[PartSnap] = Field(default_factory=list)
     piece: Piece | None = Field(default=None, description="Cut from another part, instead of made")
+    combined: Combined | None = Field(default=None, description="Made of two other parts")
 
 
 class Built(NamedTuple):
@@ -167,12 +177,16 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     """Build and measure a part without saving anything."""
     generator, script, parameters = source.generator, source.script, source.parameters
     material, mass = source.material, source.mass
-    if [generator, script, source.file, source.piece].count(None) != 3:
+    if [generator, script, source.file, source.piece, source.combined].count(None) != 4:
         raise ValidationFailed("give exactly one of generator and script")
     notes: list[str] = []
     if piece := source.piece:
         low, high = (v.m_as("mm") if v else None for v in (piece.low, piece.high))
         shape = slab(part_shape(ctx.project, piece.of), piece.axis, low, high)
+        material = material or "pla"
+    elif made := source.combined:
+        first, second = part_shape(ctx.project, made.first), part_shape(ctx.project, made.second)
+        shape = combine(first, second, to_matrix(made.place), made.way, made.gap.m_as("mm"))
         material = material or "pla"
     elif generator:
         shape, parameters = generate(generator, parameters)
@@ -186,7 +200,7 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     else:
         shape = run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
         material = material or "pla"
-    shape = shape_snaps(cut_holes(shape, source.holes), source.snaps)
+    shape = finished(shape, source)
     density = density_of(material)
     properties = mass_properties(shape, density, mass)
     if mass:
@@ -195,6 +209,11 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
         notes.append(f"Mass assumes solid {material} at a nominal {density}.")
     full = source.model_copy(update={"parameters": parameters, "material": material})
     return Built(shape, full, properties, notes)
+
+
+def finished(shape: Shape, source: PartSource) -> Shape:
+    """The shape with its holes, hooks and slots."""
+    return shape_snaps(cut_holes(shape, source.holes), source.snaps)
 
 
 def write_part_glb(shape: Shape, part_id: str, path: Path) -> None:
@@ -233,6 +252,7 @@ def build_part(
         holes=source.holes,
         snaps=source.snaps,
         piece=source.piece,
+        combined=source.combined,
         exports=PartExports(glb=store.relative(glb)),
     )
     store.save_part(part)
@@ -388,7 +408,13 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
         holes=old.holes,
         snaps=old.snaps,
         piece=None if generator or script or file else old.piece,
+        combined=None if generator or script or file else old.combined,
     )
+
+
+def source_of(store: ProjectStore, part: Part) -> PartSource:
+    """What the part is made from now."""
+    return changed_source(store, part, UpdatePartIn(part_id=part.id))
 
 
 def given_mass(store: ProjectStore, part: Part) -> Quantity | None:

@@ -153,6 +153,53 @@ test.describe('everyday things', () => {
   })
 })
 
+test('two shapes become one part, and come apart again', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto(BASE)
+  await page.getByLabel('Project name').fill('Pen holder')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await openTab(page, '3D model')
+  await page.getByRole('button', { name: 'Start by hand' }).click()
+  const parts = page.getByRole('list', { name: 'Parts' })
+  const add = async (shape: string, name: string, sizes: Record<string, string>) => {
+    await page.getByRole('button', { name: 'Add a part…' }).click()
+    const form = page.getByRole('form', { name: 'Add a part' })
+    await form.getByLabel('Shape').selectOption(shape)
+    await form.getByLabel('Name', { exact: true }).fill(name)
+    for (const [label, value] of Object.entries(sizes)) await form.getByLabel(label).fill(value)
+    await form.getByRole('button', { name: 'Add it' }).click()
+    await expect(parts.getByRole('button', { name })).toBeVisible({ timeout: 30_000 })
+  }
+  await add('box', 'Block', { Length: '50', Width: '50', Height: '40' })
+  await add('cylinder', 'Pen', { Diameter: '14', Height: '80' })
+  const place = page.getByRole('form', { name: 'Place' })
+  for (const [axis, value] of [['X', '0'], ['Z', '5']] as const) {
+    await place.getByLabel(`${axis} (mm)`).fill(value)
+    await place.getByLabel(`${axis} (mm)`).press('Enter')
+    await page.waitForTimeout(400)
+  }
+  await parts.getByRole('button', { name: 'Block' }).click()
+  const combine = page.getByRole('region', { name: 'Combine' })
+  await combine.getByLabel('With').selectOption('Pen')
+  await combine.getByLabel('Room around it (mm)').fill('0,5')
+  await page.screenshot({ path: 'test-results/combine-choose.png' })
+  await combine.getByRole('button', { name: 'Cut it out' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 })
+
+  // The hole still has a size, and the part follows it.
+  const pen = page.getByRole('form', { name: 'Dimensions of Pen' })
+  await pen.getByLabel('Diameter').fill('30')
+  await pen.getByRole('button', { name: 'Change the part' }).click()
+  await expect(pen.getByRole('status')).toContainText('Changed', { timeout: 30_000 })
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: 'test-results/combine.png' })
+
+  await combine.getByRole('button', { name: 'Take it apart' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 })
+})
+
 test('a person puts 3D parts together without any agent', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto(BASE)

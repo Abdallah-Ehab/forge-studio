@@ -24,6 +24,7 @@ Build the parts, assemble them, and prove that every driven joint does its job.
      the parts, tell the user which one to reopen.
    For a logo, sign, stamp or cookie cutter, draw it as SVG and pass it to `cad_import_file`. The user can put STEP models of
    bought parts into the project themselves.
+   `cad_combine_parts` joins two placed parts or cuts one out of the other, also a pocket for a motor that stays.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
 4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits; they

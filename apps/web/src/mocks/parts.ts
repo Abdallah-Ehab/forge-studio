@@ -43,7 +43,7 @@ export function mockPart(id: string): Part {
   const d = defs.find((x) => x.id === id)!
   return {
     id, name: d.name, script_path: `mechanical/parts/${id}.py`, generator: d.generator ?? null, file: null, component_id: null,
-    parameters: d.params, material: d.material, mass: Q(d.mass, 'g'), center_of_mass: null, inertia: null, holes: [], snaps: [], piece: null,
+    parameters: d.params, material: d.material, mass: Q(d.mass, 'g'), center_of_mass: null, inertia: null, holes: [], snaps: [], piece: null, combined: null,
     bounding_box: { min: mm(d.mesh.min), max: mm(d.mesh.max) },
     exports: { step: `mechanical/exports/${id}.step`, stl: `mechanical/exports/${id}.stl`, glb: `mechanical/exports/${id}.glb` },
   }

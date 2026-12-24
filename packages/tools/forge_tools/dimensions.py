@@ -55,6 +55,13 @@ def parts_lock(store: ProjectStore) -> Lock | None:
     return Lock(reason=f"Parts can be changed after {_GATE_NAMES[gate]} is approved.", reopen=None)
 
 
+def _used(store: ProjectStore, part_id: Id) -> int:
+    """In how many places its shape is, also inside of combined parts."""
+    count = sum(i.part_id == part_id for i in store.load_assembly().instances)
+    made = [p for p in store.list_parts() if p.combined and part_id in (p.combined.first, p.combined.second)]
+    return count + sum(_used(store, p.id) for p in made)
+
+
 class DimensionsIn(Model):
     part_id: Id
 
@@ -73,6 +80,10 @@ def _read(store: ProjectStore, part: Part) -> tuple[list[Dimension], str | None,
     """The dimensions, why they are fixed, and notes."""
     if part.generator in GENERATORS:
         found, unknown = generator_dimensions(part.generator, part.parameters), []
+    elif part.combined:
+        first, second = (store.load_part(p) for p in (part.combined.first, part.combined.second))
+        why = f"It's made of {first.name} ({first.id}) and {second.name} ({second.id}), so change those."
+        return [], why, []
     elif part.file:
         found, unknown = script_dimensions(SCRIPTS[file_kind(part.file)], part.parameters)
     elif part.script_path and (path := store.resolve(part.script_path)).exists():
@@ -123,7 +134,7 @@ def cad_get_dimensions(ctx: ToolContext, inp: DimensionsIn) -> DimensionsOut:
         locked=parts_lock(store),
         dimensions=found,
         notes=notes,
-        used=sum(i.part_id == asked.id for i in store.load_assembly().instances),
+        used=_used(store, asked.id),
     )
 
 

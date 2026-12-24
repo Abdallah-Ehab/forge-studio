@@ -518,6 +518,39 @@ class Spot(Model):
     joint: Id | None = Field(default=None, description="The joint that made this hole, hook or slot")
 
 
+def _unit_length(vector: list[float], what: str) -> None:
+    if not math.isclose(math.hypot(*vector), 1.0, abs_tol=1e-3):
+        raise ValueError(f"{what} must have length 1")
+
+
+class Transform(Model):
+    """Pose in the parent frame. Right-handed, Z-up."""
+
+    translation: LengthVec3 = Field(default_factory=lambda: QuantityVec3.of(0, 0, 0, "mm"))
+    rotation: Annotated[list[FiniteFloat], Field(min_length=4, max_length=4)] = Field(
+        default_factory=lambda: [1.0, 0.0, 0.0, 0.0], description="Unit quaternion w, x, y, z"
+    )
+
+    @model_validator(mode="after")
+    def _normalised(self) -> Self:
+        _unit_length(self.rotation, "rotation quaternion")
+        return self
+
+
+CombineWay = Literal["join", "cut", "overlap"]
+
+
+class Combined(Model):
+    """Two parts that this one is made of. They stay in the project, so that their sizes can still change."""
+
+    way: CombineWay = Field(description="cut: the first without the second. overlap: what both share")
+    first: Id = Field(description="Part whose coordinates and place the combined one has")
+    second: Id
+    place: Transform = Field(description="Of the second, in the coordinates of the first")
+    gap: Length = Field(description="Room that a cut leaves around the second")
+    kept: bool = Field(description="The second is still in the assembly as well")
+
+
 class Part(Model):
     id: Id
     name: str
@@ -538,26 +571,8 @@ class Part(Model):
         default_factory=list, description="Hooks and slots of snap-fits, made after the holes"
     )
     piece: Piece | None = Field(default=None, description="Set if it is cut from another part")
+    combined: Combined | None = Field(default=None, description="Set if it is made of two other parts")
     exports: PartExports = Field(default_factory=PartExports)
-
-
-def _unit_length(vector: list[float], what: str) -> None:
-    if not math.isclose(math.hypot(*vector), 1.0, abs_tol=1e-3):
-        raise ValueError(f"{what} must have length 1")
-
-
-class Transform(Model):
-    """Pose in the parent frame. Right-handed, Z-up."""
-
-    translation: LengthVec3 = Field(default_factory=lambda: QuantityVec3.of(0, 0, 0, "mm"))
-    rotation: Annotated[list[FiniteFloat], Field(min_length=4, max_length=4)] = Field(
-        default_factory=lambda: [1.0, 0.0, 0.0, 0.0], description="Unit quaternion w, x, y, z"
-    )
-
-    @model_validator(mode="after")
-    def _normalised(self) -> Self:
-        _unit_length(self.rotation, "rotation quaternion")
-        return self
 
 
 class PartVariant(Model):
