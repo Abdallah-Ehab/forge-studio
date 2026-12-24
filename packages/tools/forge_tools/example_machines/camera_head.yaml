@@ -1,0 +1,101 @@
+# Tool calls that build the machine, in order. Z is up, and the camera looks along +X. The head turns around Z and
+# nods around the line along Y at z = 100 mm. The servos have the usual size; measure yours before you print.
+- cad_create_part:
+    part_id: base
+    name: Round base
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          body = Pos(0, 0, 20) * Cylinder(50, 40) - Pos(0, 0, 18) * Cylinder(47, 36)
+          body -= Pos(-10.35, 0, 38) * Box(41.3, 20.3, 4)  # the servo hangs in here
+          for x in (-24.75, 24.75):
+              for y in (-5, 5):
+                  body -= Pos(x - 10.35, y, 38) * Cylinder(1.5, 4)
+          return body - Pos(-48, 0, 4) * Box(12, 12, 8)  # for the cable
+- cad_create_part: &servo
+    part_id: pan_servo
+    name: Servo for left and right
+    generator: hobby_servo
+    mass: {value: 55, unit: g}
+    component_id: towerpro-mg996r
+- cad_create_part: {<<: *servo, part_id: tilt_servo, name: Servo for up and down}
+- cad_create_part: {part_id: horn, name: Servo horn, generator: servo_horn}
+- cad_create_part:
+    part_id: bracket
+    name: Turning bracket
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(0, 0, 2.5) * Cylinder(42, 5) + Pos(0, 32, 34) * Box(44, 5, 68)
+          body -= Pos(0, 0, 2.5) * Cylinder(4.8, 5)  # for the hub of the horn
+          for x in (-16, 16):
+              body -= Pos(x, 0, 2.5) * Cylinder(0.8, 5)
+          body -= Pos(0, 32, 37.65) * Box(20.3, 5, 41.3)  # the servo sits in here
+          for x in (-5, 5):
+              for z in (-24.75, 24.75):
+                  body -= Pos(x, 32, 37.65 + z) * Rot(90, 0, 0) * Cylinder(1.5, 5)
+          return body
+- cad_create_part:
+    part_id: holder
+    name: Camera holder
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(0, 20.5, -6) * Box(40, 5, 42) + Pos(0, 2.5, -24.5) * Box(40, 41, 5)
+          for x, r in ((-16, 0.8), (0, 1.5), (16, 0.8)):
+              body -= Pos(x, 20.5, 0) * Rot(90, 0, 0) * Cylinder(r, 5)
+          return body - Pos(0, 0, -24.5) * Cylinder(3.2, 5)  # for the screw of the camera
+- cad_create_part:
+    part_id: camera
+    name: Small camera
+    mass: {value: 150, unit: g}
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(0, 0, -4) * Box(30, 36, 36) + Pos(0, 0, 16) * Box(18, 14, 4)
+          lens = Pos(21, 0, -4) * Rot(0, 90, 0) * Cylinder(13, 12) + Pos(30, 0, -4) * Rot(0, 90, 0) * Cylinder(11, 6)
+          return body + lens - Pos(32, 0, -4) * Rot(0, 90, 0) * Cylinder(8, 4)
+- assembly_add_part: {id: base, part_id: base}
+- assembly_add_part: {id: pan_servo, part_id: pan_servo, transform: {translation: {value: [0, 0, 49], unit: mm}}}
+- assembly_add_part: {id: pan_horn, part_id: horn, transform: {translation: {value: [0, 0, 50], unit: mm}}}
+- assembly_add_part: {id: bracket, part_id: bracket, transform: {translation: {value: [0, 0, 52], unit: mm}}}
+- assembly_add_part:
+    id: tilt_servo
+    part_id: tilt_servo
+    transform: {translation: {value: [0, 28, 100], unit: mm}, rotation: [0.5, 0.5, -0.5, 0.5]}  # its shaft to -Y
+- assembly_add_part:
+    id: tilt_horn
+    part_id: horn
+    transform: {translation: {value: [0, 23, 100], unit: mm}, rotation: [0.70710678, -0.70710678, 0, 0]}
+- assembly_add_part: {id: holder, part_id: holder, transform: {translation: {value: [0, 0, 100], unit: mm}}}
+- assembly_add_part: {id: camera, part_id: camera, transform: {translation: {value: [0, 0, 100], unit: mm}}}
+- assembly_add_joint: {id: floor, kind: fixed, child: base}
+- assembly_add_joint: {id: pan_servo_fixed, kind: fixed, parent: base, child: pan_servo}
+- assembly_add_joint:
+    id: pan
+    kind: revolute
+    parent: pan_servo
+    child: pan_horn
+    axis: [0, 0, 1]
+    limits: {lower: {value: -60, unit: deg}, upper: {value: 60, unit: deg}}
+    friction: {value: 10, unit: mN*m}
+- assembly_add_joint: {id: bracket_fixed, kind: fixed, parent: pan_horn, child: bracket}
+- assembly_add_joint: {id: tilt_servo_fixed, kind: fixed, parent: bracket, child: tilt_servo}
+- assembly_add_joint:
+    id: tilt
+    kind: revolute
+    parent: tilt_servo
+    child: tilt_horn
+    axis: [0, -1, 0]
+    origin: {value: [0, 0, 100], unit: mm}
+    limits: {lower: {value: -45, unit: deg}, upper: {value: 45, unit: deg}}
+    friction: {value: 10, unit: mN*m}
+- assembly_add_joint: {id: holder_fixed, kind: fixed, parent: tilt_horn, child: holder}
+- assembly_add_joint: {id: camera_fixed, kind: fixed, parent: holder, child: camera}
+- assembly_set_actuator:
+    {id: pan-motor, joint_id: pan, kind: hobby_servo, component_id: towerpro-mg996r, circuit_ref: M1}
+- assembly_set_actuator:
+    {id: tilt-motor, joint_id: tilt, kind: hobby_servo, component_id: towerpro-mg996r, circuit_ref: M2}

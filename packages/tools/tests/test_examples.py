@@ -2,9 +2,11 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 from forge_core.errors import GateLocked, NotFound
 from forge_core.store import Workspace
+from forge_core.units import q
 from forge_tools import ToolContext, call_tool
 from forge_tools.examples import _examples
 
@@ -154,3 +156,69 @@ def test_a_machine_comes_with_its_parts_and_approves_nothing(tmp_path: Path) -> 
     # Its parts are there to try. Changing them is designing, and that still needs the user's approval.
     with pytest.raises(GateLocked):
         started.call("cad_update_part", part_id="gate", name="Another gate")
+
+
+def _joint(out: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(j for j in out["joints"] if j["joint_id"] == name)
+
+
+def _share_of_strongest(started: Started, out: dict[str, Any], motor: str) -> float:
+    """The highest mean torque over 5 ms, as a share of what an MG996R can give."""
+    with np.load(started.workspace.open(started.project["id"]).root / out["run"]["results_ref"]) as file:
+        torque = file["values"][list(file["names"]).index(f"tau({motor})")]
+    return float(np.abs(torque).max()) / q("9.4 kgf*cm").m_as("N*m")
+
+
+def _positions(out: dict[str, Any], name: str) -> list[float]:
+    return [p["value"] for p in _joint(out, name)["positions"]]
+
+
+@needs_compiler
+def test_the_camera_looks_where_the_stick_points(tmp_path: Path) -> None:
+    started = Started(tmp_path, "camera-head")
+    assert started.call("assembly_check_interference")["report"]["ok"]
+    assert not started.call("machine_get")["problems"]
+    moments = [
+        _changes(0.2, U2__x=1, U2__y=1),
+        _changes(1, U2__pressed=True),
+        _changes(1.2, U2__pressed=False),
+    ]
+    out = started.call("machine_run", length={"value": 2, "unit": S}, moments=moments)
+    assert not out["problems"] and out["serial"].split() == ["ready", "centre"]
+    pan, tilt = _positions(out, "pan"), _positions(out, "tilt")  # a value every 0.1 s
+    # digitalWrite and the clock of the Arduino make each pulse a little longer, by 1 or 2 degrees.
+    assert pan[9] == pytest.approx(-55, abs=2.5) and tilt[9] == pytest.approx(40, abs=2.5)
+    assert pan[-1] == pytest.approx(0, abs=2) and tilt[-1] == pytest.approx(0, abs=2)
+    assert _share_of_strongest(started, out, "pan-motor") < 0.2
+    assert _share_of_strongest(started, out, "tilt-motor") < 0.05
+
+
+@needs_compiler
+def test_the_barrier_waits_for_the_car(tmp_path: Path) -> None:
+    started = Started(tmp_path, "car-barrier")
+    assert started.call("assembly_check_interference")["report"]["ok"]
+    machine = started.call("machine_get")
+    [car] = [j["by_hand"] for j in machine["joints"] if j["by_hand"]]
+    assert not machine["problems"] and "U2.distance" not in [c["id"] for c in machine["controls"]]
+    assert [(x["ref"], x["color"]) for x in machine["lights"]] == [("D1", "red"), ("D2", "green")]
+    # At 230 mm the car stands below the arm. At 340 mm it is in the garage. Then it drives back out.
+    moments = [
+        {"at": {"value": t, "unit": S}, "changes": [{"control": car, "value": x}]}
+        for t, x in ((0.3, 230), (3, 340), (5, 200))
+    ]
+    out = started.call("machine_run", length={"value": 6, "unit": S}, moments=moments)
+    assert not out["problems"] and all(p["answered"] for p in out["parts"])
+    assert out["serial"].splitlines() == ["ready", "a car, open", "the way is free, close", "a car, open"]
+    arm, at = _positions(out, "arm"), _positions(out, "car")  # a value every 0.3 s
+    assert arm[1] < 4 and at[9] == pytest.approx(230, abs=1)
+    assert min(arm[5:10]) > 85  # more than WAIT below the arm, and it stays up
+    assert arm[16] < 4 and arm[-1] > 85
+    assert max(at) == pytest.approx(340, abs=1) and _joint(out, "car")["end"]["value"] < 201
+    # Never does the arm lie where the car is. Its tail and nose are at these places below the arm.
+    assert all(a > 30 for a, x in zip(arm, at, strict=True) if 195 < x < 265)
+    assert _share_of_strongest(started, out, "arm-motor") < 0.05
+    # By itself the sensor measures 50 cm, so there is no car and only the red light is on.
+    alone = started.call("firmware_run", ref="U1", length={"value": 0.5, "unit": S})["run"]["id"]
+    lights = started.call("spice_get_results", run_id=alone, channels=["I(D1)", "I(D2)"])["traces"]
+    lit = {trace["channel"]: max(trace["values"]) for trace in lights}
+    assert lit["I(D1)"] > 0.005 and lit["I(D2)"] < 1e-4

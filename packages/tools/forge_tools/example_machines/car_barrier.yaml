@@ -1,0 +1,119 @@
+# Tool calls that build the machine, in order. Z is up with the road at 0. The car drives along +Y towards the sensor,
+# whose front is at y = 0. The arm is at y = -190 mm and turns around the line at x = -60, z = 62 mm.
+- cad_create_part:
+    part_id: road
+    name: Road with garage wall
+    material: pla
+    script: |
+      from build123d import Box, Pos
+      def build():
+          body = Pos(0, -225, -2.5) * Box(170, 510, 5)
+          body += [Pos(x, -225, 1.5) * Box(4, 510, 3) for x in (-36, 36)]  # kerbs
+          body += Pos(0, 17, 30) * Box(110, 6.8, 60)  # the wall behind the sensor
+          return body + Pos(70, -190, 27) * Box(8, 14, 54)  # the arm rests just above this
+- cad_create_part:
+    part_id: post
+    name: Post
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(0, 13.5, 45) * Box(34, 27, 90) - Pos(0, 13.5, 51.65) * Box(20.3, 27, 41.3)
+          for x in (-5, 5):
+              for z in (-24.75, 24.75):
+                  body -= Pos(x, 5, 51.65 + z) * Rot(90, 0, 0) * Cylinder(1.5, 10)
+          return body
+- cad_create_part:
+    part_id: servo
+    name: Servo
+    generator: hobby_servo
+    mass: {value: 55, unit: g}
+    component_id: towerpro-mg996r
+- cad_create_part: {part_id: horn, name: Servo horn, generator: servo_horn}
+- cad_create_part:
+    part_id: arm
+    name: Barrier arm
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(50, 0, 0) * Box(170, 4, 12) + Pos(-28, 0, 0) * Box(14, 4, 24)
+          for x, r in ((-16, 0.8), (0, 1.5), (16, 0.8)):
+              body -= Pos(x, 0, 0) * Rot(90, 0, 0) * Cylinder(r, 4)
+          return body
+- cad_create_part:
+    part_id: lights
+    name: Red and green light
+    mass: {value: 10, unit: g}
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot, Sphere
+      def build():
+          body = Pos(0, 0, 18) * Box(16, 12, 36)
+          for z in (10, 26):
+              body += Pos(0, -8, z) * Rot(90, 0, 0) * Cylinder(2.5, 4) + Pos(0, -10, z) * Sphere(2.5)
+          return body
+- cad_create_part:
+    part_id: sensor
+    name: Distance sensor
+    mass: {value: 9, unit: g}
+    component_id: hc-sr04
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          eyes = [Pos(x, 6, 0) * Rot(90, 0, 0) * Cylinder(8, 12) for x in (-13, 13)]
+          return Pos(0, 12.8, 0) * Box(45, 1.6, 20) + eyes
+- cad_create_part:
+    part_id: car
+    name: Car
+    mass: {value: 80, unit: g}
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(0, -40, 13) * Box(40, 80, 16) + Pos(0, -46, 28) * Box(34, 42, 14)
+          for x in (-22, 22):
+              for y in (-16, -64):
+                  body += Pos(x, y, 8) * Rot(0, 90, 0) * Cylinder(8, 6)
+          return body
+- assembly_add_part: {id: road, part_id: road}
+- assembly_add_part: {id: post, part_id: post, transform: {translation: {value: [-60, -174, 0], unit: mm}}}
+- assembly_add_part:
+    id: servo
+    part_id: servo
+    transform: {translation: {value: [-60, -183, 62], unit: mm}, rotation: [0.5, 0.5, -0.5, 0.5]}  # its shaft to -Y
+- assembly_add_part:
+    id: horn
+    part_id: horn
+    transform: {translation: {value: [-60, -188, 62], unit: mm}, rotation: [0.70710678, -0.70710678, 0, 0]}
+- assembly_add_part: {id: arm, part_id: arm, transform: {translation: {value: [-60, -190, 62], unit: mm}}}
+- assembly_add_part: {id: lights, part_id: lights, transform: {translation: {value: [-60, -160, 90], unit: mm}}}
+- assembly_add_part: {id: sensor, part_id: sensor, transform: {translation: {value: [0, 0, 18], unit: mm}}}
+- assembly_add_part: {id: car, part_id: car, transform: {translation: {value: [0, -380, 0], unit: mm}}}
+- assembly_add_joint: {id: floor, kind: fixed, child: road}
+- assembly_add_joint: {id: post_fixed, kind: fixed, parent: road, child: post}
+- assembly_add_joint: {id: servo_fixed, kind: fixed, parent: post, child: servo}
+- assembly_add_joint: {id: lights_fixed, kind: fixed, parent: post, child: lights}
+- assembly_add_joint: {id: sensor_fixed, kind: fixed, parent: road, child: sensor}
+- assembly_add_joint:
+    id: arm
+    kind: revolute
+    parent: servo
+    child: horn
+    axis: [0, -1, 0]
+    origin: {value: [-60, -190, 62], unit: mm}
+    limits: {lower: {value: 0, unit: deg}, upper: {value: 90, unit: deg}}
+    friction: {value: 10, unit: mN*m}
+- assembly_add_joint: {id: arm_fixed, kind: fixed, parent: horn, child: arm}
+- assembly_add_joint:
+    id: car
+    kind: prismatic
+    parent: road
+    child: car
+    axis: [0, 1, 0]
+    limits: {lower: {value: 0, unit: mm}, upper: {value: 340, unit: mm}}
+    friction: {value: 0.2, unit: N}
+- assembly_set_actuator:
+    {id: arm-motor, joint_id: arm, kind: hobby_servo, component_id: towerpro-mg996r, circuit_ref: M1}
+- machine_link:
+    links:
+      - {kind: servo, ref: M1, at_centre: {value: 45, unit: deg}}
+      - {kind: distance, ref: U2, joint_id: car, at_zero: {value: 380, unit: mm}, grows: below}

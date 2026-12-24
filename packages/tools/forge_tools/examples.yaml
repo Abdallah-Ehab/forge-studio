@@ -607,3 +607,68 @@
   code_from:
     U1: sliding_gate.ino
   machine_from: sliding_gate.yaml
+
+- id: camera-head
+  title: Camera head with a joystick
+  level: 3
+  summary: A whole machine. Two servos turn a small camera left and right, up and down, and it looks where you point the joystick.
+  tips:
+    - Press Start in the Motion sim tab and move the sliders Left and right and Up and down of U2. The camera follows.
+    - Hold the Button of U2 for a moment. The camera goes back to the middle, and stays there until you move a slider again.
+    - Change QUICKNESS in the Code tab to 0.05 and to 1. Watch how softly the camera moves, and the current of the servos.
+    - The servos have their own supply PS1, because they can take more current than the Arduino can give. Both share GND, or the servos wouldn't understand the pulses.
+    - Turn the Voltage of PS1 down to 3 V while the camera moves. The servos get slower. Real ones may stop working below 4.8 V.
+  parts:
+    PS1: {part: generic-dc-source, at: [24, 14], set: {output_voltage: 5 V, max_current: 6 A}}
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: joystick-ky-023, at: [-20, 0]}
+    M1: {part: towerpro-mg996r, at: [42, -6]}
+    M2: {part: towerpro-mg996r, at: [42, 4]}
+    C1: {part: capacitor-electrolytic-generic, value: 470 uF, at: [36, 16]}
+  nets:
+    5V: U1.5V U2.+5V
+    SERVO5V: PS1.V+ M1.VCC M2.VCC C1.+
+    X: U1.A0 U2.VRX
+    Y: U1.A1 U2.VRY
+    BUTTON: U1.D2 U2.SW
+    PAN: U1.D9 M1.SIG
+    TILT: U1.D10 M2.SIG
+    GND: PS1.V- U1.GND U2.GND M1.GND M2.GND C1.-
+  code_from:
+    U1: camera_head.ino
+  machine_from: camera_head.yaml
+
+- id: car-barrier
+  title: Garage with a barrier
+  level: 3
+  summary: A whole machine. A distance sensor sees a car coming, a servo lifts the barrier, and it only comes down when the way is free.
+  tips:
+    - Press Start in the Motion sim tab and move the slider Car a little to the right. It pushes the car. The sensor U2 sees it, the arm goes up, and the light D2 turns green.
+    - Stop the car below the arm. The arm stays up as long as you like. Then push the car to the end, and the arm comes down behind it.
+    - Pull the car back out of the garage. The arm goes up again before the car reaches it.
+    - Change WAIT and STEP in the Code tab. How fast can the arm move before it gets dangerous?
+    - Remove the link of U2. Then a slider with the Distance of U2 takes the place of the car, and you can test the code by itself.
+  parts:
+    PS1: {part: generic-dc-source, at: [24, 14], set: {output_voltage: 5 V, max_current: 3 A}}
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: hc-sr04, at: [-20, 0]}
+    M1: {part: towerpro-mg996r, at: [42, 4]}
+    C1: {part: capacitor-electrolytic-generic, value: 470 uF, at: [36, 16]}
+    R1: {part: resistor-generic, value: 220 ohm, at: [22, -12]}
+    D1: {part: kingbright-wp7113id, at: [34, -12]}
+    R2: {part: resistor-generic, value: 220 ohm, at: [22, -5]}
+    D2: {part: kingbright-wp7113gd, at: [34, -5]}
+  nets:
+    5V: U1.5V U2.VCC
+    SERVO5V: PS1.V+ M1.VCC C1.+
+    TRIG: U1.D7 U2.TRIG
+    ECHO: U1.D8 U2.ECHO
+    ARM: U1.D9 M1.SIG
+    PIN4: U1.D4 R1.1
+    RED: R1.2 D1.A
+    PIN5: U1.D5 R2.1
+    GREEN: R2.2 D2.A
+    GND: PS1.V- U1.GND U2.GND M1.GND C1.- D1.K D2.K
+  code_from:
+    U1: car_barrier.ino
+  machine_from: car_barrier.yaml

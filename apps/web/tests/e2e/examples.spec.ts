@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(15)
+  await expect(list.getByRole('button')).toHaveCount(17)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -248,6 +248,52 @@ test.describe('live code', () => {
     await page.reload()
     await openTab(page, 'Motion sim')
     await expect(machine).toBeVisible()
+  })
+
+  /** Opens a whole machine and starts it. Returns the position of a joint, in mm or degrees. */
+  const drive = async (page: Page, name: RegExp) => {
+    await page.goto(BASE)
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name }).click()
+    await expect(page.getByTestId('machine')).toBeVisible({ timeout: 60_000 })
+    await page.getByRole('button', { name: 'Start' }).click()
+    await expect(page.getByTestId('live-serial')).toContainText('ready', { timeout: 40_000 })
+    return async (joint: string) => parseFloat((await page.getByTestId(`joint-${joint}`).locator('.font-read').textContent()) ?? '')
+  }
+
+  test('a joystick turns a camera, and its button centres it', async ({ page }) => {
+    test.setTimeout(150_000)
+    const at = await drive(page, /Camera head/)
+    await page.getByRole('slider', { name: 'U2 Left and right' }).fill('1')
+    await page.getByRole('slider', { name: 'U2 Up and down' }).fill('1')
+    await expect.poll(() => at('pan'), { timeout: 20_000 }).toBeLessThan(-20)
+    await page.screenshot({ path: 'test-results/example-camera-moves.png' })
+    await expect.poll(() => at('pan'), { timeout: 20_000 }).toBeLessThan(-52)
+    await expect.poll(() => at('tilt'), { timeout: 20_000 }).toBeGreaterThan(37)
+    await page.screenshot({ path: 'test-results/example-camera.png' })
+    await page.getByRole('switch', { name: 'U2 Button' }).click()
+    await expect.poll(async () => Math.abs(await at('pan')), { timeout: 20_000 }).toBeLessThan(3)
+    await expect(page.getByRole('region', { name: 'Problems' })).toHaveCount(0)
+  })
+
+  test('a barrier opens for a car that is pushed, and closes behind it', async ({ page }) => {
+    test.setTimeout(150_000)
+    const at = await drive(page, /Garage with a barrier/)
+    const car = page.getByRole('slider', { name: 'Push Car by hand' })
+    await expect(page.getByTestId('light-D1')).toContainText('On')
+    await car.fill('230') // below the arm
+    await expect.poll(() => at('arm'), { timeout: 20_000 }).toBeGreaterThan(25)
+    await page.screenshot({ path: 'test-results/example-barrier-moves.png' })
+    await expect.poll(() => at('arm'), { timeout: 20_000 }).toBeGreaterThan(85)
+    await expect.poll(() => at('car'), { timeout: 20_000 }).toBeGreaterThan(229)
+    await expect(page.getByTestId('light-D2')).toContainText('On')
+    await expect(page.getByTestId('light-D1')).toContainText('Off')
+    await expect(page.getByTestId('link-U2')).toContainText('measures how far car is from 380 mm')
+    await expect(car).toHaveValue(/^2(29|30)/) // the slider shows where the car really is
+    await page.screenshot({ path: 'test-results/example-barrier.png' })
+    await car.fill('340')
+    await expect(page.getByTestId('live-serial')).toContainText('close', { timeout: 30_000 })
+    await expect.poll(() => at('arm'), { timeout: 20_000 }).toBeLessThan(5)
+    await expect(page.getByRole('region', { name: 'Problems' })).toHaveCount(0)
   })
 
   /** Starts an example live. Returns the panel of the running code. */
