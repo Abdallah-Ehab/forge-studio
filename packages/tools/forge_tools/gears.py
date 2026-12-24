@@ -177,7 +177,7 @@ def assembly_add_gear(ctx: ToolContext, inp: AddGearIn) -> AddGearOut:
 
 
 def _is_same(part: Part, parameters: Params, material: str | None) -> bool:
-    plain = not (part.holes or part.edges or part.snaps or part.component_id)
+    plain = not (part.holes or part.hollow or part.mirrored or part.edges or part.snaps or part.component_id)
     same = part.generator == "spur_gear" and part.material == material and plain
     return same and all(_equal(part.parameters.get(n), v) for n, v in parameters.items())
 

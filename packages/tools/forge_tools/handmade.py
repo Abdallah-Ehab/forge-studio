@@ -1,25 +1,27 @@
-"""Changing the shape of a part with the mouse: drilling holes and filling them again. Agents write scripts,
-but they can use these tools too."""
+"""Changing the shape of a part with the mouse: holes, edges, hollowing it out, and its mirror image.
+Agents write scripts, but they can use these tools too."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 from build123d import Vector
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import EdgeWork, Id, Model, PartHole, Stage
-from forge_core.units import Length, LengthVec3, q
+from forge_core.schemas import EdgeWork, Hollow, Id, Model, Part, PartHole, PartInstance, Side, Stage
+from forge_core.units import Length, LengthVec3, Mass, q
 from forge_mechanical.assembly import pose
 from forge_mechanical.fastening import Fastening, Size
-from forge_mechanical.geometry import mm_vector, placed
+from forge_mechanical.geometry import from_matrix, mm_vector, placed, to_matrix
+from forge_mechanical.report import geometry_report
 from forge_mechanical.spot import surface_spot
 from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field
 
 from forge_tools.fastenings import BY_HAND, fasten_parts, load_fastenings, set_cuts
-from forge_tools.mechanical import part_shape, rebuild, source_of
+from forge_tools.mechanical import build_part, free_id, part_shape, rebuild, source_of
 from forge_tools.registry import ToolContext, tool
 
+_BESIDE_MM = 5.0
 _BEYOND_MM = 0.5  # a hole through starts and ends a little outside, so that no skin is left
 
 
@@ -99,6 +101,12 @@ def cad_fill_hole(ctx: ToolContext, inp: FillIn) -> HoleOut:
 # --- Edges ---------------------------------------------------------------------------------------
 
 
+def _not_bought(part: Part, so: str) -> None:
+    generator = GENERATORS.get(part.generator or "")
+    if part.component_id or (generator and generator.category in ("fastener", "motor")):
+        raise ValidationFailed(f"{part.name} is a bought part, so {so}")
+
+
 class EdgesIn(Model):
     part_id: Id
     edges: Annotated[list[EdgeWork], Field(max_length=4)] = Field(
@@ -130,9 +138,7 @@ def cad_work_edges(ctx: ToolContext, inp: EdgesIn) -> EdgesOut:
         raise ValidationFailed("the size goes from 0.1 to 200 mm")
     with store.lock("parts"):
         part = store.load_part(inp.part_id)
-        generator = GENERATORS.get(part.generator or "")
-        if part.component_id or (generator and generator.category in ("fastener", "motor")):
-            raise ValidationFailed(f"{part.name} is a bought part, so its edges stay as they are")
+        _not_bought(part, "its edges stay as they are")
         rebuild(ctx, part, source_of(store, part).model_copy(update={"edges": inp.edges}))
     return EdgesOut(part_id=part.id, edges=inp.edges)
 
@@ -220,3 +226,144 @@ def fasten_screw_here(ctx: ToolContext, inp: ScrewHereIn) -> ScrewHereOut:
             continue
         return ScrewHereOut(fastening=made.fastening, into=into, not_checked=made.not_checked)
     raise ValidationFailed("no usual screw fits here", {"problems": problems})
+
+
+# --- Hollow --------------------------------------------------------------------------------------
+
+
+class HollowIn(Model):
+    part_id: Id
+    hollow: Hollow | None = Field(description="Null: solid again")
+
+
+class HollowOut(Model):
+    part_id: Id
+    hollow: Hollow | None
+    mass: Mass | None
+
+
+@tool(
+    name="cad_hollow_part",
+    title="Hollow out",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+    long_running=True,
+)
+def cad_hollow_part(ctx: ToolContext, inp: HollowIn) -> HollowOut:
+    """Leave only the walls of a part, closed or open at some sides, such as a block that becomes a box
+    open at the top. The outside stays as it is. It's done again whenever the part gets other dimensions.
+    Holes that are drilled afterwards go through the walls. Rounded edges go round the inside too."""
+    store = ctx.project
+    if inp.hollow and not 0.4 <= inp.hollow.wall.m_as("mm") <= 200:
+        raise ValidationFailed("the walls go from 0.4 to 200 mm")
+    if inp.hollow and len(set(inp.hollow.open)) != len(inp.hollow.open):
+        raise ValidationFailed("name each open side only once")
+    with store.lock("parts"):
+        part = store.load_part(inp.part_id)
+        _not_bought(part, "it stays as it is")
+        if part.piece:
+            raise ValidationFailed(f"{part.name} is cut from {part.piece.of!r}; hollow that one out instead")
+        made = rebuild(ctx, part, source_of(store, part).model_copy(update={"hollow": inp.hollow}))
+    return HollowOut(part_id=part.id, hollow=inp.hollow, mass=made.part.mass)
+
+
+# --- Mirror --------------------------------------------------------------------------------------
+
+
+class MirrorIn(Model):
+    instance_id: Id
+    across: Literal["x", "y", "z"] = Field(
+        default="x", description="The direction in which it goes to the other side, in the assembly"
+    )
+    at: Length | None = Field(
+        default=None,
+        description="Where the mirror stands on that axis. Left out: at 0, or just beside the part if it is "
+        "there itself",
+    )
+
+
+class MirrorOut(Model):
+    instance_id: Id
+    part_id: Id
+    new_part: bool = Field(description="False if the part is symmetrical, so that a turned copy is the same")
+    at: Length
+
+
+@tool(
+    name="assembly_mirror_part",
+    title="Mirror part",
+    read_only=False,
+    destructive=False,
+    stage=Stage.MECH_DESIGN,
+    long_running=True,
+)
+def assembly_mirror_part(ctx: ToolContext, inp: MirrorIn) -> MirrorOut:
+    """Place the mirror image of a part on the other side, such as a right bracket for a left one. A
+    symmetrical part is only placed again, turned. Otherwise it becomes a part of its own, whose sizes don't
+    follow the first one. Joints and screws aren't copied."""
+    store = ctx.project
+    with store.lock("parts"):
+        assembly = store.load_assembly()
+        old = next((i for i in assembly.instances if i.id == inp.instance_id), None)
+        if old is None:
+            raise NotFound(f"no part {inp.instance_id!r} in the assembly")
+        part, shape = store.load_part(old.part_id), part_shape(store, old.part_id)
+        k, place = "xyz".index(inp.across), to_matrix(old.transform)
+        box = placed(shape, place).bounding_box()
+        low, high = tuple(box.min)[k], tuple(box.max)[k]
+        at = (
+            inp.at.m_as("mm")
+            if inp.at
+            else (round(high, 3) + _BESIDE_MM if low < -1e-3 and high > 1e-3 else 0.0)
+        )
+        across = np.eye(4)
+        across[k, k], across[k, 3] = -1, 2 * at
+        alike = geometry_report(shape).symmetric_about
+        # Two mirrors in a row are a turn. The second one is the part's own symmetry, or its new mirror image.
+        own = np.eye(4)
+        if alike:
+            j = "xyz".index(alike[0])
+            middle = shape.bounding_box()
+            own[j, j], own[j, 3] = -1, tuple(middle.min)[j] + tuple(middle.max)[j]
+            part_id = part.id
+        else:
+            _not_bought(part, "it can't be made as a mirror image")
+            if (
+                part.combined
+                or part.piece
+                or part.snaps
+                or any(not h.fastening.startswith(BY_HAND) for h in part.holes)
+            ):
+                raise ValidationFailed(
+                    f"{part.name} is combined, split or joined to another part. Mirror it before that"
+                )
+            own[0, 0] = -1
+            source = source_of(store, part)
+            holes = [
+                h.model_copy(
+                    update={
+                        "fastening": f"{BY_HAND}{uuid.uuid4().hex[:8]}",
+                        "start": mm_vector(np.array(h.start.m_as("mm")) * (-1, 1, 1)),
+                        "end": mm_vector(np.array(h.end.m_as("mm")) * (-1, 1, 1)),
+                    }
+                )
+                for h in part.holes
+            ]
+            hollow = source.hollow
+            if hollow:
+                swap: dict[Side, Side] = {"+x": "-x", "-x": "+x"}
+                hollow = hollow.model_copy(update={"open": [swap.get(s, s) for s in hollow.open]})
+            change = {"mirrored": not source.mirrored, "holes": holes, "hollow": hollow}
+            taken = {p.id for p in store.list_parts()} | {i.id for i in assembly.instances}
+            base = f"{part.id[:50]}-mirrored"
+            part_id = next(n for n in (base, *(f"{base}-{m}" for m in range(2, 1000))) if n not in taken)
+            made = build_part(ctx, part_id, f"{part.name}, mirrored", source.model_copy(update=change), None)
+            ctx.emit("cad.part_created", made.part)
+        with store.edit_assembly() as now:
+            new = PartInstance(
+                id=free_id(now, part_id), part_id=part_id, transform=from_matrix(across @ place @ own)
+            )
+            now.instances.append(new)
+    ctx.emit("assembly.changed", store.load_assembly())
+    return MirrorOut(instance_id=new.id, part_id=part_id, new_part=not alike, at=q(at, "mm"))

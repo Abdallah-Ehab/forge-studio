@@ -158,6 +158,39 @@
       "title": "EdgeWork",
       "type": "object"
     },
+    "Hollow": {
+      "additionalProperties": false,
+      "description": "Only the walls of a part are left. It is done again whenever the part is made anew.",
+      "properties": {
+        "open": {
+          "description": "Sides without a wall, such as +z for the top. Empty: closed all around",
+          "items": {
+            "enum": [
+              "+x",
+              "-x",
+              "+y",
+              "-y",
+              "+z",
+              "-z"
+            ],
+            "type": "string"
+          },
+          "maxItems": 5,
+          "title": "Open",
+          "type": "array"
+        },
+        "wall": {
+          "$ref": "#/$defs/Quantity",
+          "description": "How thick the walls stay"
+        }
+      },
+      "required": [
+        "wall",
+        "open"
+      ],
+      "title": "Hollow",
+      "type": "object"
+    },
     "Inertia": {
       "additionalProperties": false,
       "description": "Symmetric inertia tensor about the centre of mass.",
@@ -801,6 +834,18 @@
       "title": "Holes",
       "type": "array"
     },
+    "hollow": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hollow"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Hollowed out after the edges, before the holes"
+    },
     "id": {
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
       "title": "Id",
@@ -839,6 +884,12 @@
       ],
       "default": null,
       "title": "Material"
+    },
+    "mirrored": {
+      "default": false,
+      "description": "The mirror image, left and right swapped (x becomes -x), of what makes it",
+      "title": "Mirrored",
+      "type": "boolean"
     },
     "name": {
       "title": "Name",
@@ -914,7 +965,9 @@
     "center_of_mass",
     "inertia",
     "bounding_box",
+    "mirrored",
     "edges",
+    "hollow",
     "holes",
     "snaps",
     "piece",

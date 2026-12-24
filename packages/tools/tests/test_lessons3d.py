@@ -41,7 +41,7 @@ def add(store: ProjectStore, name: str, generator: str, at: list[float], **sizes
     call(store, "assembly_add_part", id=name, part_id=name, transform={"translation": mm(at)})
 
 
-def turn(store: ProjectStore, y: float, low: float, high: float, axis: list[float], **more: Any) -> None:
+def turn(store: ProjectStore, y: float, low: float, high: float, axis: Any, **more: Any) -> None:
     limits = {"lower": {"value": low, "unit": "deg"}, "upper": {"value": high, "unit": "deg"}}
     joint = {"id": "hinge", "kind": "revolute", "parent": "box", "child": "lid", "axis": axis, **more}
     call(store, "assembly_add_joint", origin=mm([0, y, 25]), limits=limits, **joint)

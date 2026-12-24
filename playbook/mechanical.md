@@ -26,7 +26,8 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    bought parts into the project themselves.
    `cad_combine_parts` joins two placed parts or cuts one out of the other, also a pocket for a motor that stays. `assembly_repeat_part`
    places a part in a row, grid or circle, and `cad_combine_parts` with `copies` then cuts all of them out, such as a ring of slots. `cad_write_on_part` engraves or
-   raises a text on a flat face, which stays on that face when a size changes. `cad_work_edges`
+   raises a text on a flat face, which stays on that face when a size changes. `cad_hollow_part`
+   leaves only the walls of a part, and `assembly_mirror_part` places a left one for a right one. `cad_work_edges`
    rounds or bevels edges.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.

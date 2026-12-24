@@ -14,6 +14,7 @@ from forge_core.schemas import (
     Assembly,
     Combined,
     EdgeWork,
+    Hollow,
     Id,
     ImageRef,
     Joint,
@@ -65,6 +66,7 @@ from forge_mechanical.geometry import (
     write_step,
     write_stl,
 )
+from forge_mechanical.hollow import hollow_out, mirrored
 from forge_mechanical.imported import open_file
 from forge_mechanical.library import GeneratorInfo, generate, list_generators
 from forge_mechanical.render import Axis, Body, View, render_views
@@ -112,6 +114,10 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
         del data["snaps"]
     if not part.edges:
         del data["edges"]
+    if not part.hollow:
+        del data["hollow"]
+    if not part.mirrored:
+        del data["mirrored"]
     if part.piece:
         data["whole"] = part_data(store, store.load_part(part.piece.of))
     else:
@@ -165,7 +171,9 @@ class PartSource(Model):
     parameters: Params = Field(default_factory=dict)
     material: str | None = None
     mass: Mass | None = None
+    mirrored: bool = False
     edges: list[EdgeWork] = Field(default_factory=list)
+    hollow: Hollow | None = None
     holes: list[PartHole] = Field(default_factory=list)
     snaps: list[PartSnap] = Field(default_factory=list)
     piece: Piece | None = Field(default=None, description="Cut from another part, instead of made")
@@ -229,8 +237,9 @@ def combined_shape(first: Shape, second: Shape, made: Combined) -> tuple[Shape, 
 
 
 def finished(shape: Shape, source: PartSource) -> Shape:
-    """The shape with its rounded edges, holes, hooks and slots."""
-    return shape_snaps(cut_holes(work_edges(shape, source.edges), source.holes), source.snaps)
+    """The shape with its rounded edges, hollowed out, with its holes, hooks and slots."""
+    shape = work_edges(mirrored(shape) if source.mirrored else shape, source.edges)
+    return shape_snaps(cut_holes(hollow_out(shape, source.hollow), source.holes), source.snaps)
 
 
 def write_part_glb(shape: Shape, part_id: str, path: Path) -> None:
@@ -266,7 +275,9 @@ def build_part(
         center_of_mass=properties.center_of_mass,
         inertia=properties.inertia,
         bounding_box=bounding_box(shape),
+        mirrored=source.mirrored,
         edges=source.edges,
+        hollow=source.hollow,
         holes=source.holes,
         snaps=source.snaps,
         piece=source.piece,
@@ -425,7 +436,9 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
         parameters={**keep, **inp.parameters},
         material=inp.material or old.material,
         mass=inp.mass or given_mass(store, old),
+        mirrored=old.mirrored,
         edges=old.edges,
+        hollow=old.hollow,
         holes=old.holes,
         snaps=old.snaps,
         piece=None if generator or script or file else old.piece,

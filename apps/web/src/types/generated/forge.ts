@@ -240,6 +240,14 @@ export interface GateAwaiting {
   proposal: Proposal;
 }
 
+/** Only the walls of a part are left. It is done again whenever the part is made anew. */
+export interface Hollow {
+  /** How thick the walls stay */
+  wall: Quantity;
+  /** Sides without a wall, such as +z for the top. Empty: closed all around */
+  open: ("+x" | "-x" | "+y" | "-y" | "+z" | "-z")[];
+}
+
 /** An image in a tool's output. */
 export interface ImageRef {
   /** Path relative to the project folder */
@@ -361,8 +369,12 @@ export interface Part {
   center_of_mass: QuantityVec3 | null;
   inertia: Inertia | null;
   bounding_box: BoundingBox | null;
+  /** The mirror image, left and right swapped (x becomes -x), of what makes it */
+  mirrored: boolean;
   /** Worked on before holes are cut */
   edges: EdgeWork[];
+  /** Hollowed out after the edges, before the holes */
+  hollow: Hollow | null;
   /** Cut after the part is built */
   holes: PartHole[];
   /** Hooks and slots of snap-fits, made after the holes */

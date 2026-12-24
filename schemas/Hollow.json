@@ -1,0 +1,57 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Only the walls of a part are left. It is done again whenever the part is made anew.",
+  "properties": {
+    "open": {
+      "description": "Sides without a wall, such as +z for the top. Empty: closed all around",
+      "items": {
+        "enum": [
+          "+x",
+          "-x",
+          "+y",
+          "-y",
+          "+z",
+          "-z"
+        ],
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Open",
+      "type": "array"
+    },
+    "wall": {
+      "$ref": "#/$defs/Quantity",
+      "description": "How thick the walls stay"
+    }
+  },
+  "required": [
+    "wall",
+    "open"
+  ],
+  "title": "Hollow",
+  "type": "object"
+}

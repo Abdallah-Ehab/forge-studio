@@ -8,7 +8,7 @@ import { isQuantity, prettyUnit } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { drillAgain, putBack, remember, type Call } from '@/state/undo'
-import type { EdgeWork, Params, PartInstance, Scalar } from '@/types/forge'
+import type { EdgeWork, Hollow, Params, PartInstance, Scalar } from '@/types/forge'
 import { Movement } from './Movement'
 import { SketchPad, type Sketch } from './SketchPad'
 import { Icon } from './ui'
@@ -174,9 +174,11 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
   const assembly = useStudio((s) => s.live.assembly)
   const taken = assembly?.instances
   const name = useStudio((s) => s.live.parts[instance.part_id]?.name) ?? instance.id
+  const hollow = useStudio((s) => JSON.stringify(s.live.parts[instance.part_id]?.hollow ?? null))
   const { open } = useByHand()
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [repeat, setRepeat] = useState(false)
+  const [mirror, setMirror] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const at = useMemo(() => { const p = new Vector3().setFromMatrixPosition(plain(instance)); return [p.x, p.y, p.z] }, [instance])
   /** Where it is going. A second key press can come before the first move has arrived. */
@@ -229,13 +231,16 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
       <p className="mt-1.5 text-soft">Arrow keys move it by 1 mm, with Shift by 10.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">{(['X', 'Y', 'Z'] as const).map((axis) => <button key={axis} type="button" className="btn" title={`A quarter turn around ${axis}`} onClick={() => turn(AXES[axis])}><Icon name="turn" />{axis}</button>)}</div>
       <div className="mt-2 flex flex-wrap gap-1.5"><button type="button" className="btn" onClick={again}>Another one</button>
-        <button type="button" className={`btn ${repeat ? 'btn-on' : ''}`} aria-expanded={repeat} onClick={() => setRepeat(!repeat)}>Repeat…</button>
+        <button type="button" className={`btn ${repeat ? 'btn-on' : ''}`} aria-expanded={repeat} onClick={() => { setMirror(false); setRepeat(!repeat) }}>Repeat…</button>
+        <button type="button" className={`btn ${mirror ? 'btn-on' : ''}`} aria-expanded={mirror} onClick={() => { setRepeat(false); setMirror(!mirror) }}>Mirror…</button>
         <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }, `Remove ${name}`, putBack(assembly!, instance)).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
     {repeat && <Repeat key={instance.id} instance={instance} at={at} name={name} done={() => setRepeat(false)} />}
+    {mirror && <Mirror key={instance.id} instance={instance} name={name} done={() => setMirror(false)} />}
     <Movement instance={instance} />
     <Edges partId={instance.part_id} />
+    <HollowOut key={instance.part_id + hollow} partId={instance.part_id} />
     <Combine instance={instance} />
     </>
   )
@@ -287,6 +292,70 @@ function Repeat({ instance, at, name, done }: { instance: PartInstance; at: numb
         </>}
       </div>
       <button className="btn btn-main mt-2.5" disabled={busy || used.some((k) => !Number.isFinite(n(k)))}>{busy ? 'Working…' : 'Place them'}</button>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </form>
+  )
+}
+
+const SIDES = { x: 'Left and right (X)', y: 'Front and back (Y)', z: 'Up and down (Z)' } as const
+
+/** The mirror image of a part, on the other side. */
+function Mirror({ instance, name, done }: { instance: PartInstance; name: string; done: () => void }) {
+  const projectId = useStudio((s) => s.projectId)
+  const [across, setAcross] = useState<keyof typeof SIDES>('x')
+  const [at, setAt] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const start = async () => {
+    const args = { instance_id: instance.id, across, ...(at.trim() ? { at: { value: number(at), unit: 'mm' } } : {}) }
+    setBusy(true)
+    try {
+      const made = (await api.callTool(projectId!, 'assembly_mirror_part', args)) as { instance_id: string }
+      remember(`Mirror ${name}`, [['assembly_remove', { kind: 'instance', id: made.instance_id }]], [['assembly_mirror_part', args]])
+      done()
+      useUi.getState().select({ kind: 'instance', id: made.instance_id })
+    } catch (e) { setError(errorText(e, 'That didn’t work.')); setBusy(false) }
+  }
+  return (
+    <form aria-label="Mirror" className="mt-3 rounded border border-edge2 bg-raised p-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void start() }}>
+      <label className="block text-soft">Swap<select className="field mt-0.5 text-ink" value={across} onChange={(e) => setAcross(e.target.value as typeof across)}>{Object.entries(SIDES).map(([k, title]) => <option key={k} value={k}>{title}</option>)}</select></label>
+      <label className="mt-2 flex items-center justify-between gap-2 text-soft">The mirror is at {across.toUpperCase()} (mm)<input className="field w-20 py-0.5 text-right font-read text-ink" inputMode="decimal" placeholder="usual" value={at} onChange={(e) => setAt(e.target.value)} /></label>
+      <p className="mt-1.5 text-soft">Usually it stands at 0, or beside the part if that is there itself.</p>
+      <button className="btn btn-main mt-2.5" disabled={busy || (!!at.trim() && number(at) === null)}>{busy ? 'Working…' : 'Place it'}</button>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </form>
+  )
+}
+
+type Side = Hollow['open'][number]
+const OPEN = { '+z': 'Top', '-z': 'Bottom', '-x': 'Left', '+x': 'Right', '-y': 'Front', '+y': 'Back' } as const
+
+/** Leaves only the walls of a part. */
+function HollowOut({ partId }: { partId: string }) {
+  const projectId = useStudio((s) => s.projectId)
+  const part = useStudio((s) => s.live.parts[partId])
+  const now = part?.hollow ?? null
+  const [wall, setWall] = useState(() => (now ? String(now.wall.value) : ''))
+  const [open, setOpen] = useState<Side[]>(() => now?.open ?? ['+z'])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!part || part.component_id || part.piece) return null
+  const mm = number(wall)
+  const set = async (hollow: Hollow | null, label: string) => {
+    setBusy(true)
+    setError(null)
+    const call = (h: Hollow | null): Call => ['cad_hollow_part', { part_id: partId, hollow: h }]
+    try { await api.callTool(projectId!, ...call(hollow)); remember(label, [call(now)], [call(hollow)]) } catch (e) { setError(errorText(e, 'That didn’t work.')) }
+    setBusy(false)
+  }
+  return (
+    <form aria-label="Hollow" className="mt-4 text-sm" onSubmit={(e) => { e.preventDefault(); void set({ wall: { value: mm!, unit: 'mm' }, open }, 'Hollow out') }}>
+      <h3 className="font-semibold">Hollow</h3>
+      <label className="mt-1.5 flex items-center gap-2">Walls<input className="field w-16 text-right font-read text-ink" aria-label="Thickness of the walls" inputMode="decimal" placeholder="2" value={wall} disabled={busy} onChange={(e) => setWall(e.target.value)} />mm</label>
+      <fieldset className="mt-1.5" disabled={busy}><legend className="text-soft">Open at the</legend>
+        <div className="mt-0.5 grid grid-cols-3 gap-x-3 gap-y-0.5">{(Object.keys(OPEN) as Side[]).map((k) => <label key={k} className="flex items-center gap-1.5"><input type="checkbox" className="accent-beam" checked={open.includes(k)} onChange={(e) => setOpen(e.target.checked ? [...open, k] : open.filter((x) => x !== k))} />{OPEN[k]}</label>)}</div></fieldset>
+      <div className="mt-2 flex gap-2"><button className="btn" disabled={busy || !mm || mm <= 0}>{busy ? 'Working…' : now ? 'Change' : 'Hollow it out'}</button>
+        {now && <button type="button" className="btn" disabled={busy} onClick={() => void set(null, 'Fill it')}>Solid again</button>}</div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
   )
@@ -363,7 +432,7 @@ function Combine({ instance }: { instance: PartInstance }) {
   const apart = () => {
     const made = part!.combined!
     // The part gets its old id back, and then what was done to it since.
-    const again = [...(part!.edges?.length ? [['cad_work_edges', { part_id: part!.id, edges: part!.edges }] as Call] : []), ...(part!.holes ?? []).map((h) => drillAgain(part!, h.fastening)).filter((c) => c !== null)]
+    const again = [...(part!.edges?.length ? [['cad_work_edges', { part_id: part!.id, edges: part!.edges }] as Call] : []), ...(part!.hollow ? [['cad_hollow_part', { part_id: part!.id, hollow: part!.hollow }] as Call] : []), ...(part!.holes ?? []).map((h) => drillAgain(part!, h.fastening)).filter((c) => c !== null)]
     void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.written ? { written: true } : {}), ...(made.also?.length ? { copies: (out as { also: string[] }).also } : {}), ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }], ...again])
   }
   if (!others.length && !part?.combined) return null

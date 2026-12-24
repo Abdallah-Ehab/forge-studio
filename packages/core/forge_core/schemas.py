@@ -548,6 +548,19 @@ class EdgeWork(Model):
     size: Length = Field(description="The radius, or how far the bevel goes in")
 
 
+Side = Literal["+x", "-x", "+y", "-y", "+z", "-z"]
+
+
+class Hollow(Model):
+    """Only the walls of a part are left. It is done again whenever the part is made anew."""
+
+    wall: Length = Field(description="How thick the walls stay")
+    open: Annotated[list[Side], Field(max_length=5)] = Field(
+        default_factory=list,
+        description="Sides without a wall, such as +z for the top. Empty: closed all around",
+    )
+
+
 CombineWay = Literal["join", "cut", "overlap"]
 
 
@@ -589,7 +602,11 @@ class Part(Model):
     center_of_mass: LengthVec3 | None = None
     inertia: Inertia | None = None
     bounding_box: BoundingBox | None = None
+    mirrored: bool = Field(
+        default=False, description="The mirror image, left and right swapped (x becomes -x), of what makes it"
+    )
     edges: list[EdgeWork] = Field(default_factory=list, description="Worked on before holes are cut")
+    hollow: Hollow | None = Field(default=None, description="Hollowed out after the edges, before the holes")
     holes: list[PartHole] = Field(default_factory=list, description="Cut after the part is built")
     snaps: list[PartSnap] = Field(
         default_factory=list, description="Hooks and slots of snap-fits, made after the holes"
