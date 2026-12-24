@@ -35,7 +35,7 @@ from forge_core.units import Current, Quantity, Voltage
 from forge_core.workflow import register_evidence_validator
 from forge_electronics import circuit as edit
 from forge_electronics.checks import Measurement, check_assumptions, run_checks, unchecked, verdict
-from forge_electronics.kicad import ErcReport, export_kicad, run_erc
+from forge_electronics.kicad import ErcReport, run_erc
 from forge_electronics.layout import arrange
 from forge_electronics.netlist import Analysis, build_netlist
 from forge_electronics.simulation import (
@@ -51,6 +51,7 @@ from forge_electronics.validation import CircuitIssue, ValidationReport, validat
 from forge_parts import get_part
 from pydantic import Field
 
+from forge_tools.boards import export_project
 from forge_tools.registry import ToolContext, tool
 
 RESULTS_FILE = "results.npz"
@@ -498,22 +499,26 @@ def spice_get_results(ctx: ToolContext, inp: SpiceResultsIn) -> SpiceResultsOut:
 class KicadExportOut(Model):
     files: list[RelPath] = Field(description="The schematic comes first")
     erc: ErcReport
+    notes: list[str] = Field(description="What is missing, and why")
 
 
-@tool(
-    name="kicad_export", title="Export KiCad schematic", read_only=True, destructive=False, long_running=True
-)
+@tool(name="kicad_export", title="Export KiCad project", read_only=True, destructive=False, long_running=True)
 def kicad_export(ctx: ToolContext, inp: NoArgs) -> KicadExportOut:
     """Write the circuit as a KiCad 9 project (schematic and its own symbol library) to `electronics/kicad`,
     replacing an earlier export, and run KiCad's electrical rules check on it if KiCad is installed. Nets
-    appear as labels. It contains no board layout."""
+    appear as labels. The circuit board is in it too, if there is one for exactly this circuit."""
     circuit = ctx.project.load_circuit()
     if not circuit.components:
         raise ValidationFailed("the circuit is empty")
-    files = export_kicad(circuit, ctx.artifact_path("electronics", "kicad", "x").parent, ctx.project.id)
+    folder = ctx.artifact_path("electronics", "kicad", "x").parent
+    files, missing = export_project(ctx.project, circuit, folder)
     ctx.progress(0.5, "running KiCad's rules check")
     ctx.check_cancelled()
-    return KicadExportOut(files=[ctx.project.relative(f) for f in files], erc=run_erc(files[0]))
+    return KicadExportOut(
+        files=[ctx.project.relative(f) for f in files],
+        erc=run_erc(files[0]),
+        notes=[missing] if missing else [],
+    )
 
 
 # --- Gate G2 --------------------------------------------------------------------------------------

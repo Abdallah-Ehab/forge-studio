@@ -76,6 +76,12 @@ export interface Assembly {
   loads: Load[];
 }
 
+/** The circuit board was made, moved or routed. Dragging by the user isn't announced. */
+export interface BoardChanged {
+  /** What happened, in a few words */
+  what: string;
+}
+
 export interface BoundingBox {
   min: QuantityVec3;
   max: QuantityVec3;
@@ -737,6 +743,7 @@ export interface EventPayloads {
   "circuit.net_connected": Net;
   "draft.changed": DraftChanged;
   "firmware.changed": FirmwareChanged;
+  "board.changed": BoardChanged;
   "sim.started": SimStarted;
   "sim.progress": SimProgress;
   "sim.frame_batch": SimFrameBatch;

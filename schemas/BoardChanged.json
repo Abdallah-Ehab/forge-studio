@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The circuit board was made, moved or routed. Dragging by the user isn't announced.",
+  "properties": {
+    "what": {
+      "description": "What happened, in a few words",
+      "title": "What",
+      "type": "string"
+    }
+  },
+  "required": [
+    "what"
+  ],
+  "title": "BoardChanged",
+  "type": "object"
+}

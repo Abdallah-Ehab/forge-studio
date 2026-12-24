@@ -36,6 +36,7 @@ TOOL_MODULES = (
     "guide",
     "outputs",
     "bench",
+    "boards",
     "assess",
     "dimensions",
     "variants",

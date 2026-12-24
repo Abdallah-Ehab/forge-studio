@@ -108,6 +108,12 @@ class DraftChanged(Model):
     nets: list[str] = Field(default_factory=list, description="Wires that are new or connect other pins")
 
 
+class BoardChanged(Model):
+    """The circuit board was made, moved or routed. Dragging by the user isn't announced."""
+
+    what: str = Field(description="What happened, in a few words")
+
+
 class FirmwareChanged(Model):
     """The code of a microcontroller. The user's own changes are only announced when it begins or ends."""
 
@@ -178,6 +184,7 @@ EVENT_PAYLOADS: dict[str, type[Model]] = {
     "circuit.net_connected": Net,
     "draft.changed": DraftChanged,
     "firmware.changed": FirmwareChanged,
+    "board.changed": BoardChanged,
     "sim.started": SimStarted,
     "sim.progress": SimProgress,
     "sim.frame_batch": SimFrameBatch,

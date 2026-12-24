@@ -14,19 +14,19 @@ from forge_core.errors import NotFound, ValidationFailed
 from forge_core.files import write_bytes_atomic
 from forge_core.schemas import Circuit, Id, Model, Part, PrintPlan, RelPath
 from forge_core.units import Quantity
-from forge_electronics.kicad import export_kicad
 from forge_mechanical.geometry import write_assembly_glb, write_step, write_stl
 from forge_parts.library import get_part
 from pydantic import Field
 
+from forge_tools.boards import board_files, export_project, load_board
 from forge_tools.firmware import sketches
 from forge_tools.guide import guide_page
 from forge_tools.mechanical import part_shape
 from forge_tools.printing import current_parts, is_printed, quantities
 from forge_tools.registry import ToolContext, tool
 
-Content = Literal["print", "cad", "circuit", "code", "parts_list", "guide"]
-ALL: tuple[Content, ...] = ("print", "cad", "circuit", "code", "parts_list", "guide")
+Content = Literal["print", "cad", "circuit", "board", "code", "parts_list", "guide"]
+ALL: tuple[Content, ...] = ("print", "cad", "circuit", "board", "code", "parts_list", "guide")
 COLUMNS = (
     "Quantity", "Name", "Get it by", "Used as", "Value or material", "Manufacturer", "Part number", "Data",
     "Link",
@@ -37,8 +37,9 @@ class OutputsExportIn(Model):
     contents: Annotated[list[Content], Field(min_length=1)] = Field(
         default_factory=lambda: list(ALL),
         description="print: one STL in mm per printable part. cad: a STEP file per part and a GLB of the "
-        "assembly. circuit: a KiCad project. code: an Arduino sketch per microcontroller. parts_list: a CSV "
-        "of everything to buy or make. guide: a page that shows how to build it",
+        "assembly. circuit: a KiCad project. board: Gerber files and drawings of the circuit board. code: "
+        "an Arduino sketch per microcontroller. parts_list: a CSV of everything to buy or make. guide: a "
+        "page that shows how to build it",
     )
     part_ids: Annotated[list[Id], Field(min_length=1)] | None = Field(
         default=None, description="For `print` only: these parts instead of every printed part"
@@ -109,10 +110,10 @@ def parts_list(circuit: Circuit, parts: list[Part], counts: Counter[Id], plan: P
 )
 def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
     """Pack the current design into one ZIP: STL files for 3D printing, STEP files for CAD programs, a KiCad
-    project, the code of the microcontrollers and a parts list. The user can do the same with the app's
-    Download files button. It works at any stage and doesn't change the design. Kinds the project has no data
-    for are left out and named in `notes`. It doesn't check whether a part can be printed well: that is
-    print_check_parts."""
+    project, the circuit board, the code of the microcontrollers and a parts list. The user can do the same
+    with the app's Download files button. It works at any stage and doesn't change the design. Kinds the
+    project has no data for are left out and named in `notes`. It doesn't check whether a part can be printed
+    well: that is print_check_parts."""
     store = ctx.project
     wanted = set(inp.contents)
     circuit, assembly, parts = store.load_circuit(), store.load_assembly(), current_parts(store)
@@ -147,10 +148,17 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
     if "circuit" in wanted:
         if circuit.components:
             folder = ctx.artifact_path("electronics", "kicad", "x").parent
-            for path in export_kicad(circuit, folder, store.id):
+            exported, missing = export_project(store, circuit, folder)
+            notes += [missing] if missing else []
+            for path in exported:
                 files[f"circuit/{path.relative_to(folder).as_posix()}"] = path.read_bytes()
         else:
             notes.append("There is no circuit yet.")
+    if "board" in wanted and (load_board(store) or inp.contents == ["board"]):
+        ctx.progress(0.85, "writing the circuit board")
+        made, remarks = board_files(ctx, circuit)
+        files |= {f"board/{name}": data for name, data in made.items()}
+        notes += remarks
     if "code" in wanted:
         code = sketches(store)
         files |= {f"code/{ref}/{ref}.ino": path.read_bytes() for ref, path in code.items()}
