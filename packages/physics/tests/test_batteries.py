@@ -73,7 +73,11 @@ def test_a_9_v_battery_for_an_arduino_stops_at_7_v():
     given = BatteryLifeIn(
         battery_id="battery-9v-block", phases=[BatteryPhase(current=q("40 mA"))], stops_below=q("7 V")
     )
-    assert battery_life(given).longest.m_as("h") == pytest.approx(357.04 / 40, abs=1e-3)
+    out = battery_life(given)
+    assert out.longest.m_as("h") == pytest.approx(357.04 / 40, abs=1e-3)
+    assert any("estimated" in a for a in out.result.assumptions)
+    weaker = given.model_copy(update={"phases": [BatteryPhase(current=q("20 mA"))]})
+    assert not any("estimated" in a for a in battery_life(weaker).result.assumptions)
 
 
 def test_the_peak_is_compared_with_the_limit():

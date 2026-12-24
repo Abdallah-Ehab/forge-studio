@@ -43,6 +43,8 @@ class Battery:
     early: Curve | None = None
     early_v: float = 0.0
     """What it gives to a device that stops at this higher voltage already."""
+    guessed_from: float | None = None
+    """From this current on, the maker has no curve for that, so `early` goes on from the last one, in mA."""
     loss: tuple[float, float] = (0.0, 0.0)
     """Share that is lost in a year without any use, at least and at most."""
     loss_note: str = ""
@@ -76,6 +78,7 @@ BATTERIES: dict[str, Battery] = {
         # day. There is none for 50 mA, so the last one assumes the same share as before it, 73 %.
         early=((12.7, 480), (28.4, 400), (50, 320)),
         early_v=7.0,
+        guessed_from=28.4,
         loss_note="How much it loses by itself isn't in its data sheet, only that it keeps for 5 years.",
         shelf_years=5,
         tested_ma=50,
@@ -302,6 +305,13 @@ def battery_life(inp: BatteryLifeIn) -> BatteryLife:
     if b:
         d.assume(f"What the battery can give comes from {b.source}, for a new one at 21 °C.")
         d.assume(_limits(b, inp.stops_below.m_as("V") if inp.stops_below else None, shortest is not None))
+        average = sum(i * s for i, s in zip(currents, shares, strict=True)) / inp.parallel
+        needs = inp.stops_below.m_as("V") if inp.stops_below else 0.0
+        if b.guessed_from and average > b.guessed_from and needs > b.empty_v:
+            d.assume(
+                f"For a device that needs {needs:g} V, the maker shows nothing above {b.guessed_from:g} mA. "
+                "What the battery gives there is estimated from the weaker currents."
+            )
         d.assume(b.loss_note)
         d.assume(b.cold)
     else:
