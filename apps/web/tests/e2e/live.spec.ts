@@ -175,7 +175,7 @@ test.describe('code', () => {
     expect((await agent.call('bench_edit', { project_id: id, operations })).ok).toBe(true)
     await page.goto(`${BASE}/?project=${id}`)
     await openTab(page, 'Code')
-    const wiring = page.getByRole('region', { name: 'Parts on I2C and SPI' })
+    const wiring = page.getByRole('region', { name: 'Displays and sensors' })
     await expect(wiring).toContainText('DS1 OLED display 0x3C')
     await expect(wiring).toContainText('SDA and SCL are swapped')
     // Put the display's wires right. The page follows.
