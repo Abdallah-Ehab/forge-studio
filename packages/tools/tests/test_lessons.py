@@ -13,7 +13,7 @@ from forge_tools.coderuns import RUNNER
 from forge_tools.examples import build
 from forge_tools.lessons import _flashes, _Lesson, _State, lessons
 
-EVERY = list(lessons().values())
+EVERY = [x for x in lessons().values() if not x.in_3d]
 CAN_RUN = (
     shutil.which("arduino-cli") is not None
     and (Path.home() / ".arduino15/packages/arduino/hardware/avr").is_dir()
@@ -56,7 +56,8 @@ def test_the_answers_are_right_and_needed(tmp_path: Path, lesson: _Lesson) -> No
         out = call(store, "lesson_check", check=True)
         assert out["done"] == n + 1, out["missing"]
     assert out["learned"] == lesson.learned
-    after = EVERY[EVERY.index(lesson) + 1].id if lesson is not EVERY[-1] else None
+    order = list(lessons())
+    after = order[order.index(lesson.id) + 1]
     assert (out["next"] or {}).get("id") == after
 
 

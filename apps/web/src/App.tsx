@@ -100,7 +100,7 @@ function Workspace({ mock }: { mock: boolean }) {
           <Icon name="eye" /><span className="hidden @4xl:inline">{follow ? 'Following the agent' : 'Follow the agent'}</span>
         </button>
       </div>
-      {(tab === 'circuit' || tab === 'code') && projectId && !mock && <LessonBar key={projectId} projectId={projectId} />}
+      {(tab === 'circuit' || tab === 'code' || tab === 'cad') && projectId && !mock && <LessonBar key={projectId} projectId={projectId} tab={tab} />}
       <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">
         {conn === 'missing'
           ? <p className="p-8">This project doesn’t exist any more. Go back to the project list to open another one.</p>

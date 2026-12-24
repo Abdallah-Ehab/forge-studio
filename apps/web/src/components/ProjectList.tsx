@@ -35,27 +35,27 @@ function Examples({ onOpen }: { onOpen: (id: string) => void }) {
   )
 }
 
-/** The first steps, for somebody who has never built a circuit. */
+/** The first steps, for somebody who has never built anything. */
 function Lessons() {
   const [list, setList] = useState<LessonInfo[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { api.lessons().then(setList, () => undefined) }, [])
   if (!list.length) return null
-  const start = async (id: string) => {
-    setBusy(id)
-    try { await openLesson(id) } catch (e) { setError(errorText(e, 'The lesson wasn’t opened.')); setBusy(null) }
+  const start = async (x: LessonInfo) => {
+    setBusy(x.id)
+    try { await openLesson(x) } catch (e) { setError(errorText(e, 'The lesson wasn’t opened.')); setBusy(null) }
   }
   return (
     <section aria-label="Lessons" className="mt-10">
       <h2 className="text-lg font-semibold">New to this? Learn by building</h2>
-      <p className="mt-1 text-soft">Each lesson takes a few minutes. Forge measures your circuit and tells you what is still missing.</p>
+      <p className="mt-1 text-soft">Each lesson takes a few minutes. Forge measures what you build and tells you what is still missing.</p>
       <ol className="mt-3 border-t border-edge">
         {list.map((x, n) => (
-          <li key={x.id} className="border-b border-edge"><button type="button" disabled={!!busy} onClick={() => void start(x.id)} className="group grid w-full grid-cols-[1.75rem_1fr_auto] items-baseline gap-x-2 py-2 text-left">
+          <li key={x.id} className="border-b border-edge"><button type="button" disabled={!!busy} onClick={() => void start(x)} className="group grid w-full grid-cols-[1.75rem_1fr_auto] items-baseline gap-x-2 py-2 text-left">
             <span className="font-read text-soft">{n + 1}</span>
             <span><b className="font-semibold group-hover:underline">{x.title}</b><span className="block text-sm text-soft">{x.teaches}</span></span>
-            <span className="text-xs text-soft">{busy === x.id ? 'Opening…' : x.has_code ? 'With code' : ''}</span>
+            <span className="text-xs text-soft">{busy === x.id ? 'Opening…' : x.has_code ? 'With code' : x.in_3d ? 'In 3D' : ''}</span>
           </button></li>
         ))}
       </ol>

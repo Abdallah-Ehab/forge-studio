@@ -1,5 +1,6 @@
 """Short lessons in which the user builds a circuit step by step. Forge measures the circuit after each step,
-so any circuit that does what the step asks is right, not only the one in `lessons.yaml`."""
+so any circuit that does what the step asks is right, not only the one in `lessons.yaml`. Lessons in 3D
+measure the user's parts instead (`lessons3d.py`)."""
 
 import functools
 import json
@@ -37,6 +38,7 @@ from forge_tools.busparts import load_displays
 from forge_tools.coderuns import FirmwareRunIn, firmware_run
 from forge_tools.examples import PartAt, build
 from forge_tools.firmware import code_path
+from forge_tools.lessons3d import CHECKS
 from forge_tools.registry import ToolContext, tool
 
 _FILE = Path(__file__).with_name("lessons.yaml")
@@ -85,13 +87,14 @@ class _Check(Model):
     press: list[tuple[float, bool]] = Field(default_factory=list, description="All buttons, at these times")
     seconds: float = 0.02
     want: list[_Want] = Field(default_factory=list)
+    solid: Literal["box", "walls", "lid", "hinge", "word"] | None = None
 
 
 class _Step(Model):
     say: str
     hint: str
     check: _Check
-    show: _State
+    show: _State = Field(default_factory=_State, description="Not for steps in 3D")
 
 
 class _Lesson(Model):
@@ -101,6 +104,10 @@ class _Lesson(Model):
     learned: str
     start: _State = Field(default_factory=_State)
     steps: Annotated[list[_Step], Field(min_length=1)]
+
+    @property
+    def in_3d(self) -> bool:
+        return self.steps[0].check.solid is not None
 
 
 @functools.cache
@@ -240,6 +247,8 @@ def _is_wired(circuit: Circuit, wired: _Wired) -> bool:
 
 def _measure(ctx: ToolContext, check: _Check) -> str | None:
     """What is still missing, in words, or None if the step is done."""
+    if check.solid:
+        return CHECKS[check.solid](ctx.project)
     bench = current_bench(ctx.project).model_copy(deep=True)
     circuit = bench.circuit
     for thing, count in check.parts.items():
@@ -326,6 +335,7 @@ class LessonOut(Model):
     teaches: str
     steps: int
     has_code: bool
+    in_3d: bool = Field(default=False, description="It is about 3D parts, not about a circuit")
 
 
 class LessonListOut(Model):
@@ -347,7 +357,7 @@ def lesson_list(ctx: ToolContext, inp: NoArgs) -> LessonListOut:
         lessons=[
             LessonOut(
                 id=x.id, title=x.title, teaches=x.teaches, steps=len(x.steps),
-                has_code=any(s.check.code for s in x.steps),
+                has_code=any(s.check.code for s in x.steps), in_3d=x.in_3d,
             )
             for x in lessons().values()
         ]
@@ -371,7 +381,8 @@ class LessonProjectOut(Model):
     for_app=True,
 )
 def lesson_start(ctx: ToolContext, inp: LessonStartIn) -> LessonProjectOut:
-    """For the app: a new project for a lesson, with what the lesson begins with in the draft."""
+    """For the app: a new project for a lesson, with what the lesson begins with in the draft.
+    A lesson in 3D also needs the user's approval of the concept, which the app gives when they start it."""
     lesson = lessons().get(inp.lesson_id)
     if lesson is None:
         raise NotFound(f"no lesson {inp.lesson_id!r}", {"known": list(lessons())})
@@ -379,7 +390,8 @@ def lesson_start(ctx: ToolContext, inp: LessonStartIn) -> LessonProjectOut:
     ctx.bind_project(store)
     try:
         circuit = build(lesson.start.parts, lesson.start.nets)
-        start_draft(ctx, circuit)
+        if not lesson.in_3d:
+            start_draft(ctx, circuit)
         if lesson.start.code is not None:
             ref = _refs(circuit, "board")[0]
             store.artifact_path("firmware", ref, "x")  # makes the folder
@@ -475,6 +487,8 @@ def lesson_show(ctx: ToolContext, inp: NoArgs) -> LessonState:
     if found is None or found[1].done >= len(found[0].steps):
         raise ValidationFailed("there is no step to show")
     step = found[0].steps[found[1].done]
+    if step.check.solid:
+        raise ValidationFailed("a step in 3D has no answer to show, only a hint")
     if step.check.code:
         return _state(ctx).model_copy(update={"code": step.show.code})
     replace_draft(ctx, build(step.show.parts, step.show.nets))

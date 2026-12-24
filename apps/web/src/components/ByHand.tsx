@@ -188,8 +188,12 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
   }, [at, instance])
   if (!projectId) return null
   if (!open) return <Movement instance={instance} locked />
-  const call = async (tool: string, args: object, label: string, back: Call[]) => { try { await api.callTool(projectId, tool, args); remember(label, back, [[tool, args]]); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
-  const move = (to: number[], rotation = goal.current.rotation) => {
+  const call = async (tool: string, args: object, label: string, back: Call[]) => {
+    try { await api.callTool(projectId, tool, args); remember(label, back, [[tool, args]]); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')); goal.current = { at, rotation: instance.transform.rotation } }
+  }
+  const move = async (to: number[], rotation = goal.current.rotation) => {
+    // Enter and then leaving the field ask for the same move.
+    if (rotation === goal.current.rotation && to.every((v, i) => v === goal.current.at[i])) return
     goal.current = { at: to, rotation }
     return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } }, `Move ${name}`, [['assembly_move_part', { instance_id: instance.id, transform: instance.transform }]])
   }
@@ -214,6 +218,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
           <input className="field mt-0.5 text-right font-read text-ink" inputMode="decimal" value={typed[i] ?? String(Math.round(at[i]! * 100) / 100)} onChange={(e) => setTyped({ ...typed, [i]: e.target.value })}
             onBlur={() => { if (typed[i] !== undefined && number(typed[i]!) !== null) void move(read()) }}
             onKeyDown={(e) => {
+              if (e.key === 'Enter') { e.preventDefault(); if (typed[i] !== undefined && number(typed[i]!) !== null) void move(read()); return }
               const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0
               if (!d) return
               e.preventDefault()

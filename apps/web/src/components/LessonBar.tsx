@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { errorText, type LessonInfo } from '@/lib/api'
 import { flushCode } from '@/lib/code'
-import { api, openProject } from '@/state/studio'
+import { api, openProject, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { Icon } from './ui'
 
@@ -11,15 +11,15 @@ interface Lesson {
 }
 
 /** A new project for a lesson, on the screen where it begins. */
-export async function openLesson(id: string): Promise<void> {
+export async function openLesson({ id, in_3d: in3d }: LessonInfo): Promise<void> {
   const made = await api.startLesson(id)
   history.replaceState(null, '', `/?project=${encodeURIComponent(made.id)}`)
   openProject(made.id)
-  useUi.getState().set({ tab: 'circuit', circuitMode: 'edit', follow: false })
+  useUi.getState().set({ tab: in3d ? 'cad' : 'circuit', circuitMode: 'edit', follow: false })
 }
 
-/** The present step of a lesson, above the circuit and the code. Forge measures the circuit after every change. */
-export function LessonBar({ projectId }: { projectId: string }) {
+/** The present step of a lesson, above the circuit and the code or the 3D model. Forge measures after every change. */
+export function LessonBar({ projectId, tab }: { projectId: string; tab: 'circuit' | 'code' | 'cad' }) {
   const [state, setState] = useState<Lesson | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -27,6 +27,8 @@ export function LessonBar({ projectId }: { projectId: string }) {
   const [asking, setAsking] = useState(false)
   const [answer, setAnswer] = useState<string | null>(null)
   const draft = useUi((s) => s.draft)
+  const parts = useStudio((s) => s.live.parts)
+  const assembly = useStudio((s) => s.live.assembly)
   const turn = useRef(0)
   const call = useCallback(async (tool: string, args: object, quiet = false): Promise<Lesson | null> => {
     const mine = ++turn.current
@@ -46,15 +48,16 @@ export function LessonBar({ projectId }: { projectId: string }) {
   useEffect(() => { useUi.getState().set({ lesson: learning }); return () => useUi.getState().set({ lesson: false }) }, [learning])
   const step = state?.steps[state.done]
   const own = !!state?.lesson && !!step && !step.runs_code
+  const in3d = !!state?.lesson?.in_3d
   // Checking a program takes some seconds, so that waits for the button.
   useEffect(() => {
-    if (!own || !draft) return
+    if (!own || (in3d ? !assembly : !draft)) return
     const timer = setTimeout(() => void call('lesson_check', { check: true }, true), 400)
     return () => clearTimeout(timer)
-  }, [own, draft, state?.done, call])
+  }, [own, in3d, draft, parts, assembly, state?.done, call])
   useEffect(() => { setHint(false); setAsking(false); setAnswer(null) }, [state?.done])
 
-  if (!state?.lesson) return null
+  if (!state?.lesson || in3d !== (tab === 'cad')) return null
   const over = !step
   const show = async () => {
     setAsking(false)
@@ -72,7 +75,7 @@ export function LessonBar({ projectId }: { projectId: string }) {
         </ol>
         {!over && <span className="ml-auto flex gap-1.5" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setAsking(false) }}>
           <button className="btn" aria-expanded={hint} onClick={() => setHint(!hint)}>Hint</button>
-          <button className="btn" disabled={busy} title={step.runs_code ? 'Shows a program that works' : 'Puts a right circuit into your draft. Undo brings yours back'} onClick={() => { if (asking || step.runs_code) void show(); else setAsking(true) }}>{asking ? 'Replace my circuit?' : 'Show me'}</button>
+          {!in3d && <button className="btn" disabled={busy} title={step.runs_code ? 'Shows a program that works' : 'Puts a right circuit into your draft. Undo brings yours back'} onClick={() => { if (asking || step.runs_code) void show(); else setAsking(true) }}>{asking ? 'Replace my circuit?' : 'Show me'}</button>}
           {step.runs_code && <button className="btn btn-main" disabled={busy} onClick={() => { setBusy(true); void flushCode(projectId).then(() => call('lesson_check', { check: true })) }}>{busy ? 'Running your program…' : 'Check'}</button>}
         </span>}
       </div>
@@ -84,7 +87,7 @@ export function LessonBar({ projectId }: { projectId: string }) {
           <p className="mt-1.5 flex items-center gap-1.5 text-base font-semibold text-good"><Icon name="check" />Done! It works.</p>
           <p className="mt-1 max-w-[85ch]">{state.learned}</p>
           <p className="mt-2 flex flex-wrap items-center gap-3">
-            {state.next ? <button className="btn btn-main" onClick={() => void openLesson(state.next!.id).catch((e) => setError(errorText(e, 'The lesson wasn’t opened.')))}>Next: {state.next.title}</button> : <span>That was the last lesson. Try the ready-made projects on the start page, or build something of your own.</span>}
+            {state.next ? <button className="btn btn-main" onClick={() => void openLesson(state.next!).catch((e) => setError(errorText(e, 'The lesson wasn’t opened.')))}>Next: {state.next.title}</button> : <span>That was the last lesson. Try the ready-made projects on the start page, or build something of your own.</span>}
             <span className="text-soft">Or keep playing with this one.</span>
           </p>
         </>}

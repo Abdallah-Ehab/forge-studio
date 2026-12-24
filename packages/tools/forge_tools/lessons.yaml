@@ -392,3 +392,24 @@
           void loop() {
           }
   learned: A tone is only a pin that goes up and down very fast. 262 times a second is the note C, and twice as fast is the next higher C. Press Run live and then Sound on to hear your melody.
+
+- id: box-with-lid
+  title: Build a box with a lid
+  teaches: Your first thing to print. Parts, sizes, a hinge, and your name on it.
+  steps:
+    - say: Press “Add a part…” and choose the shape “Tray or open box”. Leave the sizes as they are and press Add it.
+      hint: It is in the list Shape, under “Wheels, knobs, trays”. After you add it, drag in the 3D model to look at it from all sides.
+      check: {solid: box}
+    - say: A box needs strong walls. Click the tray and make its Wall 3 mm thick or more.
+      hint: The sizes of a part are on the right after you click it. Change the number next to Wall and press “Change the part”. Forge builds the part again, so nothing has to be drawn anew.
+      check: {solid: walls}
+    - say: Add a second part, a Box that is as long and as wide as the tray and 3 mm high. This is the lid. Then move it onto the tray.
+      hint: The tray is 100 mm long, 70 mm wide and 25 mm high. The new part stands next to it. Click it, and type its place on the right. X and Y are those of the tray, and Z is higher by 25 mm, because the lid lies on top.
+      check: {solid: lid}
+    - say: Now the hinge. Click the lid and press “Let it move…”. It turns on the tray around X, at the back edge, from -110 to 0 degrees.
+      hint: Choose “It turns”, On the tray, Around X. The nine dots are the lid seen from its end. Choose one at the right, because that is the back. If the lid turns into the box, the signs of the numbers are the wrong way round.
+      check: {solid: hinge}
+    - say: Press ▶ next to “Try it” and see your box open. Then write your name on the lid.
+      hint: Press “Point and ask” above the model, click the middle of the lid, type under “Or write something here” and press Write.
+      check: {solid: word}
+  learned: A thing is made of parts, each part has sizes, and joints say how parts move. Click the lid to change your name. A real hinge also needs a pin and two holes. The ready-made “Box with a hinged lid” shows one, and the Print tab tells you how to print it.

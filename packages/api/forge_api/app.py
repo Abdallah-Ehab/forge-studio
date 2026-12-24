@@ -17,7 +17,7 @@ from forge_core.errors import ForgeError, NotFound, ValidationFailed
 from forge_core.event_types import UserMessage
 from forge_core.schemas import Decision, Event, Gate, Id, Model, Project, Question
 from forge_core.store import Workspace
-from forge_core.units import Length
+from forge_core.units import Length, q
 from forge_core.workflow import decide, reopen, start_by_hand
 from forge_mechanical.imported import MAX_BYTES, file_kind
 from forge_tools.copies import MAX_PACKED, SUFFIX, MadeProject, copy_project, open_project_file, pack_project
@@ -171,7 +171,13 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
 
     @app.post("/api/lessons/{lesson_id}", status_code=201)
     def start_lesson(lesson_id: str) -> Project:
-        return Project.model_validate(run_tool("lesson_start", {"lesson_id": lesson_id}, None)["project"])
+        made = Project.model_validate(run_tool("lesson_start", {"lesson_id": lesson_id}, None)["project"])
+        if not next(x["in_3d"] for x in list_lessons()["lessons"] if x["id"] == lesson_id):
+            return made
+        # Whoever starts a lesson in 3D designs it themselves, as with "Start by hand" below.
+        store = projects.open(made.id)
+        start_by_hand(store, "mechanical", q(300, "mm"))
+        return store.load_project()
 
     @app.get("/api/projects/{project_id}")
     def get_project(project_id: str) -> Project:

@@ -26,7 +26,7 @@ export interface DecisionBody {
 }
 
 /** `notes` say what the user should know about it. */
-export interface LessonInfo { id: string; title: string; teaches: string; steps: number; has_code: boolean }
+export interface LessonInfo { id: string; title: string; teaches: string; steps: number; has_code: boolean; in_3d: boolean }
 export interface MadeProject { project: Project; notes: string[] }
 
 export class Api {
