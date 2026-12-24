@@ -37,6 +37,7 @@ TOOL_MODULES = (
     "handmade",
     "ownfiles",
     "combining",
+    "repeating",
     "outputs",
     "bench",
     "whatif",

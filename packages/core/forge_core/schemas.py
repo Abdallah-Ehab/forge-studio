@@ -560,6 +560,10 @@ class Combined(Model):
     place: Transform = Field(description="Of the second, in the coordinates of the first")
     gap: Length = Field(description="Room that a cut leaves around the second")
     kept: bool = Field(description="The second is still in the assembly as well")
+    also: "list[PartInstance]" = Field(
+        default_factory=list,
+        description="More copies of the second, with their places in the coordinates of the first",
+    )
 
 
 class Part(Model):

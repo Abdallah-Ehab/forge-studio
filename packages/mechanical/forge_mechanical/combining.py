@@ -29,15 +29,29 @@ def grown(shape: Shape, gap: float) -> Shape:
     raise ValidationFailed("Forge can't leave a gap around this shape; use 0, or move or enlarge it yourself")
 
 
-def combine(first: Shape, second: Shape, place: np.ndarray, way: CombineWay, gap: float = 0.0) -> Shape:
-    """`place` is the pose of `second` in the coordinates of `first`, in which the result is as well."""
-    other = placed(grown(second, gap), place)
+def combine(
+    first: Shape, second: Shape, places: list[np.ndarray], way: CombineWay, gap: float = 0.0
+) -> Shape:
+    """`places` are the poses of `second` in the coordinates of `first`, in which the result is as well. There
+    is one for each copy of it."""
+    whole = grown(second, gap)
+    others = [placed(whole, place) for place in places]
     if way == "join":
-        out = first + other
-        if len(out.solids()) >= len(first.solids()) + len(other.solids()):
+        out = first
+        for other in others:
+            out = out + other
+        most = len(first.solids()) + (len(second.solids()) - 1 if len(others) == 1 else 0)
+        if len(out.solids()) > most:
             raise ValidationFailed("they don't touch, so they can't become one part; move them together")
     else:
-        out = first - other if way == "cut" else first & other
+        if way == "cut":
+            out = first
+            for other in others:
+                out = out - other
+                if not out or not out.solids():
+                    break
+        else:
+            out = first & others[0]
         left = _volume(out) if out else 0.0
         if way == "cut" and _volume(first) - left < _LEAST:
             raise ValidationFailed("they don't overlap, so there is nothing to cut out")

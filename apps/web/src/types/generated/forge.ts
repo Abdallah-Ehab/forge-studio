@@ -123,6 +123,8 @@ export interface Combined {
   gap: Quantity;
   /** The second is still in the assembly as well */
   kept: boolean;
+  /** More copies of the second, with their places in the coordinates of the first */
+  also: PartInstance[];
 }
 
 /** A parts-library entry. */

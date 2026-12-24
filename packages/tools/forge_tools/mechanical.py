@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
+import numpy as np
 from build123d.topology import Shape
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.files import write_text_atomic
@@ -191,7 +192,7 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
         material = material or "pla"
     elif made := source.combined:
         first, second = part_shape(ctx.project, made.first), part_shape(ctx.project, made.second)
-        shape = combine(first, second, to_matrix(made.place), made.way, made.gap.m_as("mm"))
+        shape = combine(first, second, places_of(made), made.way, made.gap.m_as("mm"))
         material = material or "pla"
     elif generator:
         shape, parameters = generate(generator, parameters)
@@ -214,6 +215,11 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
         notes.append(f"Mass assumes solid {material} at a nominal {density}.")
     full = source.model_copy(update={"parameters": parameters, "material": material})
     return Built(shape, full, properties, notes)
+
+
+def places_of(made: Combined) -> list[np.ndarray]:
+    """Where the second part of a combined one is, in the coordinates of the first, with all its copies."""
+    return [to_matrix(t) for t in (made.place, *(i.transform for i in made.also))]
 
 
 def finished(shape: Shape, source: PartSource) -> Shape:
@@ -615,6 +621,15 @@ def assembly_add_part(ctx: ToolContext, inp: PartInstance) -> AssemblyEditOut:
         assembly.instances.append(inp)
         _check(assembly)
     return _saved(ctx)
+
+
+def free_id(assembly: Assembly, wanted: Id) -> Id:
+    """An id for a new instance: this one, or with a number behind it."""
+    taken, number, found = {i.id for i in assembly.instances}, 1, wanted
+    while found in taken:
+        number += 1
+        found = f"{wanted}-{number}"
+    return found
 
 
 class MovePartIn(Model):

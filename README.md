@@ -192,6 +192,9 @@ it, or click a flat face with **Point and ask** and drill a hole there, or put i
 drawing: a badge, a stamp or a cookie cutter. Its size can be changed afterwards. Or choose **Draw a shape**: click points on squared paper, and the outline
 becomes a plate, or is spun around like on a potter's wheel into a bowl, a vase or a knob.
 
+**Repeat** places a part again in a row, a grid or a circle, such as four legs or eight spokes, and Combine
+can then cut out or join all of them at once.
+
 **Combine** in the panel of a part makes one part out of two: cut one out of the other, join them, or keep only what they share. So a box and a
 cylinder become a pen holder, and a motor gets a pocket that fits. The sizes of both shapes can still be changed, and **Take it apart** undoes it. **Edges** rounds or bevels the edges of a part.
 

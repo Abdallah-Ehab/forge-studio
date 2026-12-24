@@ -19,6 +19,7 @@ from forge_core.schemas import (
     Part,
     PartInstance,
     Stage,
+    Transform,
 )
 from forge_core.store import ProjectStore
 from forge_core.units import Length, q
@@ -37,7 +38,9 @@ from forge_tools.mechanical import (
     build_shape,
     finished,
     followers,
+    free_id,
     part_shape,
+    places_of,
     rebuild,
     source_of,
 )
@@ -62,6 +65,11 @@ class CombineIn(Model):
         default_factory=lambda: q(0, "mm"),
         description="Only for cut: this much room on every side of the second. About 0.2 mm lets a printed "
         "part slide in",
+    )
+    copies: bool = Field(
+        default=False,
+        description="Not for overlap: also with every other instance of the same part as the second, such as "
+        "all pins of a ring made with assembly_repeat_part",
     )
     name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
 
@@ -136,6 +144,8 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
         raise ValidationFailed("choose two different parts")
     if inp.way != "cut" and (inp.keep or inp.gap.m_as("mm")):
         raise ValidationFailed("keep and gap are only for cutting")
+    if inp.copies and inp.way == "overlap":
+        raise ValidationFailed("an overlap is between two parts only")
     if not 0 <= inp.gap.m_as("mm") <= 20:
         raise ValidationFailed("the gap goes from 0 to 20 mm")
     with store.lock("parts"):
@@ -151,12 +161,23 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
                 raise ValidationFailed(f"{part.name} is a piece of a split part; put that together first")
         if a.id in (BASE, LID) and load_contents(store):
             raise ValidationFailed("the case is made and checked from its own sizes, so it can't be combined")
-        _refuse_joined(store, [first] if inp.keep else [first, second], parts)
-        if not inp.keep and (held := _held_by(assembly, second, first.id)):
-            raise ValidationFailed(f"{', '.join(held)} hold on to {b.name}; move them to {a.name} first")
+        copies = [i for i in assembly.instances if i.part_id == b.id and i.id not in (first.id, second.id)]
+        copies = copies if inp.copies else []
+        _refuse_joined(store, [first] if inp.keep else [first, second, *copies], parts)
+        if not inp.keep:
+            for i in (second, *copies):
+                if held := _held_by(assembly, i, first.id):
+                    raise ValidationFailed(
+                        f"{', '.join(held)} hold on to {b.name}; move them to {a.name} first"
+                    )
 
-        place = from_matrix(np.linalg.inv(to_matrix(first.transform)) @ to_matrix(second.transform))
-        combined = Combined(way=inp.way, first=a.id, second=b.id, place=place, gap=inp.gap, kept=inp.keep)
+        def seen_from_first(i: PartInstance) -> Transform:
+            return from_matrix(np.linalg.inv(to_matrix(first.transform)) @ to_matrix(i.transform))
+
+        combined = Combined(
+            way=inp.way, first=a.id, second=b.id, place=seen_from_first(second), gap=inp.gap, kept=inp.keep,
+            also=[PartInstance(id=i.id, part_id=b.id, transform=seen_from_first(i)) for i in copies],
+        )  # fmt: skip
         live, base, number = live_parts(store), f"{a.id}-{_ENDING[inp.way]}", 1
         part_id = base
         while (old := parts.get(part_id)) and not (old.combined and part_id not in live):
@@ -168,8 +189,11 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
         with store.edit_assembly() as assembly:
             _find(assembly, first.id).part_id = part_id
             if not inp.keep:
-                assembly.joints = [j for j in assembly.joints if not _between(j, first.id, second.id)]
-                assembly.instances = [i for i in assembly.instances if i.id != second.id]
+                gone = {second.id, *(i.id for i in copies)}
+                assembly.joints = [
+                    j for j in assembly.joints if not any(_between(j, first.id, g) for g in gone)
+                ]
+                assembly.instances = [i for i in assembly.instances if i.id not in gone]
     ctx.emit("assembly.changed", store.load_assembly())
     return CombineOut(**dict(out), instance_id=first.id)
 
@@ -207,13 +231,13 @@ def cad_take_apart(ctx: ToolContext, inp: ApartIn) -> ApartOut:
             instance.part_id = made.first
             back = None
             if not made.kept:
-                taken, number = {i.id for i in assembly.instances}, 1
-                back = inp.second or made.second
-                while back in taken:
-                    number += 1
-                    back = f"{inp.second or made.second}-{number}"
-                at = from_matrix(to_matrix(instance.transform) @ to_matrix(made.place))
-                assembly.instances.append(PartInstance(id=back, part_id=made.second, transform=at))
+                here = to_matrix(instance.transform)
+                once = [PartInstance(id=inp.second or made.second, part_id=made.second, transform=made.place)]
+                for i in once + made.also:
+                    at = from_matrix(here @ to_matrix(i.transform))
+                    new = PartInstance(id=free_id(assembly, i.id), part_id=made.second, transform=at)
+                    assembly.instances.append(new)
+                    back = back or new.id
     ctx.emit("assembly.changed", store.load_assembly())
     return ApartOut(first=instance.id, second=back)
 
@@ -238,7 +262,7 @@ def _follow_parts(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[
         assert made is not None
         try:
             first, second = shape_of(made.first), shape_of(made.second)
-            shape = combine(first, second, to_matrix(made.place), made.way, made.gap.m_as("mm"))
+            shape = combine(first, second, places_of(made), made.way, made.gap.m_as("mm"))
         except ValidationFailed as exc:
             raise Conflict(f"{part.name} is made of it, and then {exc.message}") from exc
         new[part.id] = finished(shape, source_of(store, part))

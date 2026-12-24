@@ -1,5 +1,30 @@
 {
   "$defs": {
+    "PartInstance": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "part_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Part Id",
+          "type": "string"
+        },
+        "transform": {
+          "$ref": "#/$defs/Transform"
+        }
+      },
+      "required": [
+        "id",
+        "part_id",
+        "transform"
+      ],
+      "title": "PartInstance",
+      "type": "object"
+    },
     "Quantity": {
       "additionalProperties": false,
       "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
@@ -76,6 +101,14 @@
   "additionalProperties": false,
   "description": "Two parts that this one is made of. They stay in the project, so that their sizes can still change.",
   "properties": {
+    "also": {
+      "description": "More copies of the second, with their places in the coordinates of the first",
+      "items": {
+        "$ref": "#/$defs/PartInstance"
+      },
+      "title": "Also",
+      "type": "array"
+    },
     "first": {
       "description": "Part whose coordinates and place the combined one has",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
@@ -117,7 +150,8 @@
     "second",
     "place",
     "gap",
-    "kept"
+    "kept",
+    "also"
   ],
   "title": "Combined",
   "type": "object"
