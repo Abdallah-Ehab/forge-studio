@@ -129,6 +129,7 @@ export default function CadView() {
   const projectId = useStudio((s) => s.projectId)
   const past = useStudio((s) => s.replay !== null)
   const [assembling, setAssembling] = useState<{ n: number; why: 'new' | 'finished' } | null>(null)
+  /** Also before places are clicked: a click must not go past a part that is still on its way. */
   const stop = useCallback(() => {
     if (assembling && !past && projectId && view.assembly) rememberAssembled(projectId, view.assembly) // also when skipped
     setAssembling(null)
@@ -288,11 +289,11 @@ export default function CadView() {
         </div>
         <button className={`btn ${dims ? 'btn-on' : ''}`} aria-pressed={dims} disabled={explode > 0 && !selected} title={explode > 0 && !selected ? 'Select a part to measure it while the parts are spread apart' : undefined} onClick={() => setDims(!dims)}>Dimensions</button>
         <button className={`btn ${ruler ? 'btn-on' : ''}`} aria-pressed={!!ruler} title="Click two places to see how far they are apart"
-          onClick={() => { closeTest(); setPointing(false); mark(null); setRuler(ruler ? null : []) }}>Measure</button>
+          onClick={() => { stop(); closeTest(); setPointing(false); mark(null); setRuler(ruler ? null : []) }}>Measure</button>
         <button className={`btn ${pointing ? 'btn-on' : ''}`} aria-pressed={pointing} disabled={!canPoint} title={canPoint ? 'Click a place on a part and tell the agent what to change there' : 'Go back to the real, live model first'}
-          onClick={() => { closeTest(); setRuler(null); setPointing(!pointing); mark(null) }}>Point and ask</button>
+          onClick={() => { stop(); closeTest(); setRuler(null); setPointing(!pointing); mark(null) }}>Point and ask</button>
         <button className={`btn ${setup ? 'btn-on' : ''}`} aria-pressed={!!setup} disabled={!canPoint && !setup} title={canPoint ? 'Push on a part and see how it bends, and whether it breaks' : 'Go back to the real, live model first'}
-          onClick={() => { if (setup) closeTest(); else { setPointing(false); setRuler(null); mark(null); setSetup(emptySetup) } }}>Test strength</button>
+          onClick={() => { stop(); if (setup) closeTest(); else { setPointing(false); setRuler(null); mark(null); setSetup(emptySetup) } }}>Test strength</button>
         {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
         {canPoint && <GoOnByHand kind="mechanical" />}
         {!past && <UndoButton />}

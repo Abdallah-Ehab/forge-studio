@@ -323,7 +323,7 @@ export function Assembling({ order, offsets, joints, place, groups, calm, begin,
     invalidate()
     const all = groups.current
     return () => { // also when it is skipped
-      for (const [id, g] of all) { g.visible = true; g.matrix.copy(place(id)); g.matrixWorldNeedsUpdate = true }
+      for (const [id, g] of all) { g.visible = true; g.matrix.copy(place(id)); g.updateMatrixWorld(true) }
       invalidate()
     }
   }, [groups, place, invalidate])
@@ -393,7 +393,7 @@ export function Instances({ instances, parts, versions, groups, tones, clip, fre
   const invalidate = useThree((s) => s.invalidate)
   const size = useThree((s) => s.size)
   useEffect(() => {
-    for (const [id, g] of groups.current) { g.matrix.copy(place(id)); g.matrixWorldNeedsUpdate = true }
+    for (const [id, g] of groups.current) { g.matrix.copy(place(id)); g.updateMatrixWorld(true) } // now, as a click can come before the next picture
     invalidate()
   }, [place, instances, groups, invalidate])
   return instances.map((i) => {

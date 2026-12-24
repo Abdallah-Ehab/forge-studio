@@ -34,6 +34,26 @@ test('an assembly that is new to the user comes together once, and a click skips
   await expect(scene).toHaveAttribute('data-assembling', 'false')
 })
 
+test('places can be clicked right away: parts on their way are then where they belong', async ({ page }) => {
+  const scene = page.getByTestId('cad-scene')
+  const told = page.getByRole('status', { name: 'Measured' })
+  const measure = async () => {
+    const box = (await page.locator('[data-testid=cad-scene] canvas').boundingBox())!
+    for (const [x, y] of [[0.42, 0.5], [0.6, 0.55]] as const) await page.mouse.click(box.x + box.width * x, box.y + box.height * y)
+    await expect(told).toContainText('apart')
+    return told.textContent()
+  }
+  await page.goto(mock('G4'))
+  await openTab(page, '3D model')
+  await expect(scene).toHaveAttribute('data-assembling', 'true')
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Measure' }).click()
+  const atOnce = await measure()
+  await page.waitForTimeout(1500)
+  await expect(scene).toHaveAttribute('data-assembling', 'false')
+  expect(await measure()).toBe(atOnce) // a third click begins again
+})
+
 test('the finished assembly comes together when the agent asks for the last approval', async ({ page }) => {
   await page.goto(mock('G3', '&speed=8'))
   await openTab(page, '3D model')
