@@ -35,6 +35,8 @@ CONE = radians(7.5)
 """Half the angle in which an HC-SR04 hears its echo. Its data sheet gives 15 degrees for the whole."""
 _RAYS = np.linspace(-CONE, CONE, 7)
 _LEVEL = radians(15)
+SPOT = 2e-3
+"""Radius of what a line sensor sees of the floor, in m. Assumed: no data sheet gives it for these modules."""
 
 Point = tuple[float, float]
 
@@ -318,6 +320,7 @@ class Ground:
         self.slips = [0.0] * len(self.wheels)
         self.slid = [0.0] * len(self.wheels)
         self.reach = max(hypot(*p) for p in self.outline)
+        self.lines = [(x.path.metres(), x.width.m_as("m")) for x in self.floor.lines]
 
     # --- For the shafts
 
@@ -403,6 +406,25 @@ class Ground:
 
     # --- What sensors see
 
+    def darkness(self, spot: Eye) -> float:
+        """How much of the small round spot below a line sensor is dark, from 0 to 1."""
+        at = self.joints.carried(spot.carrier, spot.at)
+        x, y, turn = self.at
+        px, py = x + cos(turn) * at[0] - sin(turn) * at[1], y + sin(turn) * at[0] + cos(turn) * at[1]
+        most = 0.0
+        for path, wide in self.lines:
+            for (ax, ay), (bx, by) in pairwise(path):
+                dx, dy = bx - ax, by - ay
+                size = dx * dx + dy * dy
+                share = min(max(((px - ax) * dx + (py - ay) * dy) / size, 0.0), 1.0) if size else 0.0
+                inside = wide / 2 - hypot(px - ax - share * dx, py - ay - share * dy)
+                most = max(most, 0.5 + inside / (2 * SPOT))
+        return min(most, 1.0)
+
+    def above(self, spot: Eye) -> float:
+        """How high a sensor is above the floor, in m."""
+        return float(self.joints.carried(spot.carrier, spot.at)[2]) - self.level
+
     def distance(self, eye: Eye) -> float:
         """How far away the nearest thing is, in m, in the cone of a distance sensor. Infinite without any."""
         at, way = (
@@ -443,6 +465,14 @@ def _box(part: Part, transform: Transform) -> np.ndarray:
         np.array([x, y, z]) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])
     ]
     return np.array([to_assembly(transform, p) for p in corners])
+
+
+def spot_of(assembly: Assembly, ref: str, instance_id: str, point: Any) -> Eye:
+    """Where a line sensor looks at the floor."""
+    instance = next((i for i in assembly.instances if i.id == instance_id), None)
+    if instance is None:
+        raise ValidationFailed(f"{ref}: there is no part {instance_id!r} in the assembly")
+    return Eye(ref, instance_id, to_assembly(instance.transform, np.array(point.m_as("m"))), np.zeros(3))
 
 
 def eye_of(assembly: Assembly, ref: str, instance_id: str, point: Any, direction: Any) -> Eye:

@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(20)
+  await expect(list.getByRole('button')).toHaveCount(22)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -455,7 +455,7 @@ test.describe('live code', () => {
 
   test('a robot car drives by itself, goes round boxes and can be put back', async ({ page }) => {
     test.setTimeout(170_000)
-    await drive(page, /Robot car/)
+    await drive(page, /Robot car that finds/)
     const driven = async () => { const text = await page.getByTestId('driven').innerText(); return parseFloat(text) / (text.endsWith(' cm') ? 100 : 1) }
     const press = page.getByRole('switch', { name: /SW1/ })
     expect(await driven()).toBeLessThan(0.02) // it waits for its button
@@ -486,6 +486,20 @@ test.describe('live code', () => {
     await page.waitForTimeout(1500)
     await page.screenshot({ path: 'test-results/example-car-back.png' })
     await expect(page.getByTestId('link-U3')).toContainText('sees walls and boxes from sensor')
+  })
+
+  test('a robot car follows a line', async ({ page }) => {
+    test.setTimeout(170_000)
+    await drive(page, /Robot car that follows/)
+    await page.setViewportSize({ width: 1600, height: 950 })
+    await expect(page.getByTestId('live-serial')).toContainText('following the line', { timeout: 30_000 })
+    await expect(page.getByTestId('driven')).toHaveText(/^(4\d|5\d) cm$/, { timeout: 60_000 })
+    await page.screenshot({ path: 'test-results/example-line.png' })
+    await expect(page.getByTestId('live-serial')).toContainText('left')
+    await expect(page.getByTestId('link-U3')).toContainText('looks for a dark line, from eye_left')
+    await page.getByRole('button', { name: 'Follow it' }).click()
+    await expect(page.getByTestId('link-U3')).toHaveAttribute('data-pressed', 'true', { timeout: 30_000 })
+    await page.screenshot({ path: 'test-results/example-line-follow.png' })
   })
 
   test('a joystick turns a camera, and its button centres it', async ({ page }) => {

@@ -11,6 +11,7 @@ export type Link =
   | { kind: 'angle'; ref: string; joint_id: string; at_home: Quantity; turns: number }
   | { kind: 'distance'; ref: string; joint_id: string; at_zero: Quantity; grows: 'above' | 'below' }
   | { kind: 'sight'; ref: string; instance_id: string; point: QuantityVec3; direction: [number, number, number] }
+  | { kind: 'line'; ref: string; instance_id: string; point: QuantityVec3 }
   | { kind: 'servo'; ref: string; centre: Quantity; at_centre: Quantity; per_degree: Quantity }
 export interface MachineJoint { joint_id: string; turns: boolean; start: Quantity; lower: Quantity | null; upper: Quantity | null; by_hand: string | null }
 export interface MachineMotor { actuator_id: string; ref: string | null; joint_id: string; works: boolean; message: string }
@@ -130,6 +131,7 @@ export function linkText(link: Link): string {
   if (link.kind === 'knob') return `turned by ${link.joint_id}, from ${at(link.at_zero)} to ${at(link.at_full)}`
   if (link.kind === 'distance') return `measures how far ${link.joint_id} is from ${at(link.at_zero)}`
   if (link.kind === 'sight') return `sees walls and boxes from ${link.instance_id}`
+  if (link.kind === 'line') return `looks for a dark line, from ${link.instance_id}`
   if (link.kind === 'angle') return `measures the angle of ${link.joint_id}`
   return `at ${at(link.at_centre)} with pulses of ${at(link.centre)}`
 }

@@ -880,3 +880,43 @@
   code_from:
     U1: robot_car.ino
   machine_from: robot_car.yaml
+
+- id: line-follower
+  title: Robot car that follows a line
+  level: 3
+  summary: A car with two yellow gear motors. Two sensors look at the floor and keep it on a black line.
+  tips:
+    - Press Start in the Motion sim tab. The car follows the line round the room by itself.
+    - Click Follow it, and watch the text of the code. It says which sensor sees the line.
+    - Move the voltage of BT1, the battery of the motors, to 4 V. The car gets slower, and its wheels hardly slip any more.
+    - Swap A0 and A1 in the code. Now it turns away from the line instead of back to it.
+    - Real floors aren't evenly bright. Print what analogRead gives over your floor and over your line, and set DARK to the middle.
+    - Use black tape that is about 2 cm wide, and mount the sensors 1 to 8 mm above the floor.
+  parts:
+    BT1: {part: battery-4xaa, at: [0, 0]}
+    BT2: {part: battery-9v-block, at: [0, 16]}
+    U1: {part: arduino-uno-r3, at: [14, 16]}
+    U2: {part: l9110s-module, at: [38, 4]}
+    U3: {part: tcrt5000-module, at: [38, 22]}
+    U4: {part: tcrt5000-module, at: [38, 32]}
+    C1: {part: capacitor-electrolytic-generic, value: 470 uF, at: [12, 0]}
+    M1: {part: tt-motor-1-48, at: [58, 0]}
+    M2: {part: tt-motor-1-48, at: [58, 10]}
+  nets:
+    MOTOR6V: BT1.V+ U2.VCC C1.+
+    BATTERY9V: BT2.V+ U1.VIN
+    5V: U1.5V U3.VCC U4.VCC
+    LEFT1: U1.D5 U2.A-IA
+    LEFT2: U1.D6 U2.A-IB
+    RIGHT1: U1.D9 U2.B-IA
+    RIGHT2: U1.D10 U2.B-IB
+    EYELEFT: U1.A0 U3.AO
+    EYERIGHT: U1.A1 U4.AO
+    LEFTA: U2.A-OA M1.M1
+    LEFTB: U2.A-OB M1.M2
+    RIGHTA: U2.B-OA M2.M1
+    RIGHTB: U2.B-OB M2.M2
+    GND: BT1.V- BT2.V- U1.GND U2.GND U3.GND U4.GND C1.-
+  code_from:
+    U1: line_follower.ino
+  machine_from: line_follower.yaml

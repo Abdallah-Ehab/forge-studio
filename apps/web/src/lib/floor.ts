@@ -46,6 +46,15 @@ export function wallsOf(f: Floor): Slab[] {
 
 export const linesOf = (f: Floor): Slab[] => f.lines.flatMap((l, n) => along(`line-${n}`, pathPoints(l.path), toBase(l.width), 0))
 
+/** The bright floor that dark lines need: the room, or some space around the lines. */
+export function brightFloor(f: Floor): { x: number; y: number; wide: number; deep: number } {
+  if (f.room) return { x: 0, y: 0, wide: toBase(f.room.width), deep: toBase(f.room.depth) }
+  const all = f.lines.flatMap((l) => pathPoints(l.path))
+  const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])]
+  const [a, b, c, d] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  return { x: (a + b) / 2, y: (c + d) / 2, wide: b - a + 0.3, deep: d - c + 0.3 }
+}
+
 export const boxSlab = (b: FloorBox): Slab => ({
   key: b.id, x: toBase(b.x), y: toBase(b.y), wide: toBase(b.width), deep: toBase(b.depth), high: toBase(b.height), turned: toBase(b.turned),
 })

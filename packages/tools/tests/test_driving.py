@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 from forge_core.errors import ValidationFailed
-from forge_core.schemas import BoundingBox, Circuit, Inertia, Part
+from forge_core.schemas import BoundingBox, Circuit, Inertia, Part, PinRef
 from forge_core.store import Workspace
 from forge_core.units import QuantityVec3, q
 from forge_electronics.circuit import add_component
@@ -246,6 +246,47 @@ def test_what_a_sensor_sees(car: Car) -> None:
     assert ground.distance(eye) == pytest.approx(2 - 0.07, abs=1e-4)
     ground.things.clear()
     assert ground.distance(eye) == inf
+
+
+def test_a_line_sensor_sees_the_line_below_it(car: Car) -> None:
+    from forge_physics.live import LiveJoints
+    from forge_tools.driving import ground_of, spot_of
+    from forge_tools.mechanical import assembly_parts
+
+    assembly = car.store.load_assembly()
+    parts = assembly_parts(car.store, assembly)
+    corner = {"path": {"value": [[0, 100], [300, 100], [300, 400]], "unit": "mm"}, "width": mm(20)}
+    wheels = [{"joint_id": "left_wheel"}, {"joint_id": "right_wheel"}]
+    floor = Floor.model_validate({"wheels": wheels, "rests": ["ball"], "lines": [corner]})
+    ground = ground_of(floor, assembly, parts, LiveJoints(assembly, parts), [])
+    spot = spot_of(assembly, "U4", "eye", QuantityVec3.of(0, 0, -45, "mm"))  # 65 mm ahead of the axle
+    assert ground.above(spot) == pytest.approx(0.005)
+    # Straight ahead at y, the line lies from 90 to 110 mm. The spot is 4 mm wide.
+    for y, seen in ((80, 0), (88, 0), (90, 0.5), (91, 0.75), (92, 1), (100, 1), (110, 0.5), (113, 0)):
+        ground.at = [0.05, y / 1000, 0.0]
+        assert ground.darkness(spot) == pytest.approx(seen, abs=1e-6)
+    ground.at = [0.3, 0.2, pi / 2]  # on the other part of the line, looking along it
+    assert ground.darkness(spot) == 1
+    ground.at = [0.3, 0.2, 0.0]  # now the sensor is 65 mm beside it
+    assert ground.darkness(spot) == 0
+
+
+def test_a_line_sensor_needs_a_floor_right_below_it(car: Car) -> None:
+    with car.store.edit_circuit() as c:
+        add_component(c, "tcrt5000-module", "U4")
+        next(n for n in c.nets if n.name == "GND").pins.append(PinRef(ref="U4", pin="GND"))
+        next(n for n in c.nets if n.name == "B").pins.append(PinRef(ref="U4", pin="VCC"))
+    link: dict[str, Any] = {"kind": "line", "ref": "U4", "instance_id": "eye"}
+    with pytest.raises(ValidationFailed, match="not a TCRT5000"):
+        car("machine_link", links=[link | {"ref": "U3"}])
+    assert any("nothing to look at" in p for p in car("machine_link", links=[link])["problems"])
+    made = car.floor(lines=[{"path": {"value": [[200, -300], [200, 300]], "unit": "mm"}}])
+    assert any("U4 is 50.0 mm above the floor" in p for p in made["problems"])
+    link["point"] = {"value": [0, 0, -46], "unit": "mm"}
+    made = car("machine_link", links=[link])
+    assert not made["problems"]
+    names = [c["id"] for c in made["controls"]]
+    assert "U4.darkness" not in names and "U4.threshold" in names
 
 
 def test_the_way_out_of_a_box() -> None:

@@ -3,7 +3,7 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, Line as ThreeLine, type Matrix4, Mesh, Plane, Vector3 } from 'three'
 import type { OrbitControls } from '@react-three/drei'
-import { atStart, boxSlab, driven, JUMP, linesOf, wallsOf, type FloorOut, type Slab } from '@/lib/floor'
+import { atStart, boxSlab, brightFloor, driven, JUMP, linesOf, wallsOf, type FloorOut, type Slab } from '@/lib/floor'
 import type { RunFrames } from '@/lib/frames'
 import type { Playback } from '@/state/playback'
 import { metres, toScene } from '@/lib/kinematics'
@@ -17,10 +17,12 @@ export function FloorScene({ out, places, move }: { out: FloorOut; places: Place
   const level = toBase(out.level)
   const walls = useMemo(() => wallsOf(out.floor), [out.floor])
   const lines = useMemo(() => linesOf(out.floor), [out.floor])
+  const sheet = useMemo(() => brightFloor(out.floor), [out.floor])
   return (
     <group position={[0, level, 0]}>
+      {!!lines.length && <mesh position={[sheet.x, 0.0002, -sheet.y]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => null}><planeGeometry args={[sheet.wide, sheet.deep]} /><meshBasicMaterial color="#8fa9b4" transparent opacity={0.55} side={DoubleSide} depthWrite={false} /></mesh>}
       {walls.map((s) => <Block key={s.key} s={s} color="#3d6f86" opacity={0.28} />)}
-      {lines.map((s) => <mesh key={s.key} position={[s.x, 0.0006, -s.y]} rotation={[-Math.PI / 2, 0, s.turned]} raycast={() => null}><planeGeometry args={[s.wide, s.deep]} /><meshBasicMaterial color="#e8f3f6" side={DoubleSide} /></mesh>)}
+      {lines.map((s) => <mesh key={s.key} position={[s.x, 0.0006, -s.y]} rotation={[-Math.PI / 2, 0, s.turned]} raycast={() => null}><planeGeometry args={[s.wide, s.deep]} /><meshBasicMaterial color="#04080b" side={DoubleSide} /></mesh>)}
       {out.floor.boxes.map((b) => {
         const s = boxSlab(b)
         const at = places[b.id]

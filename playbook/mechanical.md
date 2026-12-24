@@ -62,7 +62,7 @@ pressed too late, a motor that stalls.
    A servo is in its middle with the joint at 0. If the joint goes from 0 to 90 degrees instead, link the servo with `at_centre` 45 deg.
 3. **A machine that drives** stands on a floor from `machine_floor`: name the `wheels` by their joints and the parts it also rests on, such
    as a caster, in `rests`. Give it a `room` or `walls` and `boxes`. A distance sensor on the machine sees them with a `machine_link` of the
-   kind `sight`. The motors then feel the mass of the whole machine, and the wheels slip when the floor can't hold them. The grip of the
+   kind `sight`. A TCRT5000 sees dark `lines` with one of the kind `line`; it has to sit 1 to 8 mm above the floor. The motors then feel the mass of the whole machine, and the wheels slip when the floor can't hold them. The grip of the
    floor is assumed unless the user knows it, so say so. `machine_run` returns the path, the bumps and the slipping. Its `moments` can move a
    box or put the machine back at the start.
 4. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.

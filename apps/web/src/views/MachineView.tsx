@@ -342,7 +342,7 @@ function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Mac
 function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<string, boolean | number>; link: (args: { links?: Link[]; remove?: string[] }) => Promise<string | null> }) {
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const free = machine.linkable.filter((l) => l.kind !== 'servo' && !machine.links.some((x) => x.ref === l.ref))
+  const free = machine.linkable.filter((l) => l.kind !== 'servo' && l.kind !== 'line' && !machine.links.some((x) => x.ref === l.ref))
   const run = async (args: { links?: Link[]; remove?: string[] }) => {
     const problem = await link(args)
     setError(problem)
@@ -352,10 +352,11 @@ function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<s
   if (!links.length && !free.length) return null
   return (
     <section aria-label="Pressed by the machine" className="border-b border-edge p-3">
-      <h3 className="font-semibold">Pressed by the machine</h3>
+      <h3 className="font-semibold">{links.some((l) => l.kind === 'sight' || l.kind === 'line') ? 'Switches and sensors' : 'Pressed by the machine'}</h3>
       <ul className="mt-1 grid gap-1.5">
         {links.map((l) => {
-          const now = pressed[l.ref]
+          // Over the edge of a line, a sensor sees some of it.
+          const now = l.kind === 'line' ? Number(pressed[l.ref] ?? 0) > 50 : pressed[l.ref]
           return (
             <li key={l.ref} className="flex items-start gap-2" data-testid={`link-${l.ref}`} data-pressed={now === true}>
               <span className={`mt-1 size-2.5 shrink-0 rounded-full border border-edge2 ${now === true ? 'bg-live' : ''}`} />

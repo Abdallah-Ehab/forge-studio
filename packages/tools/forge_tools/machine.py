@@ -65,6 +65,7 @@ from forge_tools.driving import (
     drive_problems,
     eye_of,
     ground_of,
+    spot_of,
 )
 from forge_tools.driving import channels as floor_channels
 from forge_tools.driving import row as floor_row
@@ -175,6 +176,18 @@ class SightLink(Model):
     direction: Vec3 = Field(description="Where it looks, in the part's own frame, such as [1, 0, 0]")
 
 
+class LineLink(Model):
+    """A line sensor below a machine that drives sees the dark lines of machine_floor."""
+
+    kind: Literal["line"]
+    ref: Ref = Field(description="A TCRT5000 module in the circuit, such as U3")
+    instance_id: Id = Field(description="The part of the assembly that is this sensor, or carries it")
+    point: LengthVec3 = Field(
+        default_factory=lambda: QuantityVec3.of(0, 0, 0, "mm"),
+        description="Its lowest point, right above the floor, in the part's own frame",
+    )
+
+
 class ServoLink(Model):
     """How a hobby servo is mounted on its joint. Only needed where it differs from the usual."""
 
@@ -194,7 +207,8 @@ class ServoLink(Model):
 
 
 Link = Annotated[
-    SwitchLink | KnobLink | AngleLink | DistanceLink | SightLink | ServoLink, Field(discriminator="kind")
+    SwitchLink | KnobLink | AngleLink | DistanceLink | SightLink | LineLink | ServoLink,
+    Field(discriminator="kind"),
 ]
 
 
@@ -225,7 +239,9 @@ def _length(joint: Joint, value: float) -> Quantity:
     return q(round(q(value, _unit(joint)).m_as(_shown(joint)), 2) + 0.0, _shown(joint))
 
 
-Kind = Literal["switch", "knob", "angle", "distance", "sight", "servo"]
+_SCREW = ".threshold"
+"""Ends the one control of a linked line sensor that a person still turns."""
+Kind = Literal["switch", "knob", "angle", "distance", "sight", "line", "servo"]
 
 
 def _seen_from(part: Component) -> Reading | None:
@@ -242,6 +258,8 @@ def _linkable(part: Component) -> Kind | None:
         return "servo"
     if _seen_from(part):
         return "distance"
+    if base_of(part.id) == "tcrt5000-module":
+        return "line"
     return "knob" if part.id.startswith("potentiometer") else "angle" if part.id == "as5600" else None
 
 
@@ -253,6 +271,7 @@ def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint], assemb
     words = {
         "switch": "a switch, a button or a Hall sensor", "knob": "a potentiometer",
         "angle": "an AS5600 angle sensor", "distance": "a distance sensor", "sight": "a distance sensor",
+        "line": "a TCRT5000 line sensor",
         "servo": "a hobby servo",
     }  # fmt: skip
     if ("distance" if link.kind == "sight" else link.kind) != _linkable(part):
@@ -266,6 +285,12 @@ def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint], assemb
     if isinstance(link, SightLink):
         try:
             eye_of(assembly, link.ref, link.instance_id, link.point, link.direction)
+        except ValidationFailed as exc:
+            return exc.message
+        return None
+    if isinstance(link, LineLink):
+        try:
+            spot_of(assembly, link.ref, link.instance_id, link.point)
         except ValidationFailed as exc:
             return exc.message
         return None
@@ -297,6 +322,8 @@ def _link_words(link: Link) -> str:
         return f"{link.ref} measures how far {link.joint_id} is from {link.at_zero}"
     if isinstance(link, SightLink):
         return f"{link.ref} on {link.instance_id} sees the walls and boxes on the floor"
+    if isinstance(link, LineLink):
+        return f"{link.ref} on {link.instance_id} sees the dark lines on the floor"
     return f"{link.ref} holds its joint at {link.at_centre} with pulses of {link.centre}"
 
 
@@ -491,6 +518,24 @@ def machine_of(
             continue
         works.remove(link)
         problems.append(f"{link.ref} has nothing to look at; give the machine a floor with machine_floor")
+    spots = dict[Ref, Eye]()
+    for link in [x for x in works if isinstance(x, LineLink)]:
+        if ground is None:
+            works.remove(link)
+            problems.append(f"{link.ref} has nothing to look at; give the machine a floor with machine_floor")
+            continue
+        spots[link.ref] = spot = spot_of(assembly, link.ref, link.instance_id, link.point)
+        high = ground.above(spot) * 1000
+        if not 1 - 1e-3 <= high <= 8 + 1e-3:
+            problems.append(
+                f"{link.ref} is {high:.1f} mm above the floor. A line sensor has to be 1 to 8 mm above it. "
+                "It is taken as seeing well"
+            )
+    if spots:
+        notes.append(
+            f"Assumed: {' and '.join(spots)} sees a round spot of 4 mm right below it. The floor is evenly "
+            "bright, the lines are evenly dark, and sunlight doesn't disturb it"
+        )
     if eyes:
         notes.append(
             f"{' and '.join(eyes)} hears an echo from everything within 7.5 degrees to each side that is as "
@@ -505,7 +550,9 @@ def machine_of(
         for d in drives:
             part = get_part(find_component(circuit, d.motor.ref).component_id)
             notes += [f"{d.motor.ref}: {n}" for n in part.notes if n.startswith("Assumed: ")]
-    return Machine(circuit, joints, drives, works, still, problems, notes, begins, hands, ground, eyes)
+    return Machine(
+        circuit, joints, drives, works, still, problems, notes, begins, hands, ground, eyes | spots
+    )
 
 
 @dataclass
@@ -540,7 +587,7 @@ class MachineEngine(Engine):
         self.hands: dict[Id, float] = {}
         """Where somebody pushes joints to now."""
         self._impulse = [0.0] * len(machine.drives)
-        if any(isinstance(link, KnobLink | AngleLink) for link in machine.links):
+        if any(isinstance(link, KnobLink | AngleLink | LineLink) for link in machine.links):
             self.step_s = EXCHANGE_S  # code that steers by what it measures needs to know sooner
         self.sent: tuple[int, int, int, int] = (0, 0, 0, 0)
         """How much of `motion`, `happened`, `hits` and the bumps the page has."""
@@ -567,7 +614,7 @@ class MachineEngine(Engine):
     def controls(self) -> list[Control]:
         """Without those that a joint operates, and the load of motors that have a real one."""
         taken = {link.ref for link in self.machine.links} | {d.motor.ref for d in self.machine.drives}
-        return [c for c in super().controls() if c.ref not in taken]
+        return [c for c in super().controls() if c.ref not in taken or c.id.endswith(_SCREW)]
 
     def refuse(self, change: BenchChange) -> None:
         if change.control.startswith(_HAND):
@@ -661,6 +708,11 @@ class MachineEngine(Engine):
         by_id = {j.id: j for j in self.machine.joints.joints}
         for link in self.machine.links:
             if isinstance(link, ServoLink):
+                continue
+            if isinstance(link, LineLink):
+                assert self.machine.ground
+                dark = self.machine.ground.darkness(self.machine.eyes[link.ref])
+                out[f"{link.ref}.darkness"] = round(100 * dark)
                 continue
             if isinstance(link, SightLink):
                 assert self.machine.ground
@@ -912,7 +964,7 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
         controls=[
             c
             for c in controls(machine.circuit, bench.pins)
-            if c.ref not in linked and not (c.kind == "pin" and board)
+            if (c.ref not in linked or c.id.endswith(_SCREW)) and not (c.kind == "pin" and board)
         ],
         problems=machine.problems,
         assumptions=machine.assumptions,
@@ -962,7 +1014,8 @@ def machine_floor(ctx: ToolContext, inp: FloorIn) -> MachineOut:
     """Let a machine on wheels drive, in machine_run and the live mode: say which joints are its wheels, which
     parts slide on the floor, where it starts, and what is there: a room, boxes, walls and lines. It needs
     three places on the floor. Wheels roll, and slip beyond their grip; the motors feel the mass of the whole
-    machine; walls and boxes stop it. A distance sensor sees them with a machine_link of the kind `sight`.
+    machine; walls and boxes stop it. A distance sensor sees them with a machine_link of the kind `sight`,
+    and a line sensor sees the lines with one of the kind `line`.
     This is kept in the project and isn't part of what the gates approve."""
     store, bench = ctx.project, current_bench(ctx.project)
     with store.lock("machine"):

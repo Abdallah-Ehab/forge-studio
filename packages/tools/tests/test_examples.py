@@ -1,6 +1,6 @@
 import re
 import shutil
-from itertools import product
+from itertools import pairwise, product
 from pathlib import Path
 from typing import Any
 
@@ -323,6 +323,32 @@ def test_the_car_finds_its_way(tmp_path: Path) -> None:
     started.call("firmware_set", ref="U1", code=late, revision=code["revision"])
     out = started.call("machine_run", length={"value": 3, "unit": S}, moments=press)
     assert out["drive"]["bumps"][0]["thing"] == "box1"
+
+
+def _off_the_line(x: float, y: float, line: list[list[float]]) -> float:
+    ends = [np.array(p, dtype=float) for p in line]
+    at, best = np.array([x, y]), float("inf")
+    for a, b in pairwise(ends):
+        share = min(max(float((at - a) @ (b - a) / ((b - a) @ (b - a))), 0.0), 1.0)
+        best = min(best, float(np.linalg.norm(at - a - share * (b - a))))
+    return best
+
+
+@needs_compiler
+def test_the_car_follows_the_line_all_the_way_round(tmp_path: Path) -> None:
+    started = Started(tmp_path, "line-follower")
+    assert started.call("assembly_check_interference")["report"]["ok"]
+    machine = started.call("machine_get")
+    assert not machine["problems"] and [x["kind"] for x in machine["links"]] == ["line", "line"]
+    out = started.call("machine_run", length={"value": 10, "unit": S})
+    drive = out["drive"]
+    assert not drive["bumps"] and drive["tips_at"] is None
+    assert drive["turned"]["value"] == pytest.approx(360, abs=30)  # once round
+    line = machine["floor"]["floor"]["lines"][0]["path"]["value"]
+    assert max(_off_the_line(p["x"]["value"], p["y"]["value"], line) for p in drive["path"]) < 20
+    says = out["serial"].splitlines()
+    assert says[0] == "ready, following the line" and {"left", "right", "middle"} <= set(says)
+    assert all(0.1 < m["mean_current"]["value"] < 0.8 and not m["stalls"] for m in out["motors"])
 
 
 def test_an_example_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
