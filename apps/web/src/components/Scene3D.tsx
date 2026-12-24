@@ -416,6 +416,11 @@ export function SceneLabel({ at, text, tone = 'plain' }: { at: Vector3; text: st
   return null
 }
 
+/** The axis of a joint. It's drawn through the parts, because most of it lies inside of them. */
+export function AxisLine({ ends }: { ends: [Vector3, Vector3] }) {
+  return <Line points={ends} color="#ffd166" lineWidth={2} dashed dashSize={ends[0].distanceTo(ends[1]) / 30} gapSize={ends[0].distanceTo(ends[1]) / 60} depthTest={false} renderOrder={10} />
+}
+
 /** Overall width, depth and height of a box, drawn along its edges like on a drawing. */
 export function Dimensions({ box }: { box: Box3 }) {
   const { min, max } = box

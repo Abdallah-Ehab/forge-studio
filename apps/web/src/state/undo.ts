@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { errorText } from '@/lib/api'
-import type { Assembly, Part, PartInstance } from '@/types/forge'
+import type { Assembly, Joint, Part, PartInstance } from '@/types/forge'
 
 export type Call = [tool: string, args: object]
 /** `id` is the hole or screw that it is about. Made again, that gets another id. */
@@ -79,6 +79,16 @@ export function putBack(assembly: Assembly, instance: PartInstance): Call[] {
     ...joints.sort((a, b) => couples(a) - couples(b)).map((j): Call => ['assembly_add_joint', j]),
     ...assembly.actuators.filter((a) => gone.has(a.joint_id)).map((a): Call => ['assembly_set_actuator', a]),
     ...assembly.loads.filter((l) => l.instance_id === instance.id).map((l): Call => ['assembly_set_load', l]),
+  ]
+}
+
+/** Puts a joint back that is about to be removed, with its motor and the gears that are coupled to it. */
+export function putBackJoint(assembly: Assembly, joint: Joint): Call[] {
+  const coupled = assembly.joints.filter((j) => j.driver_joint_id === joint.id || j.driven_joint_id === joint.id)
+  return [
+    ['assembly_add_joint', joint],
+    ...coupled.map((j): Call => ['assembly_add_joint', j]),
+    ...assembly.actuators.filter((a) => a.joint_id === joint.id).map((a): Call => ['assembly_set_actuator', a]),
   ]
 }
 

@@ -9,6 +9,7 @@ import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { drillAgain, putBack, remember, type Call } from '@/state/undo'
 import type { EdgeWork, Params, PartInstance, Scalar } from '@/types/forge'
+import { Movement } from './Movement'
 import { SketchPad, type Sketch } from './SketchPad'
 import { Icon } from './ui'
 
@@ -227,6 +228,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
     {repeat && <Repeat key={instance.id} instance={instance} at={at} name={name} done={() => setRepeat(false)} />}
+    <Movement instance={instance} />
     <Edges partId={instance.part_id} />
     <Combine instance={instance} />
     </>

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
-import { Assembling, Dimensions, Instances, picture, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
+import { Assembling, AxisLine, Dimensions, Instances, picture, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { AddShape, GoOnByHand, StartByHand, useByHand } from '@/components/ByHand'
 import { SpotCard } from '@/components/SpotCard'
 import { addPlace, BentPart, emptySetup, StrengthPanel, type Setup, type Shown } from '@/components/StrengthTest'
 import { PreviewNote } from '@/components/VariantCard'
 import { rememberAssembled, seenAssembled, useEffects, useMoment } from '@/lib/effects'
-import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints, Kinematics, metres, partBox, transformMatrix } from '@/lib/kinematics'
+import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints, Kinematics, metres, partBox, toScene, transformMatrix } from '@/lib/kinematics'
+import { axisLine, axisNow, base, jointOf, type Way } from '@/lib/joints'
 import { humanize } from '@/lib/labels'
 import type { Pointer } from '@/lib/spot'
 import { exaggeration, newtons, readResult } from '@/lib/strength'
@@ -113,6 +114,10 @@ export default function CadView() {
   /** The overlap whose pose is shown. The check also moves the joints, so parts can be clear of each other at home. */
   const [posed, setPosed] = useState<Interference | null>(null)
   useEffect(() => setPosed(null), [overlaps])
+  /** Joints that the user moves by hand, to try them. */
+  const tried = useUi((s) => s.tried)
+  const axisPlan = useUi((s) => s.axisPlan)
+  useEffect(() => () => useUi.getState().set({ tried: {}, axisPlan: null }), [])
   const effects = useEffects()
   // The parts come together by themselves: once for a model that is new to the user, and when the agent has finished it.
   const projectId = useStudio((s) => s.projectId)
@@ -146,10 +151,11 @@ export default function CadView() {
   const order = useMemo(() => assemblyOrder(assembly), [assembly])
   const fastened = useMemo(() => fasteningPoints(assembly, view.parts), [assembly, view.parts])
   const homes = useMemo(() => {
-    if (!posed) return new Map(assembly.instances.map((i) => [i.id, transformMatrix(i.transform)]))
-    const q = new Map(Object.entries(posed.joint_positions).map(([id, v]) => [id, toBase(v)]))
+    const moving = assembly.joints.filter((j) => tried[j.id] !== undefined)
+    if (!posed && !moving.length) return new Map(assembly.instances.map((i) => [i.id, transformMatrix(i.transform)]))
+    const q = posed ? new Map(Object.entries(posed.joint_positions).map(([id, v]) => [id, toBase(v)])) : new Map(moving.map((j) => [j.id, base(j.kind as Way, tried[j.id]!)]))
     return new Kinematics(assembly).pose(coupled(assembly, q))
-  }, [assembly, posed])
+  }, [assembly, posed, tried])
   const place = useCallback((id: string) => {
     const m = homes.get(id)?.clone() ?? new Matrix4()
     const o = offsets.get(id)
@@ -231,6 +237,17 @@ export default function CadView() {
     const i = assembly.instances.find((x) => x.id === id)
     return (i && partBox(view.parts[i.part_id])?.applyMatrix4(place(id))) ?? null
   }
+  /** Around or along what the selected part moves, or would move. */
+  const axisOf = (): [Vector3, Vector3] | null => {
+    if (assembling || explode || !selected) return null
+    const plan = axisPlan?.instance === selected ? axisPlan : null
+    const joint = jointOf(assembly, selected)
+    if (plan) return axisLine(metres({ value: plan.at, unit: 'mm' }), toScene(plan.axis), boxOf(selected))
+    if (!joint || joint.kind === 'fixed') return null
+    const now = axisNow(assembly, metres(joint.origin), toScene(joint.axis).normalize(), joint.parent, homes)
+    return axisLine(now.at, now.way, boxOf(selected))
+  }
+  const axisEnds = byHand.open && canPoint ? axisOf() : null
   const dimBox = dims ? (selected ? boxOf(selected) : explode === 0 ? bounds : null) : null
   /** The part's name, plus the instance when the same part is used more than once. */
   const nameOf = (id: string) => {
@@ -277,6 +294,7 @@ export default function CadView() {
           {assembling && <Assembling key={assembling.n} order={order} offsets={offsets} joints={fastened} place={place} groups={groups} calm={effects === 'few'} begin={begin} onDone={stop} />}
           {!assembling && strengthMarks.map((m) => <SceneLabel key={m.key} at={m.at} text={m.text} tone={tested ? 'bad' : 'plain'} />)}
           {marked && !assembling && <SceneLabel tone="spot" at={marked} text="" />}
+          {axisEnds && <AxisLine ends={axisEnds} />}
           {dimBox && !assembling && <Dimensions box={dimBox} />}
           {explode === 0 && !assembling && overlaps.filter((x) => (posed ? x === posed : !poseText(x))).map((x) => (
             <SceneLabel key={`${x.a}-${x.b}`} tone="bad" at={metres(x.center)} text={`Overlap ${fmtQuantity(x.volume)}`} />

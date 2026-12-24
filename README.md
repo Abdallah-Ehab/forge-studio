@@ -198,6 +198,9 @@ can then cut out or join all of them at once.
 **Combine** in the panel of a part makes one part out of two: cut one out of the other, join them, or keep only what they share. So a box and a
 cylinder become a pen holder, and a motor gets a pocket that fits. The sizes of both shapes can still be changed, and **Take it apart** undoes it. **Edges** rounds or bevels the edges of a part.
 
+**Movement** lets a part turn or slide on another one, such as a lid on its hinge. Choose where the axis goes and how far it may move, try it
+with a slider, and let Forge check whether it bumps into anything on the way.
+
 **Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
 Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
