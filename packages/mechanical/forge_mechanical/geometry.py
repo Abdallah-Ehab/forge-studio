@@ -11,6 +11,7 @@ import numpy as np
 from build123d import Location, export_brep, export_step, export_stl, import_brep
 from build123d.topology import Shape
 from forge_core.errors import ValidationFailed
+from forge_core.files import write_bytes_atomic
 from forge_core.schemas import Assembly, BoundingBox, Inertia, Transform
 from forge_core.units import Quantity, QuantityVec3, q
 from nanocct.BRepGProp import BRepGProp
@@ -268,10 +269,10 @@ def write_glb(meshes: Mapping[str, Mesh], nodes: list[GlbNode], path: Path) -> N
     text = json.dumps(document, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     blob.extend(b"\0" * (-len(blob) % 4))
-    with path.open("wb") as f:
-        f.write(struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(text) + 8 + len(blob)))
-        f.write(struct.pack("<I4s", len(text), b"JSON") + text)
-        f.write(struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+    head = struct.pack("<4sII", b"glTF", 2, 12 + 8 + len(text) + 8 + len(blob))
+    head += struct.pack("<I4s", len(text), b"JSON") + text
+    # The page may be loading the old one just now.
+    write_bytes_atomic(path, head + struct.pack("<I4s", len(blob), b"BIN\0") + bytes(blob))
 
 
 def write_assembly_glb(assembly: Assembly, shapes: Mapping[str, Shape], path: Path) -> None:

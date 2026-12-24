@@ -9,7 +9,8 @@ from forge_mechanical.stdlib import GENERATORS
 def test_defaults_are_within_the_limits_and_every_text_has_choices(name: str):
     for d in generator_dimensions(name, {}):
         assert checked(d, d.value) == d.value
-        assert (d.kind == "text") == bool(d.choices)
+        free = d.name == "text"  # a name or a word that somebody writes
+        assert (d.kind == "text" and not free) == bool(d.choices)
 
 
 @pytest.mark.parametrize("name", sorted(GENERATORS))
