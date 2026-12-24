@@ -5,9 +5,10 @@ page can show one step after the other. Colours are CSS variables with values fo
 """
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from html import escape
 
+from forge_parts import get_part
 from forge_parts.footprints import row_module
 
 from forge_electronics.breadboard import (
@@ -22,6 +23,7 @@ from forge_electronics.breadboard import (
     JumperWire,
     PartBeside,
     PartOnBreadboard,
+    WireEndAt,
     led_color,
     position,
     rail_columns,
@@ -31,6 +33,7 @@ U = 10.0  # drawing units for 2.54 mm
 CARD = 12.5  # width of a card for a part beside the board, in steps of 2.54 mm
 GAP = 5.0  # from a card to the board
 _LINE = 1.5  # between two pins on a card
+LANE = 5.5  # between wires side by side, in drawing units
 
 WIRE_COLORS = {
     "black": "#1c2126", "red": "#e0332e", "orange": "#f08a24", "yellow": "#f2cf1d", "green": "#2fa84f",
@@ -537,8 +540,51 @@ class _Cards:
         left = [b for b in shown if b.brings_power]
         right = [b for b in shown if b not in left]
         width = (COLUMNS[plan.size] + 1.7) * U
-        self._column(left, targets, (-0.7 - GAP - CARD) * U, 1, plan)
-        self._column(right, targets, width + GAP * U, -1, plan)
+        # Wires from one side to the other go around the lower edge of the breadboard, not over its parts.
+        sides = {b.ref: b in left for b in shown}
+        across = [
+            (w.a, w.b) if sides[w.a.ref] else (w.b, w.a)
+            for w in plan.wires
+            if w.a.ref and w.b.ref and sides[w.a.ref] != sides[w.b.ref]
+        ]
+        gap = max(GAP * U, (len(across) + 3) * LANE)
+        self.last: dict[tuple[str, str], int] = {}  # these pins come last on their cards, in this order
+        natural = {b.ref: [p.id for p in get_part(b.component_id).pins] for b in right}
+        across.sort(key=lambda ends: (ends[1].ref or "", natural[ends[1].ref or ""].index(ends[1].pin or "")))
+        self._note(end for _, end in across)
+        self._column(right, targets, width + gap, -1, plan)
+        across.sort(key=lambda ends: self.at[ends[1].ref or "", ends[1].pin or ""][0][1])
+        self._note(end for end, _ in across)
+        self._column(left, targets, -0.7 * U - gap - CARD * U, 1, plan)
+        self.lanes = {(one.ref, one.pin, two.ref, two.pin): n for n, (one, two) in enumerate(across)}
+        ends = [self.at[e.ref or "", e.pin or ""][0][1] for pair in across for e in pair]
+        lowest = 4.7 * U + (plan.boards - 1) * BOARD_STEP * U
+        self.floor = max([lowest, *ends]) + 2 * LANE
+        if across:
+            self.box[3] = max(self.box[3], self.floor + len(across) * LANE)
+
+    def _note(self, ends: Iterable[WireEndAt]) -> None:
+        for end in ends:
+            self.last.setdefault((end.ref or "", end.pin or ""), len(self.last))
+
+    def around(self, one: WireEndAt, two: WireEndAt) -> str | None:
+        """The way of a wire from a card on the left to one on the right. In this order none cross."""
+        for a, b in ((one, two), (two, one)):
+            lane = self.lanes.get((a.ref, a.pin, b.ref, b.pin))
+            if lane is not None:
+                (ax, ay), (bx, by) = (
+                    self.at[a.ref or "", a.pin or ""][0],
+                    self.at[b.ref or "", b.pin or ""][0],
+                )
+                off, r = (len(self.lanes) - lane + 1) * LANE, 5
+                x0, x1, y = ax + off, bx - off, self.floor + lane * LANE
+                return (
+                    f"M {_n(ax)} {_n(ay)} H {_n(x0 - r)} Q {_n(x0)} {_n(ay)} {_n(x0)} {_n(ay + r)} "
+                    f"V {_n(y - r)} Q {_n(x0)} {_n(y)} {_n(x0 + r)} {_n(y)} H {_n(x1 - r)} "
+                    f"Q {_n(x1)} {_n(y)} {_n(x1)} {_n(y - r)} V {_n(by + r)} "
+                    f"Q {_n(x1)} {_n(by)} {_n(x1 + r)} {_n(by)} H {_n(bx)}"
+                )
+        return None
 
     def _column(
         self, parts: list[PartBeside], targets: dict[tuple[str, str], Point], x: float, way: int,
@@ -566,7 +612,9 @@ class _Cards:
                 _text(x + 6, y + 16 + 6.5 * n, line, 5, _SOFT, anchor="start") for n, line in enumerate(names)
             ]
             # In the order in which the wires leave, so that few of them cross.
-            pins = sorted(b.pins, key=lambda p: (targets.get((b.ref, p), (0, 0))[1], p))
+            pins = sorted(
+                b.pins, key=lambda p: (self.last.get((b.ref, p), -1), targets.get((b.ref, p), (0, 0))[1], p)
+            )
             for n, pin in enumerate(pins):
                 py = y + 12 + 6.5 * len(names) + _LINE * U * (n + 0.5)
                 px = x + CARD * U if way > 0 else x
@@ -606,6 +654,8 @@ def _wire(w: JumperWire, cards: _Cards, size: str) -> str:
             nx, ny = -nx, -ny
         cx, cy = mx + 2 * bend * nx, my + 2 * bend * ny
         path = f"M {_n(a[0])} {_n(a[1])} Q {_n(cx)} {_n(cy)} {_n(b[0])} {_n(b[1])}"
+    elif around := cards.around(w.a, w.b):
+        path = around
     else:
 
         def pull(point: Point, way: int, hole: HoleAt | None, other: Point) -> Point:

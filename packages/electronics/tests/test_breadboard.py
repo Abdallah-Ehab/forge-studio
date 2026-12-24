@@ -1,4 +1,5 @@
 import re
+from itertools import pairwise
 
 import pytest
 from forge_core.schemas import Circuit
@@ -504,3 +505,27 @@ def test_the_drawing_shows_holes_steps_and_ring_colours() -> None:
     for p in plan.parts:
         for leg in p.legs:
             assert f'data-hole="{leg.hole.key}"' in svg
+
+
+def test_wires_from_side_to_side_go_around_the_board_in_order() -> None:
+    circuit = Circuit()
+    for part_id, ref in (("arduino-uno-r3", "U1"), ("keypad-4x4", "SW1"), ("lcd-1602-i2c", "DS1")):
+        add_component(circuit, part_id, ref)
+    pins = ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"]
+    nets = {f"N{n}": f"SW1.{pin} U1.D{n + 2}" for n, pin in enumerate(pins)}
+    nets |= {"SDA": "U1.A4 DS1.SDA", "SCL": "U1.A5 DS1.SCL", "5V": "U1.5V DS1.VCC", "GND": "U1.GND DS1.GND"}
+    wire(circuit, nets)
+    plan = make_plan(circuit)
+    right(plan, circuit)
+    ways = re.findall(r'<path d="(M [^"]* H [^"]*)"[^>]*stroke-width="2.7"', draw(plan))
+    assert len(ways) == sum(w.a.hole is None and w.b.hole is None for w in plan.wires) == len(nets)
+
+    lines = []  # of each wire: where it leaves, how far down it goes, and where it arrives
+    for way in ways:
+        n = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", way)]
+        start, down, floor, up, end = n[1], n[5], n[11], n[15], n[-2]
+        assert floor > 47 and down < -7 and up > 10 * (COLUMNS[plan.size] + 1.7)
+        lines.append((start, -down, floor, up, end))
+    # The next one starts lower, turns down nearer to its part, and passes below the last.
+    for one, two in pairwise(sorted(lines)):
+        assert all(b > a for a, b in zip(one, two, strict=True))
