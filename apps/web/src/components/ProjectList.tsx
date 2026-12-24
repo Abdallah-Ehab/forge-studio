@@ -6,7 +6,7 @@ import { useUi } from '@/state/ui'
 import type { Project } from '@/types/forge'
 
 interface Example { id: string; title: string; level: 1 | 2 | 3; summary: string; has_code: boolean; has_machine: boolean }
-const LEVEL = { 1: 'Easy', 2: 'With code', 3: 'With motors' }
+const LEVEL = { 1: 'Easy', 2: 'With code', 3: 'More advanced' }
 
 /** Small circuits that are ready to try, for somebody without an idea yet or without an AI. */
 function Examples({ onOpen }: { onOpen: (id: string) => void }) {

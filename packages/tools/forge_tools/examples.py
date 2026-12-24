@@ -91,7 +91,7 @@ def build_machine(ctx: ToolContext, example: _Example) -> None:
 class ExampleOut(Model):
     id: Id
     title: str
-    level: int = Field(description="1 easy, 2 with code, 3 with motors")
+    level: int = Field(description="1 easy, 2 with code, 3 more advanced")
     summary: str
     has_code: bool
     has_machine: bool = Field(description="With 3D parts that the circuit moves")
