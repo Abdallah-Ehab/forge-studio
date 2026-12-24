@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(19)
+  await expect(list.getByRole('button')).toHaveCount(20)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -561,6 +561,22 @@ test.describe('live code', () => {
     await page.getByRole('slider', { name: 'R1 Light' }).fill(String(Math.log(2)))
     await expect.poll(() => amps('I(D1)'), { timeout: 12_000 }).toBeGreaterThan(0.005)
     await page.screenshot({ path: 'test-results/live-night.png' })
+  })
+
+  test('a plant calls when its soil is dry', async ({ page }) => {
+    const amps = follow(page)
+    const panel = await go(page, /Plant that tells you/)
+    await expect.poll(() => amps('I(D1)'), { timeout: 20_000 }).toBeGreaterThan(0.005)
+    const soil = page.getByRole('slider', { name: 'U2 How wet the soil is' })
+    await soil.fill('10')
+    await expect(panel).toContainText('I\'m thirsty!', { timeout: 12_000 })
+    await expect.poll(() => amps('I(D2)'), { timeout: 8000 }).toBeGreaterThan(0.005)
+    await expect(panel.getByTestId('serial-graph')).toContainText('wet', { timeout: 20_000 })
+    await page.waitForTimeout(1000) // the lamps are drawn a little later than the data comes
+    await page.screenshot({ path: 'test-results/live-plant.png' })
+    await soil.fill('80')
+    await expect(panel).toContainText('Thank you!', { timeout: 12_000 })
+    await expect.poll(() => amps('I(D1)'), { timeout: 8000 }).toBeGreaterThan(0.005)
   })
 
   test('a display and Serial work live, from the Code tab', async ({ page }) => {

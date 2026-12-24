@@ -32,13 +32,14 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Temperature as a voltage | `tmp36` | analog | temperature |
 | Joystick | `joystick-ky-023` | VRX and VRY analog, SW digital | x and y from 0 to 1, pressed |
 | Motion of people, PIR | `pir-hc-sr501` | OUT | active; OUT stays high for its parameter hold_time, 5 s |
+| Soil moisture | `soil-moisture-v1.2` | AOUT analog; the wetter, the lower | moisture in percent, 0 in air and 100 in water |
 | Line sensor, TCRT5000 | `tcrt5000-module` | AO analog, DO digital, high over black | darkness of the floor in percent, threshold (its screw) |
 | Two motors, L298N | `l298n-module` | IN1 to IN4 for the direction, ENA and ENB for the speed; the motors get about 2 V less than its supply | none |
 | Two motors, L9110S | `l9110s-module` | A-IA, A-IB, B-IA, B-IB; 0.8 A per motor | none |
 | Relay module | `relay-module-5v-1ch` | IN; on when LOW | none |
 
 The outputs of the 74HC595 and the PCA9685 drive LEDs, transistors and servos in the circuit simulation, and in Motion sim > Live a
-servo at a PCA9685 turns its joint. The last nine are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
+servo at a PCA9685 turns its joint. The last ten are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
 Arduino. They answer only if the circuit gives them power and connects them well; the result says why if they don't. Their sensors have
 no noise, and real contacts bounce while these don't. Tell the user which numbers are ideal. The pin order of cheap modules differs
 between makers, so remind the user to compare the names.
@@ -544,6 +545,25 @@ void drive(int left, int right) { motor(A_IA, A_IB, left); motor(B_IA, B_IB, rig
 void setup() { drive(255, 255); delay(300); drive(-200, 200); delay(300); drive(0, 0); }
 
 void loop() {}
+```
+
+## Soil moisture
+
+Measure AIR and WATER with the user's own sensor first, in dry air and in a glass of water.
+
+```arduino
+const int SOIL = A0;
+const int AIR = 614, WATER = 307;
+
+int moisture() {                                    // in percent
+  long sum = 0;
+  for (int i = 0; i < 10; i++) sum += analogRead(SOIL);
+  return constrain(map(sum / 10, AIR, WATER, 0, 100), 0, 100);
+}
+
+void setup() { Serial.begin(9600); }
+
+void loop() { Serial.println(moisture()); delay(200); }
 ```
 
 ## Line sensor

@@ -523,6 +523,17 @@ Bo x GN V={VH}*(0.5+0.5*tanh(200*(V(h)-0.5)))*(0.5+0.5*tanh(4*(V(VCC,GN)-3.5)))
 Ro x OUT {RO}
 Xq VCC GN forge_load IQ={IQ}
 .ends
+* Sensor whose output falls in a straight line from V0 at X=0 to V1 at X=1, but never above its supply.
+.subckt forge_falling_sensor VCC GN OUT X=0 V0=3 V1=1.5 RO=10k IQ=5m
+Vx x 0 {X}
+X1 VCC GN OUT x forge_falling_sensor_live V0={V0} V1={V1} RO={RO} IQ={IQ}
+.ends
+.subckt forge_falling_sensor_live VCC GN OUT C X=0 V0=3 V1=1.5 RO=10k IQ=5m
+Bt t GN V={V0}+({V1}-{V0})*V(C)
+Bo o GN V=0.5*(V(t,GN)+V(VCC,GN)-sqrt((V(t,GN)-V(VCC,GN))*(V(t,GN)-V(VCC,GN))+1e-3))
+Ro o OUT {RO}
+Xq VCC GN forge_load IQ={IQ}
+.ends
 * Module whose analog output has a pull-up. The sensor pulls it down to a share of the supply between AT0 and AT1,
 * in a straight line with X from 0 to 1. DO comes from a comparator with an open collector and a pull-up of its own;
 * it is low while AO is below the share VT of the supply, which is set by the screw.

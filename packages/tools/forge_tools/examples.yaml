@@ -380,6 +380,89 @@
         }
       }
 
+- id: thirsty-plant
+  title: Plant that tells you when it's thirsty
+  level: 2
+  summary: A sensor in the soil feels how wet it is. When the soil gets dry, a red light comes on and the plant calls you.
+  tips:
+    - Press Live with code and move How wet the soil is of the sensor U2 down to 10, as if nobody had watered the plant.
+    - Then water it. Move the slider to 80, and the green light comes back.
+    - The buzzer is silent on your computer at first. Press Sound on to hear it.
+    - With a real sensor, hold it in dry air and then in a glass of water. Write the two raw numbers from Serial into AIR and WATER.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: soil-moisture-v1.2, at: [-20, 0]}
+    R1: {part: resistor-generic, value: 220 ohm, at: [20, -8]}
+    D1: {part: kingbright-wp7113gd, at: [32, -8]}
+    R2: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+    D2: {part: kingbright-wp7113id, at: [32, 0]}
+    R3: {part: resistor-generic, value: 100 ohm, at: [20, 9]}
+    BZ1: {part: buzzer-passive-cem-1203, at: [32, 9]}
+  nets:
+    5V: U1.5V U2.VCC
+    SOIL: U2.AOUT U1.A0
+    PIN5: U1.D5 R1.1
+    GREEN: R1.2 D1.A
+    PIN6: U1.D6 R2.1
+    RED: R2.2 D2.A
+    PIN8: U1.D8 R3.1
+    SOUND: R3.2 BZ1.+
+    GND: U1.GND U2.GND D1.K D2.K BZ1.-
+  code:
+    U1: |
+      const int SOIL = A0;                 // the wetter the soil, the lower the voltage
+      const int GREEN = 5, RED = 6;
+      const int BUZZER = 8;
+
+      const int AIR = 614;                 // the number in dry air
+      const int WATER = 307;               // the number in a glass of water
+
+      const int DRY = 30;                  // below this many percent the plant is thirsty
+      const int WET = 45;                  // and above this many it has enough again
+      const unsigned long PAUSE = 5000;    // ms between two calls; 3600000 is one hour
+
+      bool thirsty = false;
+      unsigned long lastCall = 0;
+
+      void setup() {
+        pinMode(GREEN, OUTPUT);
+        pinMode(RED, OUTPUT);
+        Serial.begin(9600);
+      }
+
+      int readSoil() {                     // the mean of ten readings
+        long sum = 0;
+        for (int i = 0; i < 10; i++) sum += analogRead(SOIL);
+        return sum / 10;
+      }
+
+      void call() {                        // two short tones, the second one higher
+        tone(BUZZER, 900, 120);
+        delay(150);
+        tone(BUZZER, 1300, 200);
+        lastCall = millis();
+      }
+
+      void loop() {
+        int number = readSoil();
+        int percent = constrain(map(number, AIR, WATER, 0, 100), 0, 100);
+        Serial.print("raw: ");
+        Serial.print(number);
+        Serial.print(", wet: ");
+        Serial.println(percent);
+
+        bool before = thirsty;
+        if (percent < DRY) thirsty = true;
+        if (percent > WET) thirsty = false;
+        digitalWrite(GREEN, !thirsty);
+        digitalWrite(RED, thirsty);
+
+        if (thirsty && !before) Serial.println("I'm thirsty!");
+        if (!thirsty && before) Serial.println("Thank you!");
+        if (thirsty && (!before || millis() - lastCall > PAUSE)) call();
+        delay(200);
+      }
+
 - id: night-light
   title: Night light that notices you
   level: 2

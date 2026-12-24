@@ -412,6 +412,20 @@ def test_a_motion_sensor_holds_its_output() -> None:
     assert at(0.65) > 3 and at(0.75) < 0.1  # 0.5 s after the last movement
 
 
+def test_a_soil_sensor_falls_when_it_gets_wet() -> None:
+    c = build(
+        {"PS1": "5 V", "U1": ("soil-moisture-v1.2", {"moisture": q("0 percent")})},
+        {"5V": "PS1.V+ U1.VCC", "A": "U1.AOUT", "GND": "PS1.V- U1.GND"},
+    )
+    waves = simulate(c, Analysis(kind="op"))
+    assert last(waves, "V(A)") == pytest.approx(3.0, abs=0.01)
+    assert last(waves, "I(U1.VCC)") == pytest.approx(0.005, rel=0.05)
+    assert [k.id for k in controls(c, {}) if k.ref == "U1"] == ["U1.moisture"]
+    with LiveCircuit(c, {("U1", "moisture"): q("0 percent")}, []) as live:
+        live.step(0.1, live.value_edges(0.05, "U1", "moisture", q("100 percent")))
+        assert live.last["V(A)"] == pytest.approx(1.5, abs=0.01)
+
+
 def line_sensor(supply: str = "5 V", **params: object) -> Circuit:
     return build(
         {"PS1": supply, "U1": ("tcrt5000-module", params)},

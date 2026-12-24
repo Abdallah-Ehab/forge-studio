@@ -591,6 +591,38 @@
     - "Some boards have GND and VCC the other way round. The names are under the white cap."
     - "Unverified: the output resistance is a guess."
     - "Assumed: jumper at H, so new movement makes it stay on. The pause of 2.5 s after switching off isn't imitated."
+- id: soil-moisture-v1.2
+  category: sensor
+  name: Soil moisture sensor, capacitive (v1.2)
+  description: Long black board that you push into the soil of a plant. The wetter the soil, the lower the voltage at AOUT, for analogRead.
+  params:
+    supply_voltage_min: !q 3.3 V
+    supply_voltage_max: !q 5.5 V
+    supply_current: !q 5 mA
+    output_voltage_dry: !q 3.0 V
+    output_voltage_wet: !q 1.5 V
+    output_resistance: !q 10 kohm
+    moisture: !q 50 percent
+  pins: [GND ground, VCC power_in, AOUT output]
+  spice:
+    kind: behavioral
+    name: forge_falling_sensor
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, AOUT]
+    params: {X: $moisture, V0: $output_voltage_dry, V1: $output_voltage_wet, RO: $output_resistance, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://wiki.dfrobot.com/Capacitive_Soil_Moisture_Sensor_SKU_SEN0193
+  source_urls:
+    - https://how2electronics.com/interface-capacitive-soil-moisture-sensor-arduino/
+    - https://www.circuitschools.com/interface-capacitive-soil-moisture-sensor-v1-2-with-arduino-lcd-and-oled/
+    - https://www.tinkered.ai/components/capacitive-soil-moisture-v12
+  notes:
+    - "moisture is 0 in dry air and 100 in water. An Arduino with 5 V then reads about 614 and 307 of 1023. Soil is in between."
+    - "Every board differs, so measure yours in dry air and in a glass of water, and put your two numbers into the code. Others measured 600 to 620 in air and 245 to 350 in water."
+    - "Push it in only to the line, and keep the chips on top dry. Its parts aren't protected against water."
+    - "Some cheap boards have a timer chip that needs more than 4 V. If yours gives nonsense at 3.3 V, use 5 V."
+    - "Unverified: supply, current and output range are from DFRobot's page about the original, the readings from other people's measurements. The output resistance is a guess."
+    - "Assumed: a straight line between air and water, no noise, and the same output at every supply voltage above 3 V. A real one also needs a minute to settle in soil."
 - id: tcrt5000-module
   category: sensor
   name: Line sensor module (TCRT5000)

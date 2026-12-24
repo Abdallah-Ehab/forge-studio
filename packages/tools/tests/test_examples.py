@@ -125,6 +125,26 @@ def test_the_night_light_needs_dark_and_somebody(tmp_path: Path) -> None:
 
 
 @needs_compiler
+def test_the_plant_calls_when_it_is_dry_and_thanks_for_water(tmp_path: Path) -> None:
+    started = Started(tmp_path, "thirsty-plant")
+    # Between DRY and WET nothing changes, whichever way it goes.
+    moments = [_changes(0.4, U2__moisture=35), _changes(0.8, U2__moisture=10), _changes(1.4, U2__moisture=40),
+               _changes(1.9, U2__moisture=80)]  # fmt: skip
+    out = started.call("firmware_run", ref="U1", length={"value": 2.4, "unit": S}, moments=moments)
+    assert not out["notes"] and not [c for c in out["run"]["checks"] if not c["passed"]]
+    lines = out["serial"].split("\r\n")
+    assert lines[0].endswith("wet: 50") and lines.count("I'm thirsty!") == lines.count("Thank you!") == 1
+    assert int(lines[lines.index("I'm thirsty!") - 1].split()[-1]) == pytest.approx(10, abs=1)
+    assert int(lines[lines.index("Thank you!") - 1].split()[-1]) == pytest.approx(80, abs=1)
+    signals = started.call("spice_get_results", run_id=out["run"]["id"], channels=["I(D1)", "I(D2)"])
+    lit = [
+        [t for t, amps in zip(x["axis"], x["values"], strict=True) if amps > 0.005] for x in signals["traces"]
+    ]
+    assert 0.75 < min(lit[1]) < 1.3 and 1.85 < max(lit[1]) < 2.3
+    assert min(lit[0]) < 0.1 and max(lit[0]) > 2.3 and not [t for t in lit[0] if 1.3 < t < 1.85]
+
+
+@needs_compiler
 def test_the_thermometer_writes_words(tmp_path: Path) -> None:
     started = Started(tmp_path, "lcd-thermometer")
     moments = [_changes(1, U2__temperature=-3.4, U2__humidity=22)]

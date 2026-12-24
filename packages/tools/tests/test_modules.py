@@ -677,6 +677,13 @@ def test_two_motors(run: Run, number: int) -> None:
     assert abs(mean("LA", "LB", 0.75, 0.79)) < 0.5
 
 
+def test_soil_moisture(run: Run) -> None:
+    nets = {"5V": "U1.5V X1.VCC", "GND": "U1.GND X1.GND", "A": "U1.A0 X1.AOUT"}
+    parts, moments = {"X1": "soil-moisture-v1.2"}, [at(0.5, X1__moisture=10)]
+    out = run(sketch("Soil moisture"), parts, nets, length=s(1), moments=moments)
+    assert [int(out["lines"][n]) for n in (1, -2)] == pytest.approx([50, 10], abs=1)
+
+
 def test_a_line_sensor(run: Run) -> None:
     nets = {"5V": "U1.5V X1.VCC", "GND": "U1.GND X1.GND", "A": "U1.A0 X1.AO", "D": "U1.D7 X1.DO"}
     code = sketch("Line sensor").replace("Serial.println(", "Serial.print(digitalRead(7)); Serial.println(")
