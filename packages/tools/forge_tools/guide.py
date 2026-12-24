@@ -21,6 +21,7 @@ from forge_mechanical.steps import Pictures, Step, build_steps
 from forge_parts import get_part
 from pydantic import Field
 
+from forge_tools.bench import shown_circuit
 from forge_tools.fastenings import load_fastenings
 from forge_tools.firmware import BOARDS, sketches
 from forge_tools.mechanical import assembly_parts, mechanical_design_hash, part_shape
@@ -86,7 +87,7 @@ class Verdict(Model):
 class Guide(Model):
     title: str
     description: str
-    final: bool = Field(description="False while the design still waits for an approval, so it may change")
+    final: bool = Field(description="False for a draft, and while the design still waits for an approval")
     buy: list[Need]
     print: list[Need]
     wires: list[Wire]
@@ -236,7 +237,7 @@ def _assembly_steps(ctx: ToolContext) -> list[GuideStep]:
     out: list[GuideStep] = []
     before: list[str] = []
     drawing: list[tuple[Path, list[str], list[str]]] = []
-    wired = bool(store.load_circuit().components)
+    wired = bool(shown_circuit(store).components)
     for n, step in enumerate(steps):
         counted = Counter(names[i] for i in step.add)
         title = ", ".join(f"{k} × {name}" if k > 1 else name for name, k in counted.items())
@@ -341,7 +342,7 @@ def page(store: ProjectStore, guide: Guide) -> str:
     e = html.escape
     out = [f"<h1>{e(guide.title)}</h1><p>{e(guide.description)}</p>"]
     if not guide.final:
-        out.append('<p class="note">The design isn\'t approved yet, so it may still change.</p>')
+        out.append('<p class="note">This is a draft that nobody approved yet, so it may still change.</p>')
 
     def needs(title: str, items: list[Need]) -> None:
         if not items:
@@ -405,7 +406,7 @@ def page(store: ProjectStore, guide: Guide) -> str:
 
 def make_guide(ctx: ToolContext) -> Guide:
     store = ctx.project
-    project, circuit, parts = store.load_project(), store.load_circuit(), current_parts(store)
+    project, circuit, parts = store.load_project(), shown_circuit(store), current_parts(store)
     if not circuit.components and not parts:
         raise ValidationFailed("there is nothing to build yet")
     last = next((g for g in reversed(Gate) if has_gate(store, g)), Gate.G1)
@@ -421,7 +422,7 @@ def make_guide(ctx: ToolContext) -> Guide:
     guide = Guide(
         title=project.name,
         description=project.description,
-        final=last in project.approved_gates,
+        final=last in project.approved_gates and circuit.design_hash() == store.load_circuit().design_hash(),
         buy=buy,
         print=made,
         wires=wires(circuit),

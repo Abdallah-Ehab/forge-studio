@@ -7,9 +7,7 @@ import { api, useStudio } from '@/state/studio'
 
 export default function BuildView() {
   const projectId = useStudio((s) => s.projectId)
-  const any = useStudio((s) => s.live.partOrder.length > 0 || s.live.circuit.components.length > 0)
   if (!projectId) return null
-  if (!any) return <Empty title="Nothing to build yet">When the design has a circuit or 3D parts, you find here how to build it, step by step.</Empty>
   return <Page key={projectId} projectId={projectId} />
 }
 
@@ -42,6 +40,7 @@ function Page({ projectId }: { projectId: string }) {
     return next
   }), [projectId])
   if (!guide) {
+    if (error?.includes('nothing to build')) return <Empty title="Nothing to build yet">When there is a circuit or a 3D part, you find here how to build it, step by step.</Empty>
     return error ? <Empty title="The guide can’t be shown">{error} <button className="btn mt-3" onClick={load}>Try again</button></Empty>
       : <p role="status" className="p-8 text-soft">Drawing the steps. This can take half a minute…</p>
   }
@@ -62,7 +61,7 @@ function Page({ projectId }: { projectId: string }) {
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-6 py-5">
         <div><h2 className="text-xl font-semibold">How to build {guide.title}</h2>
           {guide.description && <p className="mt-1 max-w-2xl text-soft">{guide.description}</p>}
-          {!guide.final && <p className="mt-2 text-warn">The design isn’t approved yet, so it may still change.</p>}
+          {!guide.final && <p className="mt-2 text-warn">This is a draft that nobody approved yet, so it may still change.</p>}
           {error && <p role="alert" className="mt-2 text-bad">{error} What you see may be old.</p>}</div>
         {needs('Buy', 'buy', guide.buy)}
         {needs('Print', 'print', guide.print)}

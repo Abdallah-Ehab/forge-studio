@@ -102,6 +102,13 @@ def test_every_connection_is_in_the_list_of_wires(store: ProjectStore) -> None:
     assert any("5 V" in t and "0.5 A" in t for t in guide["first_test"])
 
 
+def test_the_guide_follows_the_users_draft(store: ProjectStore) -> None:
+    made = _call(store, "project_start_example", example_id="first-light")["project"]["id"]
+    draft = Workspace(store.root.parent).open(made)
+    guide = _guide(draft)
+    assert len(guide["wires"]) == 4 and not guide["final"] and not draft.load_circuit().components
+
+
 def test_only_results_of_the_present_design_count(store: ProjectStore) -> None:
     add_parts(store)
     size = {"id": "R1", "text": "At most 60 mm long", "category": "constraint", "tags": ["geometry"],
