@@ -270,6 +270,17 @@ class Engine:
         return self.live.t, rows  # too many questions for one step; the next one goes on from here
 
 
+PRESS_S = 0.06
+"""A button stays pressed for at least this long, as with a quick finger."""
+
+
+def _slides(value: ControlValue) -> bool:
+    """Whether this comes from something that moves without steps, so that only its last place counts."""
+    if isinstance(value, PinSetting):
+        return value.level == "pwm"
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 Factory = Callable[[Bench, Program | None, Callable[[], bool]], Engine]
 
 
@@ -283,6 +294,8 @@ class Session(threading.Thread):
         self.first = 0
         self.lock = threading.Condition()
         self.waiting: list[BenchChange] = []
+        self.queue: list[BenchChange] = []
+        self.operated_at: dict[str, float] = {}
         self.typed: list[bytes] = []
         self.t = self.sent_to = 0.0
         self.rows: list[Any] = []
@@ -298,6 +311,33 @@ class Session(threading.Thread):
         self.stopping = False
         self.engine = engine(bench, program, lambda: self.stopping)
         self.circuit, self.live = self.engine.circuit, self.engine.live
+
+    def _due(self, changes: list[BenchChange]) -> list[BenchChange]:
+        """What to operate now. A short click can come as a press and a release at once, and code that looks
+        at a button now and then would never see it. So what isn't a slider stays for a moment."""
+        for change in changes:
+            of_same = [n for n, c in enumerate(self.queue) if c.control == change.control]
+            if of_same and _slides(change.value) and _slides(self.queue[of_same[-1]].value):
+                self.queue[of_same[-1]] = change  # only where a slider is now counts
+            else:
+                self.queue.append(change)
+        due, later = {}, []
+        waits: set[str] = set()
+        for change in self.queue:
+            since = self.engine.t - self.operated_at.get(change.control, -1.0)
+            early = not _slides(change.value) and since < PRESS_S - 1e-9
+            if change.control in waits or change.control in due or early:
+                waits.add(change.control)
+                later.append(change)
+            else:
+                due[change.control] = change
+                self.operated_at[change.control] = self.engine.t
+        self.queue = later
+        return list(due.values())
+
+    def left(self) -> list[BenchChange]:
+        """How somebody left the controls, for the time after this run."""
+        return [*self.engine.operated.values(), *self.queue, *self.waiting]
 
     def end(self, why: str | None = None) -> None:
         with self.lock:
@@ -330,7 +370,7 @@ class Session(threading.Thread):
             with self.lock:
                 changes, self.waiting = self.waiting, []
                 typed, self.typed = self.typed, []
-            rows = self.engine.forward(changes, [(self.t, text) for text in typed])
+            rows = self.engine.forward(self._due(changes), [(self.t, text) for text in typed])
             until, ran = self.engine.t, self.engine.said
             with self.lock:
                 self.t = until
@@ -397,6 +437,8 @@ def limits_of(circuit: Circuit, waves: Waveforms) -> list[SimCheck]:
 _sessions: dict[str, Session] = {}
 """Also those of the whole machine, from `machine.py`."""
 _guard = threading.Lock()
+_starting = threading.Lock()
+"""Held while a session starts, so that two at once can't both find room."""
 
 
 def find_session(ctx: ToolContext, session_id: str) -> Session:
@@ -408,15 +450,30 @@ def find_session(ctx: ToolContext, session_id: str) -> Session:
 
 def begin(project: str, bench: Bench, program: Program | None, engine: Factory) -> Session:
     """Start a session in place of the one that the project may have."""
-    for old in [s for s in _sessions.values() if s.project == project or not s.is_alive()]:
-        _drop(old)
-    if len(_sessions) >= _MOST_SESSIONS:
-        raise ValidationFailed("live runs are already going on in other projects; stop one there first")
-    session = Session(project, bench, program, engine)
-    with _guard:
-        _sessions[session.id] = session
-    session.start()
+    with _starting:
+        for old in [s for s in _all() if s.project == project or not s.is_alive()]:
+            _drop(old)
+        if len(_all()) >= _MOST_SESSIONS:
+            raise ValidationFailed("live runs are already going on in other projects; stop one there first")
+        session = Session(project, bench, program, engine)
+        with _guard:
+            _sessions[session.id] = session
+        session.start()
     return session
+
+
+def _all() -> list[Session]:
+    with _guard:
+        return list(_sessions.values())
+
+
+def leave_running(ctx: ToolContext) -> None:
+    """End the live run that this project may have, before another one reads the draft: that one begins with
+    the switches and knobs as they were left."""
+    for old in _all():
+        if old.project == ctx.project.id and old.is_alive():
+            _drop(old)
+            remember_controls(ctx, old.left())
 
 
 def _drop(session: Session) -> None:
@@ -455,6 +512,7 @@ def firmware_live_start(ctx: ToolContext, inp: LiveStartIn) -> LiveStartOut:
     running. For the app, where a person presses buttons and watches; it stops by itself when nobody asks for
     samples. To find out what code does, use firmware_run: it is exact, can be repeated, and is kept."""
     store = ctx.project
+    leave_running(ctx)
     bench = current_bench(store)
     program = program_for(ctx, bench, inp.ref, inp.clock)
     session = begin(store.id, bench, program, Engine)
@@ -501,10 +559,10 @@ def firmware_live_step(ctx: ToolContext, inp: LiveStepIn) -> LiveStepOut:
     """For the app: operate controls of a live run, and get what happened since the last call. It waits a
     moment for new samples."""
     session = find_session(ctx, inp.session_id)
-    return follow(session, inp)
+    return follow(ctx, session, inp)
 
 
-def follow(session: Session, inp: LiveStepIn) -> LiveStepOut:
+def follow(ctx: ToolContext, session: Session, inp: LiveStepIn) -> LiveStepOut:
     """Operate the controls, wait for new samples, and hand out what happened since the last time."""
     for change in inp.changes:
         session.engine.refuse(change)
@@ -529,6 +587,7 @@ def follow(session: Session, inp: LiveStepIn) -> LiveStepOut:
         strange = strangers(session.circuit, program.every, report)
     if session.ended:
         _drop(session)
+        remember_controls(ctx, session.left())
     failed = [describe_check(c) for c in checks if not c.passed]
     return LiveStepOut(
         first=first,
@@ -574,5 +633,5 @@ def stop_session(ctx: ToolContext, session_id: str) -> bool:
     except NotFound:
         return False
     _drop(session)
-    remember_controls(ctx, list(session.engine.operated.values()))
+    remember_controls(ctx, session.left())
     return True

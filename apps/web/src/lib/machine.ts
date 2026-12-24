@@ -1,4 +1,4 @@
-import type { Control, ControlValue } from './bench'
+import { addChange, type Change, type Control, type ControlValue } from './bench'
 import type { Display } from './displays'
 import { RunFrames } from './frames'
 import type { CodeState } from './livecode'
@@ -49,7 +49,7 @@ export class LiveMachine {
   private state: MachineState | null = null
   private session: string | null = null
   private stopped = false
-  private changes = new Map<string, ControlValue>()
+  private changes: Change[] = []
   private text = ''
   private told = 0
 
@@ -62,7 +62,7 @@ export class LiveMachine {
   }) { void this.go() }
 
   change(control: string, value: ControlValue): void {
-    this.changes.set(control, value)
+    this.changes = addChange(this.changes, control, value)
     if (this.state) this.set({ machine: { ...this.state.machine, controls: this.state.machine.controls.map((c) => (c.id === control ? { ...c, value } : c)) } })
   }
   send(text: string): void { this.text += text }
@@ -94,9 +94,9 @@ export class LiveMachine {
   }
 
   private async step(made: Started): Promise<void> {
-    const changes = [...this.changes].map(([control, value]) => ({ control, value }))
+    const changes = this.changes
     const text = this.text.slice(0, 1000)
-    this.changes.clear()
+    this.changes = []
     this.text = this.text.slice(text.length)
     const out = (await this.o.call('machine_live_step', { session_id: made.session_id, changes, text: text || null })) as Step
     if (this.stopped) return

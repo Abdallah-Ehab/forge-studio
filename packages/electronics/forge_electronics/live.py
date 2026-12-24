@@ -207,7 +207,8 @@ class LiveCircuit:
     def _go(
         self, until: float, edges: list[list[Any]], frozen: Frozen | None = None, calm: bool = False
     ) -> tuple[Array, dict[str, float]]:
-        message = {"until": until, "edges": sorted(edges), "calm": calm}
+        # Only by time: of two changes at the same moment, the one that was made last has to count.
+        message = {"until": until, "edges": sorted(edges, key=lambda e: e[0]), "calm": calm}
         self._tell(message | ({"frozen": _finite(frozen)} if frozen else {}))
         try:
             line = self._answers.get(timeout=_ANSWER_S)

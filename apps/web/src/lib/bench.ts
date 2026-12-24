@@ -21,6 +21,16 @@ export const isContact = (c: Control): boolean => (c.kind === 'switch' || c.kind
 /** The newest value of every control that waits to be sent. */
 export type Pending = Map<string, ControlValue>
 
+export type Change = { control: string; value: ControlValue }
+const slides = (v: ControlValue) => typeof v === 'number' || (typeof v === 'object' && v.level === 'pwm')
+
+/** Adds what the user did to what still waits. A press and its release both count, but of a slider only the last place. */
+export function addChange(waiting: Change[], control: string, value: ControlValue): Change[] {
+  const at = waiting.findLastIndex((c) => c.control === control)
+  const change = { control, value }
+  return at >= 0 && slides(value) && slides(waiting[at]!.value) ? waiting.with(at, change) : [...waiting, change]
+}
+
 /** What the user has set, even if the server hasn't answered yet. */
 export function withPending(bench: Bench, pending: Pending): Bench {
   if (!pending.size) return bench

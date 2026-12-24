@@ -63,6 +63,7 @@ from forge_tools.livecode import (
     begin,
     find_session,
     follow,
+    leave_running,
     limits_of,
     program_for,
     stop_session,
@@ -1177,6 +1178,7 @@ def machine_live_start(ctx: ToolContext, inp: MachineIn) -> MachineStartOut:
     """For the app, where a person watches the 3D model move and presses buttons: start code, circuit and
     moving parts together and keep them running. It stops by itself when nobody asks for samples. To find out
     what a machine does, use machine_run, which returns facts."""
+    leave_running(ctx)
     bench, machine, program = _prepare(ctx, inp)
     session = begin(ctx.project.id, bench, program, partial(MachineEngine, machine))
     engine = session.engine
@@ -1216,7 +1218,7 @@ def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
     engine = session.engine
     if not isinstance(engine, MachineEngine):
         raise ValidationFailed("this live run has no moving parts; use firmware_live_step")
-    out = follow(session, inp)
+    out = follow(ctx, session, inp)
     first, told, hit = engine.sent
     rows = engine.motion[first:]
     events, hits = engine.happened[told:], engine.hits[hit:]

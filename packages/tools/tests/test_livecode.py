@@ -4,6 +4,7 @@ import base64
 import shutil
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,48 @@ def test_a_button_reaches_the_code_while_it_runs(live: Callable[..., Live]) -> N
     one.call("firmware_live_stop", session_id=one.session)
     draft = one.call("bench_open")
     assert next(c for c in draft["controls"] if c["id"] == "SW1.active")["value"] is True
+
+
+COUNTER = """
+int presses = 0;
+bool before = false;
+void setup() { pinMode(2, INPUT_PULLUP); Serial.begin(9600); Serial.println("ready"); }
+void loop() {
+  bool now = digitalRead(2) == LOW;
+  if (now && !before) Serial.println(++presses);
+  before = now;
+  delay(20);
+}
+"""
+
+
+def test_a_short_click_counts_and_the_button_comes_up_again(live: Callable[..., Live]) -> None:
+    one = live("traffic-light", COUNTER)
+    one.watch(lambda: "ready" in one.serial)
+    for n in range(
+        1, 5
+    ):  # press and release at once, as the page sends a click that was quicker than an answer
+        one.step(changes=press(True)["changes"] + press(False)["changes"])
+        one.watch(lambda n=n: f"{n}" in one.serial)
+    start = one.t
+    one.watch(lambda: one.t > start + 0.3)
+    assert one.serial.split() == ["ready", "1", "2", "3", "4"]
+
+
+def test_a_new_start_keeps_the_switches(live: Callable[..., Live]) -> None:
+    one = live("traffic-light")
+    one.step(**press(True))
+    one.start()
+    controls = one.call("bench_open")["controls"]
+    assert next(c for c in controls if c["id"] == "SW1.active")["value"] is True
+
+
+def test_many_starts_at_once_leave_one_run(live: Callable[..., Live]) -> None:
+    one = live("traffic-light")
+    with ThreadPoolExecutor(5) as pool:
+        made = [*pool.map(lambda _: one.call("firmware_live_start", ref="U1")["session_id"], range(5))]
+    assert len(livecode._sessions) == 1
+    one.session = next(s for s in made if s in livecode._sessions)
 
 
 def test_a_knob_is_read_and_text_arrives(live: Callable[..., Live]) -> None:

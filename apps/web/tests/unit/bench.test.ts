@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { cutAt, freeSpot, grow, parseValue, wireTarget, withPending, type Bench } from '@/lib/bench'
+import { cutAt, freeSpot, grow, parseValue, wireTarget, withPending, addChange, type Bench, type Change, type ControlValue } from '@/lib/bench'
 import { Playback } from '@/state/playback'
 import { RunFrames } from '@/lib/frames'
 import { layoutCircuit, symbolKind } from '@/lib/graph'
@@ -113,4 +113,11 @@ test('values are read the way people write them', () => {
   expect(parseValue('100n', 'capacitor')).toEqual({ value: 100, unit: 'nF' })
   expect(parseValue('0,5 mH', 'inductor')).toEqual({ value: 0.5, unit: 'mH' })
   for (const bad of ['', 'abc', '0', '-5', '10 V', '10 uF']) expect(parseValue(bad, 'resistor')).toBeNull()
+})
+
+test('keeps a press and its release, but only the last place of a slider', () => {
+  let waiting: Change[] = []
+  const add = (control: string, value: ControlValue) => { waiting = addChange(waiting, control, value) }
+  add('SW1.active', true); add('R1.position', 0.2); add('SW1.active', false); add('R1.position', 0.7)
+  expect(waiting).toEqual([{ control: 'SW1.active', value: true }, { control: 'R1.position', value: 0.7 }, { control: 'SW1.active', value: false }])
 })

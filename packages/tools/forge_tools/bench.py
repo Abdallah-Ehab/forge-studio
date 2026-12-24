@@ -764,7 +764,8 @@ def bench_play(ctx: ToolContext, inp: BenchPlayIn) -> BenchRunOut:
 
 def current_bench(store: ProjectStore) -> Bench:
     """The user's draft, or a new copy of the design. Changes to it aren't kept."""
-    return _load(store) or _copy(store.load_circuit())
+    old, design = _load(store), store.load_circuit()
+    return _refreshed(old, design) if old else _copy(design)
 
 
 def keep_run(

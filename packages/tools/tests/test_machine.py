@@ -13,7 +13,7 @@ from forge_core import workflow
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Circuit, Inertia, Part, PartInstance
 from forge_core.store import ProjectStore, Workspace
-from forge_core.units import QuantityVec3, q
+from forge_core.units import Quantity, QuantityVec3, q
 from forge_electronics.circuit import add_component, find_component
 from forge_electronics.reference import wire
 from forge_parts import get_part
@@ -296,7 +296,8 @@ def test_a_hand_pushes_a_car_and_the_sensor_measures_it(bench: Bench) -> None:
         assert time.monotonic() < end, seen
         seen = bench("machine_live_step", session_id=session)["pressed"]
     engine = livecode._sessions[session].engine
-    assert find_component(engine.circuit, "U2").params["distance"].m_as("cm") == pytest.approx(25, abs=0.1)
+    distance = find_component(engine.circuit, "U2").params["distance"]
+    assert isinstance(distance, Quantity) and distance.m_as("cm") == pytest.approx(25, abs=0.1)
     bench("machine_live_stop", session_id=session)
 
 

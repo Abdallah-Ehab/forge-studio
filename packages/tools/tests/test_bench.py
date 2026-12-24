@@ -15,6 +15,7 @@ from forge_core.units import q
 from forge_electronics.circuit import add_component
 from forge_electronics.reference import dc_motor, led_mosfet, wire
 from forge_tools import ToolContext, call_tool
+from forge_tools.bench import current_bench
 from forge_tools.registry import get_tool
 
 
@@ -487,6 +488,12 @@ def test_the_copy_follows_the_design_until_it_is_edited(store: ProjectStore) -> 
     out = call(store, "bench_open")
     assert len(out["circuit"]["components"]) == 5 and out["changes"] == []
     assert {c["id"]: c["value"] for c in out["controls"]}["SW1.active"] is True
+    with store.edit_circuit() as c:
+        add_component(c, "resistor-generic", "R9")
+    now = current_bench(store).circuit  # what code and machines run with, also before somebody opens the tab
+    assert "R9" in {c.ref for c in now.components}
+    with store.edit_circuit() as c:
+        c.components = [x for x in c.components if x.ref != "R9"]
 
     edit(store, {"op": "remove", "ref": "D1"})
     with store.edit_circuit() as c:
