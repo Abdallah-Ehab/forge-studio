@@ -146,6 +146,12 @@ After a change of the circuit, the board is `stale`. Call `board_make` again: pa
 Say what isn't checked: noise, heat, impedance, high voltage and radio interference. A person who knows circuit boards should look at
 it before it's ordered. Forge refuses boards for more than 60 V. For mains voltage, use a finished, certified supply outside the board.
 
+## Choosing values
+
+Don't guess a value and hope. `bench_try_values` simulates the draft with a range of values for one part and says which break no
+limit. `bench_try_spread` then tries real parts, which are a bit off, in their worst combination. A design that only works with
+exact values isn't finished: move the value away from the limit. Both work on the draft, so they are no evidence for the gate.
+
 ## Gate G2
 
 Every requirement tagged `electrical` needs a check in a passing SPICE run made with the current circuit. Changing the

@@ -56,7 +56,7 @@ export function Transport({ playback, markers = [], jumpTo = markerTime }: { pla
           {SPEEDS.map((v) => <option key={v} value={v}>{v}×</option>)}
         </select>
       </label>
-      <span className="hidden w-36 shrink-0 text-sm text-soft @3xl:inline" title="Simulated time shown per second of watching">
+      <span className="hidden w-36 shrink-0 text-sm text-soft @4xl:inline" title="Simulated time shown per second of watching">
         {playback.rate ? `1 s here is ${si(playback.rate, 's', 2)}` : ''}
       </span>
       <button className={`btn px-2 ${s.loop ? 'btn-on' : ''}`} aria-pressed={s.loop} aria-label="Repeat" onClick={() => playback.setLoop(!s.loop)}><Icon name="loop" /></button>

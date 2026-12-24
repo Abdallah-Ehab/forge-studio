@@ -71,6 +71,52 @@ test('what the agent does to the draft draws itself while it is open', async ({ 
   await expect(page.locator('[data-ref]')).toHaveCount(2)
 })
 
+test('what if a value were different, or a bit off', async ({ page }) => {
+  const id = await newProject('What if')
+  await agent.call('bench_open', { project_id: id })
+  const made = await agent.call('bench_edit', { project_id: id, operations: [
+    { op: 'add', part_id: 'generic-dc-source', x: 0, y: 0 }, { op: 'add', part_id: 'resistor-generic', x: 12, y: -6, value: { value: 330, unit: 'ohm' } },
+    { op: 'add', part_id: 'kingbright-wp7113id', x: 24, y: 0 }, { op: 'connect', a: 'PS1.V+', b: 'R1.1' }, { op: 'connect', a: 'R1.2', b: 'D1.A' },
+    { op: 'ground', pin: 'PS1.V-' }, { op: 'ground', pin: 'D1.K' }] })
+  expect(made.ok).toBe(true)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto(`${BASE}/?project=${id}`)
+  await openCircuit(page)
+  await page.getByRole('tab', { name: 'What if' }).click()
+
+  const other = page.getByRole('region', { name: 'Try other values' })
+  await expect(other.getByLabel('Change')).toHaveValue('R1')
+  await other.getByLabel('Try from').fill('plenty')
+  await other.getByRole('button', { name: 'Try' }).click()
+  await expect(other.getByRole('alert')).toContainText('Write them like 220 and 4.7k')
+  await other.getByLabel('Try from').fill('10')
+  await other.getByLabel('Try to').fill('1k')
+  await other.getByRole('button', { name: 'Try' }).click()
+  await expect(other.getByTestId('sweep')).toContainText('Values with a red dot break a limit.')
+  await expect(other.getByRole('img', { name: /^I\(D1\) from/ })).toBeVisible()
+  const look = other.getByRole('slider', { name: 'Look at one value' })
+  await look.fill('0')
+  await expect(other.getByTestId('sweep')).toContainText('D1')
+  await look.fill('8')
+  await expect(other.getByTestId('sweep')).toContainText('No limits exceeded')
+  await page.screenshot({ path: 'test-results/what-if.png' })
+  const fits = await page.getByTestId('transport').evaluate((bar) => bar.scrollWidth <= bar.clientWidth && bar.parentElement!.scrollWidth <= bar.parentElement!.clientWidth)
+  expect(fits, 'all buttons of the player are visible').toBe(true)
+  await other.getByRole('button', { name: 'Use this value' }).click()
+  await expect(other.getByLabel('Change').locator('option').first()).toHaveText('R1, 1 kΩ')
+  await expect(other).not.toContainText('The circuit has changed') // only what was varied has
+
+  const real = page.getByRole('region', { name: 'Try with real parts' })
+  await real.getByRole('button', { name: 'Try the worst cases' }).click()
+  await expect(real.getByTestId('spread')).toContainText('No limit exceeded in 7 runs')
+  await expect(real.getByTestId('spread')).toContainText('matters most')
+  await real.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'test-results/what-if-real.png' })
+  await page.keyboard.press('Escape')
+  await agent.call('bench_edit', { project_id: id, operations: [{ op: 'set_value', ref: 'R1', value: { value: 100, unit: 'ohm' } }] })
+  await expect(real).toContainText('The circuit has changed since then')
+})
+
 test.describe('code', () => {
   test.use({ allowErrors: [/status of 409/] })
   test('code: a starter from the circuit, saved while typing, and shared with the agent', async ({ page }) => {

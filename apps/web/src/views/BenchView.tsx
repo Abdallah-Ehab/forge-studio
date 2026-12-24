@@ -10,6 +10,7 @@ import { Reopen } from '@/components/Header'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { addTrace, type Trace } from '@/components/Scope'
 import { Icon, Segmented } from '@/components/ui'
+import { WhatIf } from '@/components/WhatIf'
 import { seenBefore } from '@/lib/effects'
 import { ApiError, errorText } from '@/lib/api'
 import { cutAt, wireTarget, freeSpot, grow, isCosmetic, isContact, withPending, type Operation, type Bench, type BenchRun, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
@@ -20,6 +21,7 @@ import { LiveCode, type CodeState } from '@/lib/livecode'
 import { LiveCodePanel } from '@/components/LiveCodePanel'
 import { layoutCircuit, type Route } from '@/lib/graph'
 import { toBase } from '@/lib/units'
+import { asValue } from '@/lib/whatif'
 import { benchPlayback } from '@/state/playback'
 import { api, useStudio } from '@/state/studio'
 import { useUi, type Selection } from '@/state/ui'
@@ -323,7 +325,7 @@ function LiveBench({ projectId }: { projectId: string }) {
   const setSelection = useUi((s) => s.select)
   const mode = useUi((s) => s.circuitMode)
   const [piece, setPiece] = useState<{ route: Route; index: number } | null>(null)
-  const [tab, setTab] = useState<'controls' | 'parts'>('controls')
+  const [tab, setTab] = useState<'controls' | 'parts' | 'whatif'>('controls')
   const [placing, setPlacing] = useState(false) // ground waits for a click on a pin
   const [traces, setTraces] = useState<{ volts: Trace[]; amps: Trace[] } | null>(null)
   const agentEdit = fresh.draft
@@ -417,6 +419,7 @@ function LiveBench({ projectId }: { projectId: string }) {
       setPlacing(!target)
     },
   }), [edit, piece, placing])
+  const valueOf = useCallback((ref: string) => { const c = circuit?.components.find((x) => x.ref === ref); return c?.value ?? parts?.find((p) => p.id === c?.component_id)?.params.value }, [circuit, parts])
   const add = (part_id: string) => {
     if (part_id === GROUND) { setPlacing(!placing); return }
     const s = surface.current
@@ -502,9 +505,11 @@ function LiveBench({ projectId }: { projectId: string }) {
         {code && <LiveCodePanel state={code} send={sendText} />}
         {part && <BenchPart projectId={projectId} key={`${part.ref} ${JSON.stringify(part.value)}`} c={part} circuit={circuit} library={parts} edit={edit} />}
         <div role="tablist" aria-label="Side panel" className="flex border-b border-edge text-sm">
-          {(['controls', 'parts'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{t === 'controls' ? 'Controls' : 'Add parts'}</button>)}
+          {(['controls', 'parts', 'whatif'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{{ controls: 'Controls', parts: 'Add parts', whatif: 'What if' }[t]}</button>)}
         </div>
-        {tab === 'parts' ? <BenchParts projectId={projectId} parts={parts} onAdd={add} onChanged={reloadParts} placing={placing} /> : <section className="grid gap-4 p-3">
+        {tab === 'parts' ? <BenchParts projectId={projectId} parts={parts} onAdd={add} onChanged={reloadParts} placing={placing} /> : tab === 'whatif' ? <WhatIf projectId={projectId} circuit={circuit} controls={bench.controls} valueOf={valueOf} live={liveRate !== null}
+          watch={traces ? [...traces.amps.slice(0, 2), ...traces.volts.slice(0, 2)].map((t) => t.channel) : []}
+          use={(id, value, unit) => (id.includes('.') ? operate(id, value) : edit({ op: 'set_value', ref: id, value: asValue(value, unit) }))} /> : <section className="grid gap-4 p-3">
           {shownControls.length ? shownControls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />)
             : <p className="text-sm text-soft">{circuit.components.length ? 'This circuit has nothing to operate.' : 'Start with “Add parts”: a supply, a resistor, an LED and a ground make a first circuit.'}</p>}
         </section>}

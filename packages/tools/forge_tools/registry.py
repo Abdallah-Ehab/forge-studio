@@ -37,6 +37,7 @@ TOOL_MODULES = (
     "handmade",
     "outputs",
     "bench",
+    "whatif",
     "boards",
     "breadboards",
     "assess",
