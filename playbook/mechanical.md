@@ -52,17 +52,20 @@ pressed too late, a motor that stalls.
 1. **Link the motors** with `circuit_ref` in `assembly_set_actuator`, as for G4.
 2. **Link switches and sensors** with `machine_link`: which joint presses an end switch and where, which joint turns a potentiometer, and on
    which joint the magnet of an AS5600 sits. Put an end switch a few millimetres before the limit of the joint, because the machine needs a
-   moment to stop. Ask the user where the switches sit if you don't know.
+   moment to stop. Ask the user where the switches sit if you don't know. An HC-SR04 can measure how far a sliding part is, such as a car.
+   A servo is in its middle with the joint at 0. If the joint goes from 0 to 90 degrees instead, link the servo with `at_centre` 45 deg.
 3. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
 4. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
    `events`, `positions` and Serial with what the code should do. End stops that were hit, stalls and lost steps are mistakes to repair.
+   A person can push a joint that has limits but no motor. `machine_get` names the control for `moments`, such as "joint:car" in mm.
    Also try what goes wrong: remove the link of an end switch and see whether the code stops the motor anyway.
 5. **Without code**, set `use_code` to false. Then `before` and `moments` set the controller's pins, such as `U1.D9` to high.
 
 DC gearmotors, hobby servos (at a pin or at a PCA9685), and steppers with a driver are simulated, each as far as the library has its
 data. `analogWrite` takes long to
 calculate: pins 3, 9, 10 and 11 switch at half the speed of 5 and 6, so they run about twice as fast here. Read the `assumptions`, and tell
-the user the important ones. Parts don't touch each other, so also check collisions. The user can watch the run in the Motion sim tab, and
+the user the important ones. In code that makes servo pulses itself, work out the length before the pulse begins and keep it in a `volatile`
+variable; otherwise the compiler may calculate during the pulse, which turns the servo up to 10 degrees too far. Parts don't touch each other, so also check collisions. The user can watch the run in the Motion sim tab, and
 start the machine there under Live. It's a run of the draft and never evidence for a gate.
 
 ## A case for a circuit

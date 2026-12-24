@@ -155,7 +155,7 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
         )}
         {shown && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
           <h3 className="font-semibold">Joints</h3>
-          {shown.joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} />)}
+          {shown.joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} push={running === 'yes' ? operate : null} />)}
         </section>}
         {shown && <section aria-label="Motors" className="grid gap-2 border-b border-edge p-3">
           <h3 className="font-semibold">Motors</h3>
@@ -167,6 +167,10 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
             </div>
           ))}
           {!shown.motors.length && <p className="text-soft">No motor drives a joint yet. Ask your AI to add one.</p>}
+        </section>}
+        {on && !!shown?.lights.length && <section aria-label="Lights" className="grid gap-2 border-b border-edge p-3">
+          <h3 className="font-semibold">Lights</h3>
+          {shown.lights.map((l) => <LightRow key={l.ref} light={l} frames={frames?.circuit ?? null} />)}
         </section>}
         {machine && <Links machine={machine} pressed={on ? (state?.pressed ?? none) : none} link={link} />}
         {on && state?.machine.code && <LiveCodePanel state={{ ...state.code, speed: 1 }} send={send} playback={machinePlayback} />}
@@ -200,15 +204,20 @@ function Scene({ assembly, frames, view, fitKey }: { assembly: Assembly; frames:
   )
 }
 
-/** The position of a joint, between its end stops if it has any. */
-function JointRow({ j, frames }: { j: MachineJoint; frames: RunFrames | null }) {
+/** The position of a joint, between its end stops if it has any. The user can push one that has no motor. */
+function JointRow({ j, frames, push }: { j: MachineJoint; frames: RunFrames | null; push: ((control: string, value: number) => void) | null }) {
   const text = useRef<HTMLSpanElement>(null)
   const dot = useRef<HTMLSpanElement>(null)
+  const hand = useRef<HTMLInputElement>(null)
+  const held = useRef(0)
+  const byHand = push && j.by_hand
   const low = j.lower && toBase(j.lower)
   const high = j.upper && toBase(j.upper)
   const show = useCallback((x: number) => {
     if (text.current) text.current.textContent = j.turns ? `${sig((x * 180) / Math.PI, 4)}°` : `${sig(x * 1000, 4)} mm`
     if (dot.current && low !== null && high !== null) dot.current.style.left = `${Math.min(100, Math.max(0, ((x - low) / (high - low || 1)) * 100))}%`
+    // Shortly after the user has moved it, the slider shows where they want to go. Then it shows the joint again.
+    if (hand.current && performance.now() - held.current > 700) hand.current.value = String(j.turns ? (x * 180) / Math.PI : x * 1000)
   }, [j, low, high])
   useEffect(() => {
     if (!frames) { show(toBase(j.start)); return }
@@ -217,7 +226,10 @@ function JointRow({ j, frames }: { j: MachineJoint; frames: RunFrames | null }) 
   return (
     <div data-testid={`joint-${j.joint_id}`}>
       <p className="flex justify-between gap-2"><span>{humanize(j.joint_id)}</span><span ref={text} className="font-read text-xs" /></p>
-      {low !== null && high !== null && <div className="relative mx-1.5 mt-1.5 h-1 rounded bg-screen" title={`From ${j.lower!.value} to ${j.upper!.value} ${j.upper!.unit}`}>
+      {byHand && <input ref={hand} type="range" aria-label={`Push ${humanize(j.joint_id)} by hand`} title="It has no motor, so you can push it" className="mt-1 w-full accent-beam"
+        min={j.lower!.value} max={j.upper!.value} step={(j.upper!.value - j.lower!.value) / 200} defaultValue={j.start.value}
+        onChange={(e) => { held.current = performance.now(); push(byHand, Number(e.target.value)) }} />}
+      {!byHand && low !== null && high !== null && <div className="relative mx-1.5 mt-1.5 h-1 rounded bg-screen" title={`From ${j.lower!.value} to ${j.upper!.value} ${j.upper!.unit}`}>
         <span ref={dot} className="absolute -top-1 size-3 -translate-x-1/2 rounded-full bg-beam" /></div>}
     </div>
   )
@@ -229,6 +241,27 @@ function Amps({ name, frames }: { name: string; frames: RunFrames }) {
   const text = useRef<HTMLSpanElement>(null)
   useEffect(() => machinePlayback.onReadout((t) => { if (text.current) text.current.textContent = si(frames.value(currentOf(name, frames), t), 'A') }), [name, frames])
   return <span ref={text} className="font-read text-xs" />
+}
+
+const GLOW: Record<string, string> = { red: '#ff4b42', green: '#3ee070', yellow: '#ffd23e', blue: '#4f8dff', white: '#f4f8ff' }
+
+/** An LED, as bright as its current makes it. */
+function LightRow({ light, frames }: { light: Machine['lights'][number]; frames: RunFrames | null }) {
+  const color = GLOW[light.color] ?? light.color
+  const dot = useRef<HTMLSpanElement>(null)
+  const word = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    if (!frames) return
+    return machinePlayback.onReadout((t) => {
+      const share = Math.min(1, Math.max(0, frames.value(`I(${light.ref})`, t) / light.bright))
+      if (dot.current) { dot.current.style.opacity = String(0.12 + 0.88 * share ** 0.5); dot.current.style.boxShadow = share > 0.02 ? `0 0 10px ${color}` : 'none' }
+      if (word.current) word.current.textContent = share > 0.02 ? 'On' : 'Off'
+    })
+  }, [light, color, frames])
+  return (
+    <p className="flex items-center gap-2" data-testid={`light-${light.ref}`}><span ref={dot} className="size-3.5 shrink-0 rounded-full" style={{ background: color, opacity: 0.12 }} />
+      <span className="flex-1"><b className="font-semibold">{light.ref}</b> <span className="text-soft">{light.name}</span></span><span ref={word} className="font-read text-xs">Off</span></p>
+  )
 }
 
 function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Machine; motion: RunFrames; circuit: RunFrames; version: number; on: boolean; speed: number }) {
@@ -255,12 +288,13 @@ function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<s
     setError(problem)
     if (!problem && args.links) setAdding(false)
   }
-  if (!machine.links.length && !free.length) return null
+  const links = machine.links.filter((l) => l.kind !== 'servo') // how a servo is mounted presses nothing
+  if (!links.length && !free.length) return null
   return (
     <section aria-label="Pressed by the machine" className="border-b border-edge p-3">
       <h3 className="font-semibold">Pressed by the machine</h3>
       <ul className="mt-1 grid gap-1.5">
-        {machine.links.map((l) => {
+        {links.map((l) => {
           const now = pressed[l.ref]
           return (
             <li key={l.ref} className="flex items-start gap-2" data-testid={`link-${l.ref}`} data-pressed={now === true}>
@@ -271,7 +305,7 @@ function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<s
           )
         })}
       </ul>
-      {!machine.links.length && <p className="mt-1 text-soft">No joint presses a switch or turns a sensor yet.</p>}
+      {!links.length && <p className="mt-1 text-soft">No joint presses a switch or turns a sensor yet.</p>}
       {adding ? <LinkForm machine={machine} free={free} save={(l) => void run({ links: [l] })} cancel={() => setAdding(false)} />
         : !!free.length && <button className="btn mt-2" onClick={() => setAdding(true)}>Link a switch or sensor</button>}
       {error && <p role="alert" className="mt-1.5 text-bad">{error}</p>}
@@ -282,7 +316,7 @@ function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<s
 function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Machine['linkable']; save: (l: Link) => void; cancel: () => void }) {
   const [ref, setRef] = useState(free[0]?.ref ?? '')
   const part = free.find((l) => l.ref === ref)
-  const joints = machine.joints.filter((j) => part?.kind !== 'angle' || j.turns)
+  const joints = machine.joints.filter((j) => (part?.kind !== 'angle' || j.turns) && (part?.kind !== 'distance' || !j.turns))
   const [joint, setJoint] = useState(machine.joints[0]?.joint_id ?? '')
   const j = joints.find((x) => x.joint_id === joint) ?? joints[0]
   const [side, setSide] = useState<'above' | 'below'>('above')
@@ -296,6 +330,7 @@ function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Mac
     : part.kind === 'angle' ? { kind: 'angle', ref, joint_id: j.joint_id, at_home: { value: a ?? 0, unit: 'deg' }, turns: 1 }
     : a === null ? null
     : part.kind === 'switch' ? { kind: 'switch', ref, joint_id: j.joint_id, pressed: side, at: { value: a, unit } }
+    : part.kind === 'distance' ? { kind: 'distance', ref, joint_id: j.joint_id, at_zero: { value: a, unit: 'mm' }, grows: side }
     : b === null ? null : { kind: 'knob', ref, joint_id: j.joint_id, at_zero: { value: a, unit }, at_full: { value: b, unit } }
   const field = (label: string, value: string, set: (v: string) => void) => (
     <label className="flex items-center justify-between gap-2"><span className="text-soft">{label}</span>
@@ -310,6 +345,10 @@ function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Mac
       {part?.kind === 'switch' && <>
         <Segmented label="Pressed" value={side} onChange={setSide} options={[{ value: 'above', label: 'Pressed above' }, { value: 'below', label: 'Pressed below' }]} />
         {field('Position', at, setAt)}
+      </>}
+      {part?.kind === 'distance' && <>
+        {field('Touches at', at, setAt)}
+        <Segmented label="The distance grows" value={side} onChange={setSide} options={[{ value: 'above', label: 'Grows above' }, { value: 'below', label: 'Grows below' }]} />
       </>}
       {part?.kind === 'knob' && <>{field('At 0', at, setAt)}{field('At full', full, setFull)}</>}
       {part?.kind === 'angle' && field('Measures at 0', at, setAt)}

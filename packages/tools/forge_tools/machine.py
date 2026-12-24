@@ -38,11 +38,14 @@ from forge_core.schemas import (
 )
 from forge_core.store import ProjectStore
 from forge_core.units import Current, Duration, Quantity, q
-from forge_electronics.bench import Control, controls, operate
+from forge_electronics.bench import Control, ControlValue, controls, operate
+from forge_electronics.breadboard import led_color
 from forge_electronics.circuit import find_component, param, quantity
+from forge_electronics.devices import DEVICES, Reading
 from forge_electronics.live import SAMPLE_S, LiveCircuit, ShaftMotor
 from forge_electronics.sketch import runnable
 from forge_parts import get_part
+from forge_parts.own import base_of
 from forge_physics.live import LiveJoints
 from pydantic import AwareDatetime, Field, FiniteFloat, NaiveDatetime
 
@@ -82,6 +85,12 @@ _STUCK_S = 0.1
 _POSITIONS = 21  # of each joint, in the facts
 _MAX_EVENTS = 200
 _BATCH_BYTES = 48 * 1024
+_HAND = "joint:"
+"""Begins the control of a joint that a person pushes by hand."""
+_HAND_SPEED = {"m": 0.3, "rad": pi}
+_HAND_FORCE = {"m": 20.0, "rad": 2.0}
+_HAND_THERE = {"m": 2e-4, "rad": radians(0.2)}
+"""So close to its goal, the hand lets go."""
 
 SERVO_CENTRE = Quantity(value=1472, unit="us")
 SERVO_PER_DEGREE = Quantity(value=10.31, unit="us")
@@ -124,13 +133,29 @@ class AngleLink(Model):
     )
 
 
+class DistanceLink(Model):
+    """A distance sensor sees the part that a sliding joint moves."""
+
+    kind: Literal["distance"]
+    ref: Ref = Field(description="The sensor in the circuit, such as U2")
+    joint_id: Id
+    at_zero: Quantity = Field(description="Position of the joint where the part would touch the sensor")
+    grows: Literal["above", "below"] = Field(
+        default="above", description="On which side of `at_zero` the part is, so that the distance grows"
+    )
+
+
 class ServoLink(Model):
     """How a hobby servo is mounted on its joint. Only needed where it differs from the usual."""
 
     kind: Literal["servo"]
     ref: Ref = Field(description="The servo in the circuit, such as M2")
     centre: Duration = Field(
-        default=SERVO_CENTRE, description="Length of the pulses with which the joint is at 0"
+        default=SERVO_CENTRE, description="Length of the pulses in the middle of the servo's travel"
+    )
+    at_centre: Quantity = Field(
+        default=Quantity(value=0, unit="deg"),
+        description="Position of the joint with the servo in the middle, such as 45 deg for 0 to 90",
     )
     per_degree: Quantity = Field(
         default=SERVO_PER_DEGREE,
@@ -138,7 +163,7 @@ class ServoLink(Model):
     )
 
 
-Link = Annotated[SwitchLink | KnobLink | AngleLink | ServoLink, Field(discriminator="kind")]
+Link = Annotated[SwitchLink | KnobLink | AngleLink | DistanceLink | ServoLink, Field(discriminator="kind")]
 
 
 class Links(Model):
@@ -162,12 +187,23 @@ def _length(joint: Joint, value: float) -> Quantity:
     return q(round(q(value, _unit(joint)).m_as(_shown(joint)), 2) + 0.0, _shown(joint))
 
 
-def _linkable(part: Component) -> Literal["switch", "knob", "angle", "servo"] | None:
+Kind = Literal["switch", "knob", "angle", "distance", "servo"]
+
+
+def _seen_from(part: Component) -> Reading | None:
+    """What a distance sensor can measure."""
+    device = DEVICES.get(base_of(part.id))
+    return next((r for r in device.readings if r.name == "distance"), None) if device else None
+
+
+def _linkable(part: Component) -> Kind | None:
     """How a joint can operate this part, if it can."""
     if isinstance(part.params.get("active"), bool):
         return "switch"
     if part.params.get("motor_type") == "hobby_servo":
         return "servo"
+    if _seen_from(part):
+        return "distance"
     return "knob" if part.id.startswith("potentiometer") else "angle" if part.id == "as5600" else None
 
 
@@ -178,19 +214,25 @@ def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint]) -> str
         return f"{link.ref} isn't in the circuit"
     words = {
         "switch": "a switch, a button or a Hall sensor", "knob": "a potentiometer",
-        "angle": "an AS5600 angle sensor", "servo": "a hobby servo",
+        "angle": "an AS5600 angle sensor", "distance": "a distance sensor", "servo": "a hobby servo",
     }  # fmt: skip
     if link.kind != _linkable(part):
         return f"{link.ref} is {part.name}, not {words[link.kind]}"
     if isinstance(link, ServoLink):
         if not link.per_degree.is_compatible("s") or link.per_degree.value == 0:
             return f"{link.ref}: per_degree must be a time, such as 10.3 us, and not zero"
+        if not link.at_centre.is_compatible("rad"):
+            return f"{link.ref}: at_centre must be an angle, such as 45 deg"
         return None
     joint = joints.get(link.joint_id)
     if joint is None:
         return f"{link.ref}: there is no turning or sliding joint {link.joint_id!r}"
     if isinstance(link, AngleLink):
         return None if joint.kind == "revolute" else f"{link.ref}: {joint.id} doesn't turn"
+    if isinstance(link, DistanceLink):
+        if joint.kind != "prismatic":
+            return f"{link.ref}: {joint.id} doesn't slide, so it changes no distance in a straight line"
+        return None if link.at_zero.is_compatible("m") else f"{link.ref}: at_zero needs a unit like mm"
     places = [link.at] if isinstance(link, SwitchLink) else [link.at_zero, link.at_full]
     if any(not p.is_compatible(_unit(joint)) for p in places):
         return f"{link.ref}: positions of {joint.id} need a unit like {_shown(joint)}"
@@ -206,7 +248,9 @@ def _link_words(link: Link) -> str:
         return f"{link.ref} goes from 0 at {link.at_zero} to 1 at {link.at_full} of {link.joint_id}"
     if isinstance(link, AngleLink):
         return f"{link.ref} measures the angle of {link.joint_id}"
-    return f"{link.ref} holds its joint at 0 with pulses of {link.centre}"
+    if isinstance(link, DistanceLink):
+        return f"{link.ref} measures how far {link.joint_id} is from {link.at_zero}"
+    return f"{link.ref} holds its joint at {link.at_centre} with pulses of {link.centre}"
 
 
 # --- The machine ----------------------------------------------------------------------------------
@@ -232,6 +276,8 @@ class Machine:
     problems: list[str]
     assumptions: list[str]
     start: list[float]
+    hands: list[Id]
+    """Joints without a motor, which a person can push from one end to the other."""
 
 
 def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link], notes: list[str]) -> Drive:
@@ -281,9 +327,12 @@ def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link],
         half = (quantity(instance, part, "travel", "rad") or 0.0) / 2
         reach, turned = abs(link.per_degree.m_as("s")) * degrees(half), half / a.gear_ratio
         pulses = link.centre.m_as("s") - reach, link.centre.m_as("s") + reach
-        angles = (-turned, turned) if link.per_degree.value > 0 else (turned, -turned)
+        turned = turned if link.per_degree.value > 0 else -turned
+        middle = link.at_centre.m_as("rad")
+        angles = middle - turned, middle + turned
         notes.append(
-            f"{instance.ref}: pulses of {link.centre.m_as('us'):.0f} us hold {joint.id} at 0, and "
+            f"{instance.ref}: pulses of {link.centre.m_as('us'):.0f} us hold {joint.id} at "
+            f"{link.at_centre.m_as('deg'):g} degrees, and "
             f"{abs(link.per_degree.m_as('us')):.3g} us more turn the servo by 1 degree, up to "
             f"{degrees(half):.0f} degrees each way. Servos differ; measure yours and set it with machine_link"
         )
@@ -359,6 +408,17 @@ def machine_of(
     used = {a.joint_id for a in assembly.actuators}
     if free := [j for j in joints.independent if j not in used]:
         notes.append(f"Joints without a motor swing freely: {', '.join(free)}")
+    hands = [j for j in free if by_id[j].limits]
+    if hands:
+        notes.append(
+            f"By hand, {', '.join(hands)} moves with at most 30 cm/s and 20 N, or half a turn a second and "
+            "2 N*m, and the hand lets go where it wanted to go"
+        )
+    if any(isinstance(link, DistanceLink) for link in works):
+        notes.append(
+            "A distance sensor sees only the part of its joint, at any angle and without errors. Walls and "
+            "other parts don't disturb it"
+        )
     if bare := [j.id for j in joints.joints if j.damping is None and j.friction is None]:
         notes.append(f"No bearing friction was given for {', '.join(bare)}, so it is taken as zero")
     if any(d.kind == "dc_brushed" for d in drives):
@@ -368,7 +428,7 @@ def machine_of(
         for d in drives:
             part = get_part(find_component(circuit, d.motor.ref).component_id)
             notes += [f"{d.motor.ref}: {n}" for n in part.notes if n.startswith("Assumed: ")]
-    return Machine(circuit, joints, drives, works, still, problems, notes, begins)
+    return Machine(circuit, joints, drives, works, still, problems, notes, begins, hands)
 
 
 @dataclass
@@ -398,6 +458,8 @@ class MachineEngine(Engine):
         self.names += [f"tau({d.actuator.id})" for d in machine.drives]
         self.where = {n: k for k, n in enumerate(ids)}
         self.told: dict[str, Any] = {}
+        self.hands: dict[Id, float] = {}
+        """Where somebody pushes joints to now."""
         self._impulse = [0.0] * len(machine.drives)
         if any(isinstance(link, KnobLink | AngleLink) for link in machine.links):
             self.step_s = EXCHANGE_S  # code that steers by what it measures needs to know sooner
@@ -420,11 +482,50 @@ class MachineEngine(Engine):
         return [c for c in super().controls() if c.ref not in taken]
 
     def refuse(self, change: BenchChange) -> None:
+        if change.control.startswith(_HAND):
+            self._goal(change.control, change.value)
+            return
         ref = change.control.partition(".")[0]
         for link in self.machine.links:
             if link.ref == ref and not isinstance(link, ServoLink):
                 raise ValidationFailed(f"{ref} can't be operated by hand: {_link_words(link)}")
         super().refuse(change)
+
+    def operate(self, control: str, value: ControlValue) -> list[list[Any]]:
+        if not control.startswith(_HAND):
+            return super().operate(control, value)
+        self.hands[control.removeprefix(_HAND)] = self._goal(control, value)
+        return []
+
+    def _goal(self, control: str, value: ControlValue) -> float:
+        """Where a hand pushes a joint to, in rad or m. Raises if it can't."""
+        name = control.removeprefix(_HAND)
+        if name not in self.machine.hands:
+            known = [_HAND + j for j in self.machine.hands]
+            raise ValidationFailed(f"no joint {name!r} that can be pushed by hand", {"known": known})
+        joint = next(j for j in self.machine.joints.joints if j.id == name)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValidationFailed(f"{control} needs a position in {_shown(joint)}")
+        assert joint.limits is not None
+        goal = q(value, _shown(joint)).m_as(_unit(joint))
+        low, high = joint.limits.lower.m_as(_unit(joint)), joint.limits.upper.m_as(_unit(joint))
+        if not low - 1e-9 <= goal <= high + 1e-9:
+            raise ValidationFailed(
+                f"{control} goes from {_length(joint, low)} to {_length(joint, high)}, not to {value:g}"
+            )
+        return goal
+
+    def _pushes(self) -> list[list[float]]:
+        """The hands that push now, for the shafts. Those that have arrived let go."""
+        rows = []
+        for name, goal in list(self.hands.items()):
+            joint = next(j for j in self.machine.joints.joints if j.id == name)
+            n, unit = self.machine.joints.independent.index(name), _unit(joint)
+            if abs(self.x[n] - goal) < _HAND_THERE[unit]:
+                del self.hands[name]
+            else:
+                rows.append([n, goal, _HAND_SPEED[unit], _HAND_FORCE[unit]])
+        return rows
 
     def on(self, until: float, edges: list[list[Any]]) -> Any:
         rows = []
@@ -434,6 +535,7 @@ class MachineEngine(Engine):
             end = until if grid > until - 1e-6 else round(grid, 9)
             edges = edges + self._press()
             frozen = self.machine.joints.frozen(self.x, self.v, end - start)
+            frozen["hands"] = self._pushes()
             last = end == until
             rows.append(self.live.step(end, edges, frozen, calm=not last))
             edges = []
@@ -470,6 +572,13 @@ class MachineEngine(Engine):
             elif isinstance(link, KnobLink):
                 zero, full = link.at_zero.m_as(unit), link.at_full.m_as(unit)
                 out[f"{link.ref}.position"] = min(max((x - zero) / (full - zero), 0.0), 1.0)
+            elif isinstance(link, DistanceLink):
+                part = get_part(find_component(self.machine.circuit, link.ref).component_id)
+                seen_from = _seen_from(part)
+                assert seen_from is not None
+                far = (x - link.at_zero.m_as("m")) * (1 if link.grows == "above" else -1)
+                far = q(far, "m").m_as(seen_from.unit)
+                out[f"{link.ref}.distance"] = min(max(far, seen_from.low), seen_from.high)
             else:
                 angle = (link.at_home.m_as("rad") + link.turns * x) % (2 * pi)
                 out[f"{link.ref}.angle"] = degrees(angle)
@@ -531,14 +640,27 @@ class MachineJoint(Model):
     start: Quantity
     lower: Quantity | None = Field(description="End stop, if the joint has limits")
     upper: Quantity | None
+    by_hand: str | None = Field(
+        description="The control with which a person pushes this joint, in mm or deg, also in the `moments` "
+        "of machine_run"
+    )
 
 
 class Linkable(Model):
     """A part of the circuit that a joint can operate."""
 
     ref: Ref
-    kind: Literal["switch", "knob", "angle", "servo"]
+    kind: Kind
     name: str
+
+
+class Light(Model):
+    """An LED of the circuit."""
+
+    ref: Ref
+    name: str
+    color: str
+    bright: float = Field(description="Current in A at which it is about as bright as it gets")
 
 
 class MachineOut(Model):
@@ -547,6 +669,7 @@ class MachineOut(Model):
     links: list[Link]
     says: list[str] = Field(description="The links in words")
     linkable: list[Linkable] = Field(description="Parts of the circuit that machine_link can link")
+    lights: list[Light]
     code: Ref | None = Field(description="The board whose code runs, if there is any")
     controls: list[Control] = Field(description="What a person can operate; joints operate the others")
     problems: list[str] = Field(description="What isn't simulated, by name and with the reason")
@@ -605,6 +728,7 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
             MachineJoint(
                 joint_id=j.id, turns=j.kind == "revolute", start=_length(j, float(x)),
                 lower=limit(j, "lower"), upper=limit(j, "upper"),
+                by_hand=_HAND + j.id if j.id in machine.hands else None,
             )
             for j, x in zip(joints.joints, at, strict=True)
         ],
@@ -615,6 +739,13 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
             for c in machine.circuit.components
             for part in [get_part(c.component_id)]
             if (kind := _linkable(part))
+        ],
+        lights=[
+            Light(ref=c.ref, name=part.name, color=led_color(part.name), bright=most / 2)
+            for c in machine.circuit.components
+            for part in [get_part(c.component_id)]
+            if "LED" in part.name and {p.id for p in part.pins} == {"A", "K"}
+            if (most := quantity(c, part, "max_current", "A"))
         ],
         code=board,
         controls=[
@@ -640,8 +771,9 @@ def machine_get(ctx: ToolContext, inp: NoArgs) -> MachineOut:
 def machine_link(ctx: ToolContext, inp: LinkIn) -> MachineOut:
     """Say which joint operates which part of the circuit, for machine_run and the live mode: a switch, button
     or Hall sensor that is pressed on one side of a position, a potentiometer that a joint turns, an AS5600
-    whose magnet sits on a joint, or how a servo is mounted. For an end switch, put it a little before the
-    limit of the joint. This is kept in the project and isn't part of what the gates approve."""
+    whose magnet sits on a joint, a distance sensor that sees what a joint moves, or how a servo is mounted.
+    For an end switch, put it a little before the limit of the joint. This is kept in the project and isn't
+    part of what the gates approve."""
     store, bench = ctx.project, current_bench(ctx.project)
     with store.lock("machine"):
         items = {link.ref: link for link in load_links(store)}
@@ -693,7 +825,7 @@ class RunIn(MachineIn):
     moments: Annotated[list[BenchMoment], Field(max_length=100)] = Field(
         default_factory=list,
         description="What somebody does meanwhile, such as pressing SW1.active at 1 s and letting it go "
-        "at 1.2 s",
+        "at 1.2 s, or pushing a joint without a motor with its control `by_hand` from machine_get",
     )
     serial_input: Annotated[list[TypedText], Field(max_length=100)] = Field(
         default_factory=list, description="Text for Serial.read, in order"

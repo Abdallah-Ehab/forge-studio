@@ -14,7 +14,7 @@ from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Circuit, Inertia, Part, PartInstance
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import QuantityVec3, q
-from forge_electronics.circuit import add_component
+from forge_electronics.circuit import add_component, find_component
 from forge_electronics.reference import wire
 from forge_parts import get_part
 from forge_tools import ToolContext, call_tool, livecode, playbook
@@ -251,6 +251,55 @@ def watch(
     return {k: a[:n, i] for i, k in enumerate(names[0])} | {k: b[:n, i] for i, k in enumerate(names[1])}
 
 
+def test_a_hand_pushes_a_car_and_the_sensor_measures_it(bench: Bench) -> None:
+    c = powered()
+    add_component(c, "hc-sr04", "U2")
+    wire(c, {"IN": "U2.VCC", "GND": "U2.GND"})
+    bench.circuit(c)
+    limits = {"lower": qty(0, "mm"), "upper": qty(300, "mm")}
+    bench.assembly(
+        [{"id": "turn", "kind": "revolute", "child": "drum", "axis": [0, 1, 0]},
+         {"id": "road", "kind": "prismatic", "child": "car", "axis": [1, 0, 0], "limits": limits,
+          "friction": qty(0.2, "N")},
+         {"id": "flap", "kind": "revolute", "child": "flap", "axis": [1, 0, 0],
+          "limits": {"lower": qty(-90, "deg"), "upper": qty(90, "deg")}}],
+        [{"id": "winch", "joint_id": "turn", "kind": "dc_brushed", "component_id": "pololu-1101",
+          "circuit_ref": "M1"}],
+        [part("drum", 0.01), part("car", 0.08), part("flap", 0.01, inertia=1e-5)],
+    )  # fmt: skip
+    eye = {"kind": "distance", "ref": "U2", "joint_id": "road", "at_zero": qty(400, "mm"), "grows": "below"}
+    with pytest.raises(ValidationFailed, match="doesn't slide"):
+        bench("machine_link", links=[{**eye, "joint_id": "turn"}])
+    with pytest.raises(ValidationFailed, match="not a distance sensor"):
+        bench("machine_link", links=[{**eye, "ref": "SW2"}])
+    made = bench("machine_link", links=[eye])
+    assert {j["joint_id"]: j["by_hand"] for j in made["joints"]} == {
+        "turn": None, "road": "joint:road", "flap": "joint:flap",
+    }  # fmt: skip
+    for value, why in ((301, "goes from 0"), (True, "needs a position in mm")):
+        with pytest.raises(ValidationFailed, match=why):
+            bench("machine_run", length=qty(0.1, "s"), before=[change("joint:road", value)])
+    with pytest.raises(ValidationFailed, match="no joint 'turn' that can be pushed"):
+        bench("machine_run", length=qty(0.1, "s"), before=[change("joint:turn", 1)])
+    push = [change("joint:road", 150), change("joint:flap", 45)]
+    out = bench("machine_run", length=qty(1, "s"), before=push)
+    # Friction holds the car where the hand lets go. It took half a second at 30 cm/s, and it came to rest.
+    assert joint(out, "road")["end"]["value"] == pytest.approx(150, abs=0.5)
+    assert joint(out, "road")["top_speed"]["value"] == pytest.approx(300, rel=0.01)
+    assert 40 < joint(out, "flap")["highest"]["value"] < 50
+
+    session = bench("machine_live_start")["session_id"]
+    bench("machine_live_step", session_id=session, changes=push[:1])
+    seen: dict[str, Any] = {}
+    end = time.monotonic() + 20
+    while abs(seen.get("U2", 0) - 25) > 0.1:
+        assert time.monotonic() < end, seen
+        seen = bench("machine_live_step", session_id=session)["pressed"]
+    engine = livecode._sessions[session].engine
+    assert find_component(engine.circuit, "U2").params["distance"].m_as("cm") == pytest.approx(25, abs=0.1)
+    bench("machine_live_stop", session_id=session)
+
+
 def test_what_cannot_be_simulated_is_named_and_stands_still(bench: Bench) -> None:
     c = powered()
     add_component(c, "pololu-998", "M2")
@@ -360,6 +409,18 @@ def test_a_servo_driver_turns_a_joint(bench: Bench) -> None:
     assert np.degrees(seen["q(turn)"][int(0.4 / 1.1 * len(seen["q(turn)"]))]) == pytest.approx(
         before, abs=0.5
     )
+
+
+def test_a_servo_whose_joint_goes_from_0_to_90(bench: Bench) -> None:
+    bench.circuit(servo_circuit())
+    arm(bench, "hobby_servo", "towerpro-mg996r")
+    mount = {"kind": "servo", "ref": "M1", "at_centre": qty(45, "deg")}
+    with pytest.raises(ValidationFailed, match="must be an angle"):
+        bench("machine_link", links=[{**mount, "at_centre": qty(45, "mm")}])
+    for per_degree, end in ((10.31, 85), (-10.31, 5)):
+        bench("machine_link", links=[{**mount, "per_degree": qty(per_degree, "us")}])
+        out = bench("machine_run", length=qty(0.6, "s"), before=[change("U1.D9", pulses(1472 + 40 * 10.31))])
+        assert joint(out, "turn")["end"]["value"] == pytest.approx(end, abs=0.5)
 
 
 def test_a_small_geared_stepper_makes_its_steps(bench: Bench) -> None:
