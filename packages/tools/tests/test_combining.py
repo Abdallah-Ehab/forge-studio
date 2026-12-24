@@ -1,4 +1,4 @@
-"""Making one part out of two, and taking them apart."""
+"""Making one part out of two, taking them apart, and working on edges."""
 
 from math import pi
 from pathlib import Path
@@ -186,3 +186,62 @@ def test_a_copy_of_the_project_still_follows(store: ProjectStore) -> None:
     call(copy, "cad_set_dimensions", part_id="post", values={"height": mm(10)})
     assert volume(copy, "foot-joined") == pytest.approx(5000)
     assert volume(store, "foot-joined") == pytest.approx(7000)
+
+
+# --- Edges ---
+
+
+def edges(which: str, size: float, kind: str = "round") -> dict[str, object]:
+    return {"which": which, "size": mm(size), "kind": kind}
+
+
+CORNER = 1 - pi / 4  # what rounding takes from a square corner, for a radius of 1
+
+
+def test_rounding_and_making_it_sharp_again(store: ProjectStore) -> None:
+    block(store, "a", at(0, 0, 0), 30, 20, 10)
+    before = mechanical_design_hash(store)
+    call(store, "cad_work_edges", part_id="a", edges=[edges("upright", 3)])
+    assert volume(store, "a") == pytest.approx(6000 - 4 * CORNER * 9 * 10, rel=1e-6)
+    assert mechanical_design_hash(store) != before
+    call(store, "cad_work_edges", part_id="a", edges=[edges("bottom", 1, "bevel")])
+    # Four prisms, which share a pyramid at each corner.
+    assert volume(store, "a") == pytest.approx(6000 - 0.5 * 100 + 4 / 3, rel=1e-6)
+    call(store, "cad_work_edges", part_id="a", edges=[])
+    assert volume(store, "a") == pytest.approx(6000)
+    assert mechanical_design_hash(store) == before
+
+
+def test_they_follow_the_dimensions_and_come_before_holes(store: ProjectStore) -> None:
+    block(store, "a", at(0, 0, 0), 30, 20, 10)
+    call(store, "cad_drill_hole", part_id="a", point={"value": [0, 0, 10], "unit": "mm"}, diameter=mm(4))
+    call(store, "cad_work_edges", part_id="a", edges=[edges("upright", 3), edges("top", 1)])
+    call(store, "cad_set_dimensions", part_id="a", values={"length": mm(60)})
+    lost = 4 * CORNER * 9 * 10 + pi * 4 * 10
+    around = 2 * (54 + 14) + 2 * pi * 3  # the top edge, now one line around
+    assert volume(store, "a") == pytest.approx(12000 - lost - around * CORNER, abs=1)
+    with pytest.raises(ValidationFailed, match="no room for 3 mm at its upright edges"):
+        call(store, "cad_set_dimensions", part_id="a", values={"width": mm(5)})
+    assert volume(store, "a") == pytest.approx(12000 - lost - around * CORNER, abs=1)
+
+
+def test_a_cylinder_has_no_edge_where_its_surface_closes(store: ProjectStore) -> None:
+    add(store, "a", at(0, 0, 0), "cylinder", diameter=20, height=10)
+    call(store, "cad_work_edges", part_id="a", edges=[edges("all", 2)])
+    # Pappus: the area that is lost at a corner, times the way that its centre goes around.
+    way = 2 * pi * (10 - 2 + 2 / (6 * CORNER))
+    assert volume(store, "a") == pytest.approx(pi * 1000 - 2 * way * CORNER * 4, rel=1e-6)
+    with pytest.raises(ValidationFailed, match="no sharp upright edges"):
+        call(store, "cad_work_edges", part_id="a", edges=[edges("upright", 2)])
+
+
+def test_too_large_names_a_size_that_works(store: ProjectStore) -> None:
+    block(store, "a", at(0, 0, 0), 30, 20, 10)
+    with pytest.raises(ValidationFailed, match=r"no room for 8 mm at its edges; 4.8 mm works"):
+        call(store, "cad_work_edges", part_id="a", edges=[edges("all", 8)])
+    add(store, "s", at(0, 0, 0), "cap_screw", size="M3", length=10)
+    with pytest.raises(ValidationFailed, match="bought"):
+        call(store, "cad_work_edges", part_id="s", edges=[edges("all", 1)])
+    for bad in ([edges("all", 1), edges("all", 2)], [edges("all", 0)]):
+        with pytest.raises(ValidationFailed):
+            call(store, "cad_work_edges", part_id="a", edges=bad)

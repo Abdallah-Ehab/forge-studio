@@ -13,6 +13,7 @@ from forge_core.schemas import (
     Actuator,
     Assembly,
     Combined,
+    EdgeWork,
     Id,
     ImageRef,
     Joint,
@@ -45,6 +46,7 @@ from forge_mechanical.assembly import (
     validate_joints,
 )
 from forge_mechanical.combining import combine
+from forge_mechanical.edges import work_edges
 from forge_mechanical.fastening import cut_holes
 from forge_mechanical.geometry import (
     GlbNode,
@@ -106,6 +108,8 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
         del data["holes"]
     if not part.snaps:
         del data["snaps"]
+    if not part.edges:
+        del data["edges"]
     if part.piece:
         data["whole"] = part_data(store, store.load_part(part.piece.of))
     else:
@@ -159,6 +163,7 @@ class PartSource(Model):
     parameters: Params = Field(default_factory=dict)
     material: str | None = None
     mass: Mass | None = None
+    edges: list[EdgeWork] = Field(default_factory=list)
     holes: list[PartHole] = Field(default_factory=list)
     snaps: list[PartSnap] = Field(default_factory=list)
     piece: Piece | None = Field(default=None, description="Cut from another part, instead of made")
@@ -212,8 +217,8 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
 
 
 def finished(shape: Shape, source: PartSource) -> Shape:
-    """The shape with its holes, hooks and slots."""
-    return shape_snaps(cut_holes(shape, source.holes), source.snaps)
+    """The shape with its rounded edges, holes, hooks and slots."""
+    return shape_snaps(cut_holes(work_edges(shape, source.edges), source.holes), source.snaps)
 
 
 def write_part_glb(shape: Shape, part_id: str, path: Path) -> None:
@@ -249,6 +254,7 @@ def build_part(
         center_of_mass=properties.center_of_mass,
         inertia=properties.inertia,
         bounding_box=bounding_box(shape),
+        edges=source.edges,
         holes=source.holes,
         snaps=source.snaps,
         piece=source.piece,
@@ -405,6 +411,7 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
         parameters={**keep, **inp.parameters},
         material=inp.material or old.material,
         mass=inp.mass or given_mass(store, old),
+        edges=old.edges,
         holes=old.holes,
         snaps=old.snaps,
         piece=None if generator or script or file else old.piece,

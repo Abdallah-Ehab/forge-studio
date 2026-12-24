@@ -2,20 +2,22 @@
 but they can use these tools too."""
 
 import uuid
+from typing import Annotated
 
 import numpy as np
 from build123d import Vector
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import Id, Model, PartHole, Stage
+from forge_core.schemas import EdgeWork, Id, Model, PartHole, Stage
 from forge_core.units import Length, LengthVec3, q
 from forge_mechanical.assembly import pose
 from forge_mechanical.fastening import Fastening, Size
 from forge_mechanical.geometry import mm_vector, placed
 from forge_mechanical.spot import surface_spot
+from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field
 
 from forge_tools.fastenings import BY_HAND, fasten_parts, load_fastenings, set_cuts
-from forge_tools.mechanical import part_shape
+from forge_tools.mechanical import part_shape, rebuild, source_of
 from forge_tools.registry import ToolContext, tool
 
 _BEYOND_MM = 0.5  # a hole through starts and ends a little outside, so that no skin is left
@@ -92,6 +94,47 @@ def cad_fill_hole(ctx: ToolContext, inp: FillIn) -> HoleOut:
             raise NotFound(f"{inp.hole_id!r} isn't a hole that was drilled by hand", {"known": drilled})
         set_cuts(ctx, part.id, [h for h in part.holes if h.fastening != inp.hole_id], part.snaps)
     return HoleOut(part_id=part.id, hole_id=inp.hole_id, through=False)
+
+
+# --- Edges ---------------------------------------------------------------------------------------
+
+
+class EdgesIn(Model):
+    part_id: Id
+    edges: Annotated[list[EdgeWork], Field(max_length=4)] = Field(
+        description="All that should be done, in this order. It replaces what was there; empty: sharp again"
+    )
+
+
+class EdgesOut(Model):
+    part_id: Id
+    edges: list[EdgeWork]
+
+
+@tool(
+    name="cad_work_edges",
+    title="Round or bevel edges",
+    read_only=False,
+    destructive=True,
+    stage=Stage.MECH_DESIGN,
+    long_running=True,
+)
+def cad_work_edges(ctx: ToolContext, inp: EdgesIn) -> EdgesOut:
+    """Round or bevel all edges of a part, or only those at its top, at its bottom or standing upright. It's
+    done again whenever the part gets other dimensions. Holes that are drilled later keep sharp edges.
+    Rounded edges at the bottom print badly, and a bevel there prints well."""
+    store = ctx.project
+    if len({e.which for e in inp.edges}) != len(inp.edges):
+        raise ValidationFailed("name each group of edges only once")
+    if not all(0.1 <= e.size.m_as("mm") <= 200 for e in inp.edges):
+        raise ValidationFailed("the size goes from 0.1 to 200 mm")
+    with store.lock("parts"):
+        part = store.load_part(inp.part_id)
+        generator = GENERATORS.get(part.generator or "")
+        if part.component_id or (generator and generator.category in ("fastener", "motor")):
+            raise ValidationFailed(f"{part.name} is a bought part, so its edges stay as they are")
+        rebuild(ctx, part, source_of(store, part).model_copy(update={"edges": inp.edges}))
+    return EdgesOut(part_id=part.id, edges=inp.edges)
 
 
 # --- Screws ---------------------------------------------------------------------------------------

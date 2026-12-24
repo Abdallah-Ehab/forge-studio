@@ -194,10 +194,34 @@ test('two shapes become one part, and come apart again', async ({ page }) => {
   await page.waitForTimeout(800)
   await page.screenshot({ path: 'test-results/combine.png' })
 
+  const edges = page.getByRole('region', { name: 'Edges' })
+  await edges.getByLabel('Which edges').selectOption('Upright edges')
+  await edges.getByLabel('Size of the edge').fill('6')
+  await edges.getByRole('button', { name: 'Round' }).click()
+  await expect(edges).toContainText('Upright edges: rounded, 6 mm', { timeout: 30_000 })
+  await edges.getByLabel('Which edges').selectOption('Edges at the top')
+  await edges.getByLabel('Size of the edge').fill('2')
+  await edges.getByRole('button', { name: 'Bevel' }).click()
+  await expect(edges).toContainText('Edges at the top: bevelled, 2 mm', { timeout: 30_000 })
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: 'test-results/edges.png' })
+
+  await page.getByRole('button', { name: 'Point and ask' }).click()
+  const canvas = (await page.locator('[data-testid=cad-scene] canvas').boundingBox())!
+  await page.mouse.click(canvas.x + canvas.width * 0.42, canvas.y + canvas.height * 0.62) // its front
+  const card = page.getByTestId('spot-card')
+  await card.getByLabel('Wide (mm)').fill('5')
+  await card.getByRole('button', { name: 'Drill' }).click()
+  await expect(card).toHaveCount(0, { timeout: 30_000 })
+
   await combine.getByRole('button', { name: 'Take it apart' }).click()
   await expect(parts.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(parts.getByRole('listitem')).toHaveCount(1, { timeout: 30_000 })
+  await parts.getByRole('button', { name: 'Block' }).click()
+  await expect(edges).toContainText('Upright edges: rounded, 6 mm', { timeout: 30_000 })
+  await page.waitForTimeout(1500)
+  await page.screenshot({ path: 'test-results/edges-again.png' })
 })
 
 test('a person puts 3D parts together without any agent', async ({ page }) => {

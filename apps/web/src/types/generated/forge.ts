@@ -190,6 +190,15 @@ export interface DraftChanged {
   nets: string[];
 }
 
+/** Edges of a part that are rounded or bevelled. They are found again whenever the part is made anew. */
+export interface EdgeWork {
+  /** As the part itself stands, before it is turned in the assembly */
+  which: "all" | "top" | "bottom" | "upright";
+  kind: "round" | "bevel";
+  /** The radius, or how far the bevel goes in */
+  size: Quantity;
+}
+
 /** A serialised ForgeError. */
 export interface ErrorInfo {
   code: string;
@@ -343,6 +352,8 @@ export interface Part {
   center_of_mass: QuantityVec3 | null;
   inertia: Inertia | null;
   bounding_box: BoundingBox | null;
+  /** Worked on before holes are cut */
+  edges: EdgeWork[];
   /** Cut after the part is built */
   holes: PartHole[];
   /** Hooks and slots of snap-fits, made after the holes */

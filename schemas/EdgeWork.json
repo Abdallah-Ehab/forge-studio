@@ -1,0 +1,61 @@
+{
+  "$defs": {
+    "Quantity": {
+      "additionalProperties": false,
+      "description": "A physical value with its unit, e.g. `{\"value\": 0.4, \"unit\": \"N*m\"}`.",
+      "properties": {
+        "unit": {
+          "description": "A unit pint understands, e.g. mm, N*m, V, rpm",
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "Quantity",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Edges of a part that are rounded or bevelled. They are found again whenever the part is made anew.",
+  "properties": {
+    "kind": {
+      "default": "round",
+      "enum": [
+        "round",
+        "bevel"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "size": {
+      "$ref": "#/$defs/Quantity",
+      "description": "The radius, or how far the bevel goes in"
+    },
+    "which": {
+      "description": "As the part itself stands, before it is turned in the assembly",
+      "enum": [
+        "all",
+        "top",
+        "bottom",
+        "upright"
+      ],
+      "title": "Which",
+      "type": "string"
+    }
+  },
+  "required": [
+    "which",
+    "kind",
+    "size"
+  ],
+  "title": "EdgeWork",
+  "type": "object"
+}

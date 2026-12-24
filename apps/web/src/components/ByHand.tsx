@@ -6,8 +6,8 @@ import { humanize } from '@/lib/labels'
 import { isQuantity, prettyUnit } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
-import { putBack, remember, type Call } from '@/state/undo'
-import type { Params, PartInstance, Scalar } from '@/types/forge'
+import { drillAgain, putBack, remember, type Call } from '@/state/undo'
+import type { EdgeWork, Params, PartInstance, Scalar } from '@/types/forge'
 import { Icon } from './ui'
 
 const number = (text: string): number | null => {
@@ -207,8 +207,48 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
         <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }, `Remove ${name}`, putBack(assembly!, instance)).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
+    <Edges partId={instance.part_id} />
     <Combine instance={instance} />
     </>
+  )
+}
+
+const WHICH = { all: 'All edges', top: 'Edges at the top', bottom: 'Edges at the bottom', upright: 'Upright edges' } as const
+
+/** Rounds or bevels the edges of a part. */
+function Edges({ partId }: { partId: string }) {
+  const projectId = useStudio((s) => s.projectId)
+  const part = useStudio((s) => s.live.parts[partId])
+  const [which, setWhich] = useState<keyof typeof WHICH>('all')
+  const [size, setSize] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!part || part.component_id) return null
+  const now = part.edges ?? []
+  const mm = number(size)
+  const set = async (edges: EdgeWork[], label: string) => {
+    setBusy(true)
+    setError(null)
+    const call = (list: EdgeWork[]): Call => ['cad_work_edges', { part_id: partId, edges: list }]
+    try { await api.callTool(projectId!, ...call(edges)); remember(label, [call(now)], [call(edges)]); setSize('') } catch (e) { setError(errorText(e, 'That didn’t work.')) }
+    setBusy(false)
+  }
+  const work = (kind: EdgeWork['kind']) => set([...now.filter((e) => e.which !== which), { which, kind, size: { value: mm!, unit: 'mm' } }], kind === 'round' ? 'Round edges' : 'Bevel edges')
+  return (
+    <section aria-label="Edges" className="mt-4 text-sm">
+      <h3 className="font-semibold">Edges</h3>
+      {now.map((e) => <p key={e.which} className="mt-1.5 flex items-center gap-2"><span className="flex-1">{WHICH[e.which]}: {e.kind === 'round' ? 'rounded' : 'bevelled'}, {e.size.value} {e.size.unit}</span>
+        <button type="button" className="btn" disabled={busy} aria-label={`Make sharp again: ${WHICH[e.which].toLowerCase()}`} onClick={() => void set(now.filter((x) => x !== e), 'Make edges sharp')}><Icon name="cross" /></button></p>)}
+      <div className="mt-1.5 flex gap-2">
+        <select className="field min-w-0 flex-1" aria-label="Which edges" value={which} disabled={busy} onChange={(e) => setWhich(e.target.value as keyof typeof WHICH)}>{Object.entries(WHICH).map(([k, title]) => <option key={k} value={k}>{title}</option>)}</select>
+        <label className="flex items-center gap-1 text-soft"><input className="field w-16 text-right font-read text-ink" aria-label="Size of the edge" inputMode="decimal" placeholder="2" value={size} disabled={busy} onChange={(e) => { setSize(e.target.value); setError(null) }} />mm</label>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <button type="button" className="btn" disabled={busy || !mm || mm <= 0} onClick={() => void work('round')}>{busy ? 'Working…' : 'Round'}</button>
+        <button type="button" className="btn" disabled={busy || !mm || mm <= 0} onClick={() => void work('bevel')}>Bevel</button>
+      </div>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </section>
   )
 }
 
@@ -240,7 +280,9 @@ function Combine({ instance }: { instance: PartInstance }) {
   }
   const apart = () => {
     const made = part!.combined!
-    void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }]])
+    // The part gets its old id back, and then what was done to it since.
+    const again = [...(part!.edges?.length ? [['cad_work_edges', { part_id: part!.id, edges: part!.edges }] as Call] : []), ...(part!.holes ?? []).map((h) => drillAgain(part!, h.fastening)).filter((c) => c !== null)]
+    void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }], ...again])
   }
   return (
     <section aria-label="Combine" className="mt-4 text-sm">

@@ -67,6 +67,43 @@
       "title": "Combined",
       "type": "object"
     },
+    "EdgeWork": {
+      "additionalProperties": false,
+      "description": "Edges of a part that are rounded or bevelled. They are found again whenever the part is made anew.",
+      "properties": {
+        "kind": {
+          "default": "round",
+          "enum": [
+            "round",
+            "bevel"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "size": {
+          "$ref": "#/$defs/Quantity",
+          "description": "The radius, or how far the bevel goes in"
+        },
+        "which": {
+          "description": "As the part itself stands, before it is turned in the assembly",
+          "enum": [
+            "all",
+            "top",
+            "bottom",
+            "upright"
+          ],
+          "title": "Which",
+          "type": "string"
+        }
+      },
+      "required": [
+        "which",
+        "kind",
+        "size"
+      ],
+      "title": "EdgeWork",
+      "type": "object"
+    },
     "Inertia": {
       "additionalProperties": false,
       "description": "Symmetric inertia tensor about the centre of mass.",
@@ -431,6 +468,14 @@
       "description": "Parts-library component, for bought parts",
       "title": "Component Id"
     },
+    "edges": {
+      "description": "Worked on before holes are cut",
+      "items": {
+        "$ref": "#/$defs/EdgeWork"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
     "exports": {
       "$ref": "#/$defs/PartExports"
     },
@@ -582,6 +627,7 @@
     "center_of_mass",
     "inertia",
     "bounding_box",
+    "edges",
     "holes",
     "snaps",
     "piece",

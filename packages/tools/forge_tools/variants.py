@@ -122,6 +122,7 @@ def cad_offer_variants(ctx: ToolContext, inp: OfferIn) -> VariantsOut:
                 mass=v.mass,
                 holes=part.holes,
                 snaps=part.snaps,
+                edges=part.edges,
             )
         else:
             change = UpdatePartIn(part_id=part.id, parameters=v.parameters, material=v.material, mass=v.mass)
@@ -253,7 +254,7 @@ def cad_pick_variant(ctx: ToolContext, inp: PickIn) -> VariantsOut:
                     )
                 # The holes of the joints as they are now, not as they were when the versions were made.
                 source = saved.sources[inp.variant_id].model_copy(
-                    update={"holes": part.holes, "snaps": part.snaps}
+                    update={"edges": part.edges, "holes": part.holes, "snaps": part.snaps}
                 )
                 rebuild(ctx, part, source)
                 offer.status, offer.picked_id = "picked", inp.variant_id

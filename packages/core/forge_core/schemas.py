@@ -537,6 +537,17 @@ class Transform(Model):
         return self
 
 
+WhichEdges = Literal["all", "top", "bottom", "upright"]
+
+
+class EdgeWork(Model):
+    """Edges of a part that are rounded or bevelled. They are found again whenever the part is made anew."""
+
+    which: WhichEdges = Field(description="As the part itself stands, before it is turned in the assembly")
+    kind: Literal["round", "bevel"] = "round"
+    size: Length = Field(description="The radius, or how far the bevel goes in")
+
+
 CombineWay = Literal["join", "cut", "overlap"]
 
 
@@ -566,6 +577,7 @@ class Part(Model):
     center_of_mass: LengthVec3 | None = None
     inertia: Inertia | None = None
     bounding_box: BoundingBox | None = None
+    edges: list[EdgeWork] = Field(default_factory=list, description="Worked on before holes are cut")
     holes: list[PartHole] = Field(default_factory=list, description="Cut after the part is built")
     snaps: list[PartSnap] = Field(
         default_factory=list, description="Hooks and slots of snap-fits, made after the holes"
