@@ -102,8 +102,6 @@ STEP_S = 0.005
 EXCHANGE_S = 0.0025
 MAX_RUN_S = 60.0
 WALL_S = 240.0
-_CALM_S = 6e-5
-"""Switches that a joint presses change this long after an exchange, so that the next step needn't be tiny."""
 _LOOKS = 5
 _PIECE_S = 0.5  # the limits of the parts are checked on pieces of this length
 _STUCK_S = 0.1
@@ -689,8 +687,7 @@ class MachineEngine(Engine):
             edges = edges + self._press()
             frozen = self._frozen(end - start)
             frozen["hands"] = self._pushes()
-            last = end == until
-            rows.append(self.live.step(end, edges, frozen, calm=not last))
+            rows.append(self.live.step(end, edges, frozen))
             edges = []
             state = self.live.shafts
             self.x, self.v = state.x, state.v
@@ -699,7 +696,7 @@ class MachineEngine(Engine):
                 self.ground.heard(state.body, end)
             if len(self.motion) * SAMPLE_S <= end + 1e-6:
                 self._log()
-            if last:
+            if end == until:
                 return np.concatenate(rows)
 
     def _positions(self) -> Any:
@@ -791,9 +788,7 @@ class MachineEngine(Engine):
                 continue
             if self._read(control, value):
                 continue
-            self.soon = _CALM_S
             edges += self.operate(control, value)
-            self.soon = Engine.soon
             if isinstance(value, bool) and len(self.happened) < _MAX_EVENTS:
                 ref = control.partition(".")[0]
                 self.happened.append(Happened(self.live.t, ref, "pressed" if value else "let go"))

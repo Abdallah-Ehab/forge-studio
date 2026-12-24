@@ -11,6 +11,7 @@ import pytest
 from forge_core.errors import SimFailed
 from forge_core.schemas import Circuit, Net, PinRef
 from forge_core.units import q
+from forge_electronics import _ngspice_live
 from forge_electronics.circuit import add_component
 from forge_electronics.live import SAMPLE_S, LiveCircuit
 from forge_electronics.netlist import Analysis, Stimulus
@@ -137,3 +138,17 @@ def test_the_helper_ends_with_forge_and_not_by_itself() -> None:
     finally:
         helper.kill()
         helper.wait()
+
+
+def test_a_wait_does_not_shorten_the_step_after_it() -> None:
+    live = _ngspice_live.Live({"vectors": [], "sources": {}, "dt": 1e-3})
+    delta = [4e-4]
+    live.until = 1.0
+    live.limit(1.0, delta, 0, 0, 0, 1, None)  # a step ended where it has to wait
+    assert delta == [4e-4]
+    live.until = 1.0025
+    live.limit(1.0, delta, 0, 0, 0, 0, None)  # before the next step
+    assert delta == [4e-4]
+    live.corners = [1.0003]  # something changes
+    live.limit(1.0, delta, 0, 0, 0, 0, None)
+    assert delta == [pytest.approx(3e-4)]

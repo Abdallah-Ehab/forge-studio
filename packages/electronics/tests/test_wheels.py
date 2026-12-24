@@ -64,7 +64,7 @@ class Car:
 
     def go(self, until: float) -> dict[str, Any]:
         while self.live.t < until - 1e-9:
-            self.live.step(round(min(self.live.t + 0.0025, until), 9), [], self.frozen, calm=True)
+            self.live.step(round(min(self.live.t + 0.0025, until), 9), [], self.frozen)
             assert self.live.shafts.body
             self.path.append(self.live.shafts.body["at"])
         assert self.live.shafts.body

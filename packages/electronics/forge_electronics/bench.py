@@ -123,21 +123,25 @@ def _part_controls(instance: ComponentInstance, part: Component) -> list[tuple[s
 
 def controls(circuit: Circuit, pins: Mapping[str, PinSetting]) -> list[Control]:
     """Everything a person can operate, in the order of the circuit."""
-    found: list[Control] = []
-    for instance in circuit.components:
-        part = get_part(instance.component_id)
-        found += [control for _, control in _part_controls(instance, part)]
-        driven = driven_pins(part)
-        for pin in instance.pins:
-            net = net_of(circuit, instance.ref, pin.id) if pin.id in driven else None
-            if net and len(net.pins) > 1:
-                key = f"{instance.ref}.{pin.id}"
-                found.append(
-                    Control(
-                        id=key, ref=instance.ref, label=f"{pin.name or pin.id} ({net.name})", kind="pin",
-                        value=pins.get(key, PinSetting()),
-                    )
-                )  # fmt: skip
+    return [c for instance in circuit.components for c in _controls_of(circuit, instance, pins)]
+
+
+def _controls_of(
+    circuit: Circuit, instance: ComponentInstance, pins: Mapping[str, PinSetting]
+) -> list[Control]:
+    part = get_part(instance.component_id)
+    found = [control for _, control in _part_controls(instance, part)]
+    driven = driven_pins(part)
+    for pin in instance.pins:
+        net = net_of(circuit, instance.ref, pin.id) if pin.id in driven else None
+        if net and len(net.pins) > 1:
+            key = f"{instance.ref}.{pin.id}"
+            found.append(
+                Control(
+                    id=key, ref=instance.ref, label=f"{pin.name or pin.id} ({net.name})", kind="pin",
+                    value=pins.get(key, PinSetting()),
+                )
+            )  # fmt: skip
     return found
 
 
@@ -145,7 +149,9 @@ def operate(
     circuit: Circuit, pins: dict[str, PinSetting], control_id: str, value: ControlValue
 ) -> tuple[Ref, Params]:
     """Set one control, in place. Returns the component and its old parameters, empty for a pin."""
-    control = next((c for c in controls(circuit, pins) if c.id == control_id), None)
+    # Only of this component: a running machine does this for every sensor in every step.
+    own = [i for i in circuit.components if control_id.startswith(f"{i.ref}.")]
+    control = next((c for i in own for c in _controls_of(circuit, i, pins) if c.id == control_id), None)
     if control is None:
         raise NotFound(f"no control {control_id!r}", {"controls": [c.id for c in controls(circuit, pins)]})
     if control.kind == "pin":

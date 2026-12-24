@@ -13,7 +13,6 @@ A sample is the mean over the time around it, so that fast signals show their av
 
 With "shafts" in the first line, motors turn joints meanwhile; `_shafts.py` describes them. Then every message
 may have "frozen", what holds for the joints from now on, and every answer has "shafts", what they did.
-"calm" in a message promises that the next one changes nothing in its first moments.
 No numpy or Forge imports here.
 """
 
@@ -51,8 +50,6 @@ int ngSpice_Command(char *);
 int ngSpice_Circ(char **);
 """
 _TINY = 1e-12
-_FIRST_S = 1e-6
-_CALM_S = 5e-5
 _BAD = re.compile(
     r"\berror\b|singular matrix|unknown|not found|undefined|timestep too small|no such", re.IGNORECASE
 )
@@ -103,7 +100,6 @@ class Live:
         self.state = threading.Condition()
         self.until = 0.0
         self.waiting = False
-        self.first = _FIRST_S
         self.ended = False
         self.corners: list[float] = []  # moments that a step must not jump over
         self.log: list[str] = []
@@ -120,13 +116,7 @@ class Live:
         """ngspice asks some 50 times for every step that it takes, so this has to be short."""
         if t != self.asked:
             if t > self.until + _TINY:
-                with self.state:
-                    while t > self.until + _TINY:
-                        # Again after every wake-up: the next step may end before this time too.
-                        self.waiting = True
-                        self.state.notify_all()
-                        self.state.wait()
-                    self.waiting = False
+                self.rest(t)
             self.asked = t
             self.level.clear()
         level = self.level.get(name)
@@ -138,12 +128,24 @@ class Live:
         out[0] = level
         return 0
 
-    def limit(self, t: float, delta: Any, *_: Any) -> int:
-        """Make the next step end exactly at the next corner, or where it has to wait. The first step after a
-        wait is tiny, because its length is chosen before anybody knows what happens next."""
+    def rest(self, t: float) -> None:
+        """Wait until it may go beyond `until`, as far as t."""
+        with self.state:
+            while t > self.until + _TINY / 2:
+                # Again after every wake-up: the next step may end before this time too.
+                self.waiting = True
+                self.state.notify_all()
+                self.state.wait()
+            self.waiting = False
+
+    def limit(self, t: float, delta: Any, _old: float, _redo: int, _id: int, place: int, _user: Any) -> int:
+        """Make the next step end exactly at the next corner, or where it has to wait. ngspice asks before
+        every step (`place` 0), and again when it has worked one out. Before the step is the best time to wait
+        for what comes next: its length can still follow from that, so it needn't begin with a tiny one."""
         if t >= self.until - _TINY:
-            delta[0] = min(delta[0], self.first)
-            return 0
+            if place:
+                return 0  # it asks again before the step
+            self.rest(t + 2 * _TINY)  # also if it ended a rounding error too early
         if self.shafts:
             delta[0] = min(delta[0], self.shafts.longest())
         end = self.until
@@ -205,7 +207,7 @@ class Live:
 
     # --- Called by the main thread
 
-    def step(self, until: float, edges: list[list[Any]], frozen: Any = None, calm: bool = False) -> Any:
+    def step(self, until: float, edges: list[list[Any]], frozen: Any = None) -> Any:
         with self.state:
             if frozen:
                 self.shafts.frozen(frozen)
@@ -217,7 +219,6 @@ class Live:
                 source.forget(self.t - 1e-3)
             self.until = until
             self.asked = -1.0
-            self.first = _CALM_S if calm else _FIRST_S
             self.waiting = False
             self.state.notify_all()
             self.state.wait_for(lambda: self.waiting or self.ended)

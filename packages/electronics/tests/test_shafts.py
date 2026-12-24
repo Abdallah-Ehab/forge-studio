@@ -35,7 +35,7 @@ def joint(
 
 def run(live: LiveCircuit, until: float, frozen: dict[str, Any]) -> None:
     while live.t < until - 1e-9:
-        live.step(round(min(live.t + 0.0025, until), 9), [], frozen, calm=True)
+        live.step(round(min(live.t + 0.0025, until), 9), [], frozen)
 
 
 def param(motor: str, name: str, unit: str) -> float:

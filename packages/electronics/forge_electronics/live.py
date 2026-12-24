@@ -203,20 +203,17 @@ class LiveCircuit:
 
     # --- Time ---
 
-    def step(
-        self, until: float, edges: list[list[Any]], frozen: Frozen | None = None, calm: bool = False
-    ) -> Array:
-        """Go on until this time. Returns the new samples: a row for each `SAMPLE_S`, a column per channel.
-        `calm` promises that nothing changes in the first 50 us of the next step, which makes it faster."""
-        rows, self.last = self._go(until, edges, frozen, calm)
+    def step(self, until: float, edges: list[list[Any]], frozen: Frozen | None = None) -> Array:
+        """Go on until this time. Returns the new samples: a row for each `SAMPLE_S`, a column per channel."""
+        rows, self.last = self._go(until, edges, frozen)
         self.t = until
         return rows
 
     def _go(
-        self, until: float, edges: list[list[Any]], frozen: Frozen | None = None, calm: bool = False
+        self, until: float, edges: list[list[Any]], frozen: Frozen | None = None
     ) -> tuple[Array, dict[str, float]]:
         # Only by time: of two changes at the same moment, the one that was made last has to count.
-        message = {"until": until, "edges": sorted(edges, key=lambda e: e[0]), "calm": calm}
+        message = {"until": until, "edges": sorted(edges, key=lambda e: e[0])}
         self._tell(message | ({"frozen": _finite(frozen)} if frozen else {}))
         try:
             line = self._answers.get(timeout=_ANSWER_S)
