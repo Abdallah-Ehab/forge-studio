@@ -1,6 +1,6 @@
 import pytest
 from forge_core.schemas import PowerRail
-from forge_core.units import Quantity, QuantityVec3, q
+from forge_core.units import Quantity, QuantityVec3, UnitError, parse_unit, q
 from pydantic import ValidationError
 
 
@@ -36,3 +36,29 @@ def test_dimension_mismatch() -> None:
         q("1 V").to("A")
     with pytest.raises(ValidationError):
         PowerRail(net="VCC", voltage=q("1 A"))
+
+
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "m*9**9**9",
+        "m**9**9**9",
+        "m**(9**9**9)",
+        "(9)**99**99",
+        "((9)**99)**99",
+        "m^9⁹⁹⁹⁹⁹⁹⁹⁹",
+        "9⁹⁹⁹⁹⁹⁹⁹⁹",
+        "m**999999",
+    ],
+)
+def test_units_that_would_take_forever_are_refused(unit: str) -> None:
+    with pytest.raises(UnitError):
+        parse_unit(unit)
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["kg*m^2", "kg*m**2", "g/cm^3", "V*s/rad", "1/s", "V/Hz^0.5", "m^(-1)", "(m/s)^2", "m²", "inch_H2O", "%"],
+)
+def test_usual_units_are_known(unit: str) -> None:
+    assert parse_unit(unit)

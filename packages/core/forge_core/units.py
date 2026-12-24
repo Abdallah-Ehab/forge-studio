@@ -16,12 +16,20 @@ class UnitError(ValueError):
 
 _NUMBER = re.compile(r"\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*(\S.*?)\s*")
 
+_SMALL = r"[+-]?\d{1,2}(?:\.\d{1,3})?(?![\d.])"
+_EXPONENT = re.compile(rf"(?:\*\*|\^)\s*(?:{_SMALL}|\(\s*{_SMALL}\s*\))")
+# After the exponents are replaced by "#": a power of a power, or a number other than 1.
+_ENDLESS = re.compile(r"#\s*(?:#|\*\*|\^|[⁰¹²³⁴-⁹])|\*\*|\^|(?<![\w.])(?!1(?![\w.]))[\d.]")
+
 
 @lru_cache(maxsize=2048)
 def parse_unit(unit: str) -> Any:
     """Return the pint unit for `unit`, or raise ValueError."""
     if not unit.strip():
         raise UnitError("unit is empty; use a plain number for dimensionless values")
+    # pint works out powers of numbers, and one like 9**9**9 would take forever.
+    if len(unit) > 200 or _ENDLESS.search(_EXPONENT.sub("#", unit)):
+        raise UnitError(f"unknown unit {unit[:200]!r}")
     try:
         return ureg.parse_units(unit)
     except Exception as exc:  # pint raises many unrelated types on malformed input
