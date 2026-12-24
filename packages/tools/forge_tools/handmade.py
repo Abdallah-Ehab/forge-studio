@@ -4,14 +4,17 @@ but they can use these tools too."""
 import uuid
 
 import numpy as np
+from build123d import Vector
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Id, Model, PartHole, Stage
-from forge_core.units import Length, LengthVec3
-from forge_mechanical.geometry import mm_vector
+from forge_core.units import Length, LengthVec3, q
+from forge_mechanical.assembly import pose
+from forge_mechanical.fastening import Fastening, Size
+from forge_mechanical.geometry import mm_vector, placed
 from forge_mechanical.spot import surface_spot
 from pydantic import Field
 
-from forge_tools.fastenings import BY_HAND, set_cuts
+from forge_tools.fastenings import BY_HAND, fasten_parts, load_fastenings, set_cuts
 from forge_tools.mechanical import part_shape
 from forge_tools.registry import ToolContext, tool
 
@@ -89,3 +92,88 @@ def cad_fill_hole(ctx: ToolContext, inp: FillIn) -> HoleOut:
             raise NotFound(f"{inp.hole_id!r} isn't a hole that was drilled by hand", {"known": drilled})
         set_cuts(ctx, part.id, [h for h in part.holes if h.fastening != inp.hole_id], part.snaps)
     return HoleOut(part_id=part.id, hole_id=inp.hole_id, through=False)
+
+
+# --- Screws ---------------------------------------------------------------------------------------
+
+_LENGTHS = (5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80)  # mm, as shops sell them
+
+
+class ScrewHereIn(Model):
+    instance_id: Id = Field(description="The part under the head, as it lies in the assembly")
+    point: LengthVec3 = Field(description="Where the head goes, on a flat face, in that part's coordinates")
+    size: Size = "M3"
+    nut: bool = Field(default=False, description="With a nut on the other side")
+
+
+class ScrewHereOut(Model):
+    fastening: Fastening
+    into: Id = Field(description="The part that was found underneath")
+    not_checked: list[str]
+
+
+def _underneath(ctx: ToolContext, top: Id, inside: np.ndarray, way: np.ndarray, deep: float) -> Id:
+    """The part that begins where `top` ends, seen along the screw."""
+    assembly = ctx.project.load_assembly()
+    poses = pose(assembly)
+    below = Vector(*(float(v) for v in inside + way * (deep + 0.4)))
+    for instance in assembly.instances:
+        if instance.id == top:
+            continue
+        shape = placed(part_shape(ctx.project, instance.part_id), poses[instance.id])
+        if any(solid.is_inside(below) for solid in shape.solids()):
+            return instance.id
+    raise ValidationFailed("there is no other part right underneath, so there is nothing to screw into")
+
+
+@tool(
+    name="fasten_screw_here",
+    title="Put a screw here",
+    read_only=False,
+    destructive=False,
+    stage=Stage.MECH_DESIGN,
+    long_running=True,
+)
+def fasten_screw_here(ctx: ToolContext, inp: ScrewHereIn) -> ScrewHereOut:
+    """Put one screw at a point on a part, into the part right underneath. It finds that part, and the
+    shortest usual length that passes all checks of fasten_parts, which makes the joint. For several screws,
+    inserts, rivets, hooks or glue, use fasten_parts itself. fasten_remove takes the screw out again."""
+    store = ctx.project
+    assembly = store.load_assembly()
+    instance = next((i for i in assembly.instances if i.id == inp.instance_id), None)
+    if instance is None:
+        raise NotFound(f"no instance {inp.instance_id!r}", {"known": [i.id for i in assembly.instances]})
+    found = surface_spot(part_shape(store, instance.part_id), np.array(inp.point.m_as("mm")))
+    if found.kind != "flat" or found.thickness is None:
+        raise ValidationFailed("the head of a screw needs a flat face with material behind it")
+    matrix = pose(assembly)[instance.id]
+    point = (matrix @ [*found.point, 1])[:3]
+    way = matrix[:3, :3] @ -found.normal
+    into = _underneath(ctx, instance.id, point, way, found.thickness)
+    taken = {f.id for f in load_fastenings(store)}
+    number = next(n for n in range(1, 10_000) if f"screw-{n}" not in taken)
+    problems: list[str] = []
+    for n, length in enumerate(_LENGTHS):
+        if length <= found.thickness + 1:
+            continue
+        ctx.check_cancelled()
+        ctx.progress(n / len(_LENGTHS), f"trying a screw of {length} mm", record=False)
+        wanted = Fastening(
+            id=f"screw-{number}",
+            method="screw_and_nut" if inp.nut else "screw_in_plastic",
+            instances=[instance.id, into],
+            points=[mm_vector(np.round(point, 4))],
+            direction=[round(float(v), 6) + 0.0 for v in way],
+            size=inp.size,
+            length=q(length, "mm"),
+        )
+        try:
+            made = fasten_parts(ctx, wanted)
+        except ValidationFailed as exc:
+            details = exc.details if isinstance(exc.details, dict) else {}
+            now = list(details.get("problems") or [exc.message])
+            if not problems or len(now) < len(problems):
+                problems = now
+            continue
+        return ScrewHereOut(fastening=made.fastening, into=into, not_checked=made.not_checked)
+    raise ValidationFailed("no usual screw fits here", {"problems": problems})

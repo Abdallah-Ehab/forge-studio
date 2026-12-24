@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/api'
 import { toPart, type Pointer } from '@/lib/spot'
 import { api, useStudio } from '@/state/studio'
@@ -10,6 +10,7 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Ask the agent about the place that the user clicked. */
 export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDrill?: boolean; onClose: (sent: boolean) => void }) {
+  const [screw, setScrew] = useState('M3')
   const [hole, setHole] = useState({ wide: '4', deep: '' })
   const projectId = useStudio((s) => s.projectId)
   const agent = useStudio((s) => s.live.agent)
@@ -18,9 +19,10 @@ export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDr
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const changing = useRef(false)
   const where = { part_id: at.partId, instance_id: at.instanceId, point: toPart(at.point) }
   useEffect(() => {
-    if (!projectId) return
+    if (!projectId || changing.current) return // this very change may take away the surface here
     let stale = false
     setSpot(null)
     setError(null)
@@ -37,11 +39,12 @@ export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDr
     try { await api.sendMessage(projectId, text.trim(), where); onClose(true) }
     catch (e) { setBusy(false); setError(errorText(e, 'The message wasn’t sent.')) }
   }
-  const change = async (tool: string, args: object) => {
+  const change = async (tool: string, args: object, part = true) => {
     setBusy(true)
+    changing.current = true
     setError(null)
-    try { await api.callTool(projectId!, tool, { part_id: at.partId, ...args }); onClose(true) }
-    catch (e) { setBusy(false); setError(errorText(e, 'The part wasn’t changed.')) }
+    try { await api.callTool(projectId!, tool, { ...(part ? { part_id: at.partId } : {}), ...args }); onClose(true) }
+    catch (e) { changing.current = false; setBusy(false); setError(errorText(e, 'The part wasn’t changed.')) }
   }
   const [wide, deep] = [number(hole.wide), number(hole.deep)]
   return (
@@ -56,7 +59,10 @@ export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDr
         <div className="mt-2 border-t border-edge pt-2"><p className="font-semibold">Or drill a hole here</p>
           <div className="mt-1 flex items-end gap-2"><label className="text-soft">Wide (mm)<input className="field mt-0.5 font-read text-ink" inputMode="decimal" value={hole.wide} onChange={(e) => setHole({ ...hole, wide: e.target.value })} /></label>
             <label className="text-soft">Deep (mm)<input className="field mt-0.5 font-read text-ink" inputMode="decimal" placeholder="through" value={hole.deep} onChange={(e) => setHole({ ...hole, deep: e.target.value })} /></label>
-            <button type="button" className="btn" disabled={busy || !wide || (!!hole.deep.trim() && !deep)} onClick={() => void change('cad_drill_hole', { point: where.point, diameter: { value: wide, unit: 'mm' }, ...(deep ? { depth: { value: deep, unit: 'mm' } } : {}) })}>Drill</button></div></div>
+            <button type="button" className="btn" disabled={busy || !wide || (!!hole.deep.trim() && !deep)} onClick={() => void change('cad_drill_hole', { point: where.point, diameter: { value: wide, unit: 'mm' }, ...(deep ? { depth: { value: deep, unit: 'mm' } } : {}) })}>Drill</button></div>
+          {at.instanceId && <div className="mt-2 flex items-center gap-2"><label className="flex items-center gap-2 text-soft">Or a screw <select className="field w-auto" aria-label="Size of the screw" value={screw} onChange={(e) => setScrew(e.target.value)}>{['M2', 'M2.5', 'M3', 'M4', 'M5', 'M6'].map((s) => <option key={s}>{s}</option>)}</select></label>
+            <button type="button" className="btn" disabled={busy} title="Into the part underneath. Forge finds a length that fits" onClick={() => void change('fasten_screw_here', { instance_id: at.instanceId, point: where.point, size: screw }, false)}>{busy ? 'Trying lengths…' : 'Screw it on'}</button></div>}
+        </div>
       )}
       {canDrill && spot?.joint?.startsWith('by-hand-') && <button type="button" className="btn mt-2" disabled={busy} onClick={() => void change('cad_fill_hole', { hole_id: spot.joint })}>Fill this hole again</button>}
       {error && <p role="alert" className="mt-1.5 text-bad">{error}</p>}

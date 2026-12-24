@@ -89,3 +89,29 @@ def test_what_cannot_be_drilled(store: ProjectStore) -> None:
     block(store)
     with pytest.raises(ValidationFailed):
         call(store, "cad_drill_hole", part_id="block", point=mm(0, 0, 10), diameter=mm(200))
+
+
+def test_a_screw_with_one_click(store: ProjectStore) -> None:
+    start_by_hand(store, "mechanical", q("200 mm"))
+    for name, height in (("base", 20), ("lid", 4)):
+        sizes = {"length": mm(40), "width": mm(30), "height": mm(height)}
+        call(store, "cad_create_part", part_id=name, name=name.title(), generator="box", parameters=sizes)
+    boxes = {n: call(store, "cad_get_part", part_id=n)["part"]["bounding_box"] for n in ("base", "lid")}
+    top = {n: b["max"]["value"][2] for n, b in boxes.items()}
+    low = {n: b["min"]["value"][2] for n, b in boxes.items()}
+    call(store, "assembly_add_part", id="base", part_id="base")
+    lift = {"translation": mm(0, 0, top["base"] - low["lid"]), "rotation": [1, 0, 0, 0]}
+    call(store, "assembly_add_part", id="lid", part_id="lid", transform=lift)
+    made = call(store, "fasten_screw_here", instance_id="lid", point=mm(10, 5, top["lid"]))
+    assert made["into"] == "base" and made["fastening"]["size"] == "M3"
+    assert 8 <= made["fastening"]["length"]["value"] <= 20
+    assert not call(store, "fasten_check")["failed"]
+    second = call(store, "fasten_screw_here", instance_id="lid", point=mm(-10, 5, top["lid"]))
+    assert second["fastening"]["id"] == "screw-2"
+    with pytest.raises(ValidationFailed, match="no usual screw") as told:  # half over the edge
+        call(store, "fasten_screw_here", instance_id="lid", point=mm(19.5, 5, top["lid"]))
+    assert told.value.details["problems"]
+    with pytest.raises(ValidationFailed, match="nothing to screw into"):
+        call(store, "fasten_screw_here", instance_id="base", point=mm(20, 0, low["base"] + 5))
+    call(store, "fasten_remove", id="screw-1")
+    assert not any(h.fastening == "screw-1" for h in store.load_part("lid").holes)

@@ -126,7 +126,11 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
   const at = useMemo(() => { const p = new Vector3().setFromMatrixPosition(plain(instance)); return [p.x, p.y, p.z] }, [instance])
   /** Where it is going. A second key press can come before the first move has arrived. */
   const goal = useRef({ at, rotation: instance.transform.rotation })
-  useEffect(() => { goal.current = { at, rotation: instance.transform.rotation }; setTyped({}) }, [at, instance])
+  useEffect(() => {
+    goal.current = { at, rotation: instance.transform.rotation }
+    // Only what has arrived is done. The user may already be typing in the next field.
+    setTyped((old) => Object.fromEntries(Object.entries(old).filter(([i, text]) => Math.abs((number(text) ?? NaN) - at[Number(i)]!) >= 0.001 || number(text) === null)))
+  }, [at, instance])
   if (!open || !projectId) return null
   const call = async (tool: string, args: object) => { try { await api.callTool(projectId, tool, args); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
   const move = (to: number[], rotation = goal.current.rotation) => {
