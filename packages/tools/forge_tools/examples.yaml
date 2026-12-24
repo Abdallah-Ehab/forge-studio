@@ -711,3 +711,48 @@
   code_from:
     U1: car_barrier.ino
   machine_from: car_barrier.yaml
+
+- id: robot-arm
+  title: Robot arm that remembers
+  level: 3
+  summary: A whole machine. Four knobs move an arm with a gripper. One button remembers positions, and another one plays them.
+  tips:
+    - Press Start in the Motion sim tab and move the sliders Position of RV1 to RV4. They turn the arm and move its shoulder, elbow and gripper.
+    - Press SW1 to remember where the arm is. Move it, press SW1 again, and so on. Then press SW2, and the arm goes to all of these places by itself.
+    - To pick something up, remember the same place twice, first with the gripper open and then closed.
+    - The SG90 servos are strong enough because the arm is short and light. Stretched out with 20 g in the gripper, the shoulder needs less than half of its strength.
+    - Change FASTEST in the Code tab to 6. The arm gets quick, but watch the current. Small steps make it calm.
+  parts:
+    PS1: {part: generic-dc-source, at: [48, 22], set: {output_voltage: 5 V, max_current: 4 A}}
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: adafruit-815, at: [28, 0]}
+    M1: {part: towerpro-sg90, at: [52, -12]}
+    M2: {part: towerpro-sg90, at: [52, -4]}
+    M3: {part: towerpro-sg90, at: [52, 4]}
+    M4: {part: towerpro-sg90, at: [52, 12]}
+    C1: {part: capacitor-electrolytic-generic, value: 1000 uF, at: [36, 22]}
+    RV1: {part: potentiometer-generic, value: 10 kohm, at: [-22, -12]}
+    RV2: {part: potentiometer-generic, value: 10 kohm, at: [-22, -4]}
+    RV3: {part: potentiometer-generic, value: 10 kohm, at: [-22, 4]}
+    RV4: {part: potentiometer-generic, value: 10 kohm, at: [-22, 12]}
+    SW1: {part: pushbutton-generic, at: [-22, 20]}
+    SW2: {part: pushbutton-generic, at: [-10, 20]}
+  nets:
+    5V: U1.5V U2.VCC RV1.2 RV2.2 RV3.2 RV4.2
+    SERVO5V: PS1.V+ U2.V+ M1.VCC M2.VCC M3.VCC M4.VCC C1.+
+    KNOB1: U1.A0 RV1.W
+    KNOB2: U1.A1 RV2.W
+    KNOB3: U1.A2 RV3.W
+    KNOB4: U1.A3 RV4.W
+    SDA: U1.A4 U2.SDA
+    SCL: U1.A5 U2.SCL
+    REMEMBER: U1.D2 SW1.1
+    PLAY: U1.D3 SW2.1
+    SERVO1: U2.PWM0 M1.SIG
+    SERVO2: U2.PWM1 M2.SIG
+    SERVO3: U2.PWM2 M3.SIG
+    SERVO4: U2.PWM3 M4.SIG
+    GND: PS1.V- U1.GND U2.GND M1.GND M2.GND M3.GND M4.GND C1.- RV1.1 RV2.1 RV3.1 RV4.1 SW1.2 SW2.2
+  code_from:
+    U1: robot_arm.ino
+  machine_from: robot_arm.yaml

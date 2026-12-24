@@ -1,4 +1,6 @@
+import re
 import shutil
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -162,11 +164,11 @@ def _joint(out: dict[str, Any], name: str) -> dict[str, Any]:
     return next(j for j in out["joints"] if j["joint_id"] == name)
 
 
-def _share_of_strongest(started: Started, out: dict[str, Any], motor: str) -> float:
-    """The highest mean torque over 5 ms, as a share of what an MG996R can give."""
+def _share_of_strongest(started: Started, out: dict[str, Any], motor: str, most: str = "9.4 kgf*cm") -> float:
+    """The highest mean torque over 5 ms, as a share of what the servo can give, by default an MG996R."""
     with np.load(started.workspace.open(started.project["id"]).root / out["run"]["results_ref"]) as file:
         torque = file["values"][list(file["names"]).index(f"tau({motor})")]
-    return float(np.abs(torque).max()) / q("9.4 kgf*cm").m_as("N*m")
+    return float(np.abs(torque).max()) / q(most).m_as("N*m")
 
 
 def _positions(out: dict[str, Any], name: str) -> list[float]:
@@ -222,6 +224,61 @@ def test_the_barrier_waits_for_the_car(tmp_path: Path) -> None:
     lights = started.call("spice_get_results", run_id=alone, channels=["I(D1)", "I(D2)"])["traces"]
     lit = {trace["channel"]: max(trace["values"]) for trace in lights}
     assert lit["I(D1)"] > 0.005 and lit["I(D2)"] < 1e-4
+
+
+def test_the_robot_arm_hits_nothing_where_its_code_lets_it_go(tmp_path: Path) -> None:
+    started = Started(tmp_path, "robot-arm")
+    machine = started.call("machine_get")
+    assert not machine["problems"] and all(m["works"] for m in machine["motors"])
+    code = next(b for b in started.call("firmware_get", ref="U1")["boards"] if b["ref"] == "U1")["code"]
+    lowest, highest = (
+        [float(x) for x in re.search(rf"{name}\[\] *= \{{(.+?)\}}", code)[1].split(",")]  # type: ignore[index]
+        for name in ("LOWEST", "HIGHEST")
+    )
+    fold = float(re.search(r"FOLD = (\d+)", code)[1])  # type: ignore[index]
+
+    def pose(**degrees: float) -> dict[str, Any]:
+        return {name: {"value": float(v), "unit": "deg"} for name, v in degrees.items()}
+
+    poses = [
+        pose(shoulder=s, elbow=min(e, fold - s), gripper=g)
+        for s, e, g in product(*(np.linspace(lowest[j], highest[j], n) for j, n in ((1, 6), (2, 6), (3, 2))))
+    ]
+    assert started.call("assembly_check_interference", poses=poses)["report"]["ok"]
+    # Without FOLD the arm would hit itself. One joint at a time, that isn't found.
+    folded = [pose(shoulder=70, elbow=50)]
+    assert started.call("assembly_check_interference")["report"]["ok"]
+    assert not started.call("assembly_check_interference", poses=folded)["report"]["ok"]
+
+
+@needs_compiler
+def test_the_robot_arm_goes_where_it_was_before(tmp_path: Path) -> None:
+    started = Started(tmp_path, "robot-arm")
+    moments = [
+        _changes(0.3, RV1__position=0.7, RV2__position=0.8),
+        _changes(1.8, SW1__active=True),
+        _changes(1.9, SW1__active=False),
+        _changes(2, RV1__position=0.4, RV2__position=0.4, RV3__position=0.3, RV4__position=0),
+        _changes(3.6, SW1__active=True),
+        _changes(3.7, SW1__active=False),
+        _changes(3.8, SW2__active=True),
+        _changes(3.9, SW2__active=False),
+    ]
+    out = started.call("machine_run", length={"value": 7.5, "unit": S}, moments=moments)
+    assert not out["problems"] and all(p["answered"] for p in out["parts"])
+    said = ["ready", "position 1 remembered", "position 2 remembered", "playing", "done"]
+    assert out["serial"].splitlines() == said
+    first = {"turn": 32, "shoulder": 46, "elbow": -17.5, "gripper": 22.5}
+    second = {"turn": -16, "shoulder": 8, "elbow": -42.5, "gripper": 0}
+    times = [t["value"] for t in out["times"]]
+    for joint, there in first.items():
+        places = dict(zip(times, _positions(out, joint), strict=True))
+        assert min(abs(x - there) for t, x in places.items() if 1.3 < t < 2) < 2
+        assert min(abs(x - there) for t, x in places.items() if 4 < t < 6.5) < 4  # by itself
+        assert places[times[-1]] == pytest.approx(second[joint], abs=2)
+        assert not _joint(out, joint)["end_stops"]
+        assert _joint(out, joint)["top_speed"]["value"] < 250  # an SG90 can do 600
+        assert _share_of_strongest(started, out, f"{joint}-motor", "1.2 kgf*cm") < 0.6  # the weakest sold
 
 
 def test_an_example_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,0 +1,189 @@
+# Tool calls that build the machine, in order. Z is up. At home the upper arm stands upright and the forearm points along
+# +X. The arm turns around Z, the shoulder is at z = 70 mm and the elbow at z = 140 mm, both around lines along Y.
+# The sizes are those of usual SG90 servos; measure yours before you print.
+- cad_create_part:
+    part_id: base
+    name: Round base
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          body = Pos(0, 0, 2) * Cylinder(48, 4) + Pos(0, 0, 15) * Cylinder(36, 30)
+          body -= Pos(0, 0, 13) * Cylinder(33, 26)
+          body -= Pos(-5.35, 0, 28) * Box(23.1, 12.6, 4)  # the servo hangs in here
+          for x in (-13.75, 13.75):
+              body -= Pos(x - 5.35, 0, 28) * Cylinder(0.9, 4)
+          return body - Pos(-42, 0, 6) * Box(26, 10, 12)  # for the cable
+- cad_create_part: &servo
+    part_id: turn_servo
+    name: Servo for turning
+    generator: hobby_servo
+    parameters: &sg90
+      length: {value: 22.5, unit: mm}
+      width: {value: 12, unit: mm}
+      height: {value: 22.7, unit: mm}
+      tab_span: {value: 32.2, unit: mm}
+      tab_thickness: {value: 2.5, unit: mm}
+      tab_z: {value: 15.9, unit: mm}
+      shaft_offset: {value: 5.9, unit: mm}
+      shaft_diameter: {value: 4.6, unit: mm}
+      shaft_height: {value: 4, unit: mm}
+      hole_spacing_x: {value: 27.5, unit: mm}
+      hole_spacing_y: {value: 0, unit: mm}
+      hole_diameter: {value: 2, unit: mm}
+    mass: {value: 9, unit: g}
+    component_id: towerpro-sg90
+- cad_create_part: {<<: *servo, part_id: shoulder_servo, name: Servo for the shoulder}
+- cad_create_part: {<<: *servo, part_id: elbow_servo, name: Servo for the elbow}
+- cad_create_part: {<<: *servo, part_id: gripper_servo, name: Servo for the gripper}
+- cad_create_part:
+    part_id: horn
+    name: Servo horn
+    generator: servo_horn
+    parameters:
+      arm_length: {value: 14, unit: mm}
+      hub_diameter: {value: 7, unit: mm}
+      tip_diameter: {value: 4, unit: mm}
+      thickness: {value: 1.5, unit: mm}
+      hub_height: {value: 3, unit: mm}
+      bore: {value: 4.6, unit: mm}
+      hole_diameter: {value: 1, unit: mm}
+- cad_create_part:
+    part_id: turntable
+    name: Turntable with shoulder
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          # The cheek stands on the plate. The shaft of the shoulder servo is 29.2 mm above the plate's underside.
+          body = Pos(0, 0, 2) * Cylinder(32, 4) + Pos(0, 16.3, 22) * Box(24, 4, 44)
+          for x, r in ((-14, 0.6), (0, 1.2), (14, 0.6)):
+              body -= Pos(x, 0, 2) * Cylinder(r, 4)
+          body -= Pos(0, 16.3, 23.85) * Box(12.6, 4, 23.1)
+          for z in (-13.75, 13.75):
+              body -= Pos(0, 16.3, 23.85 + z) * Rot(90, 0, 0) * Cylinder(0.9, 4)
+          return body
+- cad_create_part:
+    part_id: upper_arm
+    name: Upper arm
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(0, 8, 33) * Box(20, 4, 102)
+          for z, r in ((-14, 0.6), (0, 1.2), (14, 0.6), (50.9, 0.9), (78.4, 0.9)):
+              body -= Pos(0, 8, z) * Rot(90, 0, 0) * Cylinder(r, 4)
+          return body - Pos(0, 8, 64.65) * Box(12.6, 4, 23.1) - Pos(0, 8, 32) * Box(10, 4, 22)
+- cad_create_part:
+    part_id: forearm
+    name: Forearm with fixed finger
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(23, -0.3, 0) * Box(82, 4, 18) + Pos(81, -4.45, -10.5) * Box(34, 12.3, 5)
+          for x, r in ((-14, 0.6), (0, 1.2), (14, 0.6), (30.9, 0.9), (58.4, 0.9)):
+              body -= Pos(x, -0.3, 0) * Rot(90, 0, 0) * Cylinder(r, 4)
+          body += Pos(61, -0.3, -9) * Box(6, 4, 8)
+          return body - Pos(44.65, -0.3, 0) * Box(23.1, 4, 12.6)
+- cad_create_part:
+    part_id: finger
+    name: Moving finger
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Pos(17, -8.6, 0) * Box(66, 4, 12) + Pos(33.5, -4.45, -2.5) * Box(33, 12.3, 7)
+          for x, r in ((-14, 0.6), (0, 1.2), (14, 0.6)):
+              body -= Pos(x, -8.6, 0) * Rot(90, 0, 0) * Cylinder(r, 4)
+          return body
+- assembly_add_part: {id: base, part_id: base}
+- assembly_add_part: {id: turn_servo, part_id: turn_servo, transform: {translation: {value: [0, 0, 36.8], unit: mm}}}
+- assembly_add_part:
+    id: turn_horn
+    part_id: horn
+    transform: {translation: {value: [0, 0, 40.8], unit: mm}, rotation: [0, 1, 0, 0]}
+- assembly_add_part: {id: turntable, part_id: turntable, transform: {translation: {value: [0, 0, 40.8], unit: mm}}}
+- assembly_add_part:
+    id: shoulder_servo
+    part_id: shoulder_servo
+    transform: {translation: {value: [0, 14, 70], unit: mm}, rotation: &upright [0.5, 0.5, -0.5, 0.5]}  # shaft to -Y
+- assembly_add_part:
+    id: shoulder_horn
+    part_id: horn
+    transform: {translation: {value: [0, 10, 70], unit: mm}, rotation: [0.5, -0.5, -0.5, -0.5]}
+- assembly_add_part: {id: upper_arm, part_id: upper_arm, transform: {translation: {value: [0, 0, 70], unit: mm}}}
+- assembly_add_part:
+    id: elbow_servo
+    part_id: elbow_servo
+    transform: {translation: {value: [0, 5.7, 140], unit: mm}, rotation: *upright}
+- assembly_add_part:
+    id: elbow_horn
+    part_id: horn
+    transform: {translation: {value: [0, 1.7, 140], unit: mm}, rotation: &flat [0.70710678, -0.70710678, 0, 0]}
+- assembly_add_part: {id: forearm, part_id: forearm, transform: {translation: {value: [0, 0, 140], unit: mm}}}
+- assembly_add_part:
+    id: gripper_servo
+    part_id: gripper_servo
+    transform: {translation: {value: [50, -2.6, 140], unit: mm}, rotation: [0.70710678, 0.70710678, 0, 0]}
+- assembly_add_part:
+    id: gripper_horn
+    part_id: horn
+    transform: {translation: {value: [50, -6.6, 140], unit: mm}, rotation: *flat}
+- assembly_add_part: {id: finger, part_id: finger, transform: {translation: {value: [50, 0, 140], unit: mm}}}
+- assembly_add_joint: {id: floor, kind: fixed, child: base}
+- assembly_add_joint: {id: turn_servo_fixed, kind: fixed, parent: base, child: turn_servo}
+- assembly_add_joint:
+    id: turn
+    kind: revolute
+    parent: turn_servo
+    child: turn_horn
+    axis: [0, 0, 1]
+    limits: {lower: {value: -85, unit: deg}, upper: {value: 85, unit: deg}}
+    friction: &friction {value: 2, unit: mN*m}
+- assembly_add_joint: {id: turntable_fixed, kind: fixed, parent: turn_horn, child: turntable}
+- assembly_add_joint: {id: shoulder_servo_fixed, kind: fixed, parent: turntable, child: shoulder_servo}
+- assembly_add_joint:
+    id: shoulder
+    kind: revolute
+    parent: shoulder_servo
+    child: shoulder_horn
+    axis: [0, 1, 0]
+    origin: {value: [0, 0, 70], unit: mm}
+    limits: {lower: {value: -35, unit: deg}, upper: {value: 70, unit: deg}}
+    friction: *friction
+- assembly_add_joint: {id: upper_arm_fixed, kind: fixed, parent: shoulder_horn, child: upper_arm}
+- assembly_add_joint: {id: elbow_servo_fixed, kind: fixed, parent: upper_arm, child: elbow_servo}
+- assembly_add_joint:
+    id: elbow
+    kind: revolute
+    parent: elbow_servo
+    child: elbow_horn
+    axis: [0, 1, 0]
+    origin: {value: [0, 0, 140], unit: mm}
+    limits: {lower: {value: -85, unit: deg}, upper: {value: 50, unit: deg}}
+    friction: *friction
+- assembly_add_joint: {id: forearm_fixed, kind: fixed, parent: elbow_horn, child: forearm}
+- assembly_add_joint: {id: gripper_servo_fixed, kind: fixed, parent: forearm, child: gripper_servo}
+- assembly_add_joint:
+    id: gripper
+    kind: revolute
+    parent: gripper_servo
+    child: gripper_horn
+    axis: [0, -1, 0]
+    origin: {value: [50, 0, 140], unit: mm}
+    limits: {lower: {value: -2, unit: deg}, upper: {value: 50, unit: deg}}
+    friction: *friction
+- assembly_add_joint: {id: finger_fixed, kind: fixed, parent: gripper_horn, child: finger}
+- assembly_set_actuator:
+    {id: turn-motor, joint_id: turn, kind: hobby_servo, component_id: towerpro-sg90, circuit_ref: M1}
+- assembly_set_actuator:
+    {id: shoulder-motor, joint_id: shoulder, kind: hobby_servo, component_id: towerpro-sg90, circuit_ref: M2}
+- assembly_set_actuator:
+    {id: elbow-motor, joint_id: elbow, kind: hobby_servo, component_id: towerpro-sg90, circuit_ref: M3}
+- assembly_set_actuator:
+    {id: gripper-motor, joint_id: gripper, kind: hobby_servo, component_id: towerpro-sg90, circuit_ref: M4}
+- machine_link:
+    links:
+      - {kind: servo, ref: M2, per_degree: {value: -10.31, unit: us}}
+      - {kind: servo, ref: M3, per_degree: {value: -10.31, unit: us}}

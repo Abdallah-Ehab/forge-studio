@@ -63,7 +63,7 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
     assert {p["ref"] for p in plan["parts"]} | {b["ref"] for b in plan["beside"]} == set(source.parts)
     assert ("U1" in {p["ref"] for p in plan["parts"]}) == (bool(mcu) and board == "arduino-nano")
     assert len(plan["steps"]) == len(plan["parts"]) + len(plan["wires"])
-    assert len(plan["wires"]) <= (28 if large else 15)
+    assert len(plan["wires"]) <= {"running-light": 28, "robot-arm": 33}.get(example, 15)
 
 
 def test_the_plan_as_facts(made: ProjectStore) -> None:

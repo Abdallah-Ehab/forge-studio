@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(18)
+  await expect(list.getByRole('button')).toHaveCount(19)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -292,6 +292,34 @@ test.describe('live code', () => {
     await expect(page.getByTestId('live-serial')).toContainText('ready', { timeout: 40_000 })
     return async (joint: string) => parseFloat((await page.getByTestId(`joint-${joint}`).locator('.font-read').textContent()) ?? '')
   }
+
+  test('a robot arm remembers where it was', async ({ page }) => {
+    test.setTimeout(170_000)
+    const at = await drive(page, /Robot arm/)
+    await page.getByRole('slider', { name: 'RV1 Position' }).fill('0.7')
+    await page.getByRole('slider', { name: 'RV2 Position' }).fill('0.8')
+    await expect.poll(() => at('turn'), { timeout: 40_000 }).toBeGreaterThan(29)
+    await expect.poll(() => at('shoulder'), { timeout: 40_000 }).toBeGreaterThan(42)
+    await page.setViewportSize({ width: 1600, height: 950 })
+    await page.screenshot({ path: 'test-results/example-arm.png' })
+    const serial = page.getByTestId('live-serial')
+    const press = async (name: RegExp, says: string) => {
+      await page.getByRole('switch', { name }).click()
+      await expect(serial).toContainText(says, { timeout: 30_000 })
+      await page.getByRole('switch', { name }).click()
+    }
+    await press(/SW1/, 'position 1 remembered')
+    await page.getByRole('slider', { name: 'RV1 Position' }).fill('0.4')
+    await page.getByRole('slider', { name: 'RV4 Position' }).fill('0')
+    await expect.poll(() => at('turn'), { timeout: 40_000 }).toBeLessThan(-13)
+    await press(/SW1/, 'position 2 remembered')
+    await press(/SW2/, 'playing')
+    await expect.poll(() => at('turn'), { timeout: 40_000 }).toBeGreaterThan(27)
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.screenshot({ path: 'test-results/example-arm-small.png' })
+    await expect(serial).toContainText('done', { timeout: 40_000 })
+    expect(await at('turn')).toBeLessThan(-12)
+  })
 
   test('a joystick turns a camera, and its button centres it', async ({ page }) => {
     test.setTimeout(150_000)
