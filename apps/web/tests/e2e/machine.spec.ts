@@ -72,6 +72,7 @@ test('the button opens the gate, and its end switch stops it', async ({ page }) 
   await page.waitForTimeout(1500)
   expect(await position(page)).toBeLessThan(118)
   await openTab(page, '3D model') // leaving the tab ends the run
+  await expect(page.getByTestId('machine')).toHaveCount(0) // back before the other tab has loaded isn't leaving
   await openTab(page, 'Motion sim')
   await expect(page.getByTestId('machine')).toHaveAttribute('data-running', 'no')
 })
