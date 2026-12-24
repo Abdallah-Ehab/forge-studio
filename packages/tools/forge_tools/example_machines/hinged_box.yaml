@@ -1,0 +1,53 @@
+# The box stands on z = 0 with its back at y = 30. The hinge turns around the line at y = 34.2, z = 36.
+- requirements_set:
+    requirements:
+      - {id: SIZE-X, text: At most 200 mm long along x, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+      - {id: SIZE-Y, text: At most 200 mm long along y, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+- cad_create_part:
+    part_id: box
+    name: Box
+    material: pla
+    parameters: {wall: {value: 2.4, unit: mm}, floor: {value: 2.4, unit: mm}}
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build(wall: float, floor: float):
+          body = Pos(0, 0, 18) * Box(90, 60, 36)
+          body -= Pos(0, 0, 18 + floor) * Box(90 - 2 * wall, 60 - 2 * wall, 36)
+          for x in (-29.5, 29.5):
+              body += Pos(x, 32, 31.5) * Box(17, 4.4, 9)
+              body += Pos(x, 34.2, 36) * Rot(0, 90, 0) * Cylinder(3.5, 17)
+          return body - Pos(0, 34.2, 36) * Rot(0, 90, 0) * Cylinder(1.55, 100)
+- cad_create_part:
+    part_id: lid
+    name: Lid
+    material: pla
+    parameters: {tab_width: {value: 24, unit: mm}, tab_depth: {value: 5, unit: mm}}
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build(tab_width: float, tab_depth: float):
+          # Its top is flat, because it's printed upside down.
+          body = Pos(0, 0, 37.85) * Box(90, 60, 3.3)
+          body += Pos(0, -29 - tab_depth / 2, 37.85) * Box(tab_width, tab_depth + 2, 3.3)
+          body += Pos(0, 31, 37.85) * Box(41, 6.4, 3.3)
+          body += Pos(0, 34.2, 36) * Rot(0, 90, 0) * Cylinder(3.5, 41)
+          return body - Pos(0, 34.2, 36) * Rot(0, 90, 0) * Cylinder(1.75, 100)
+- cad_create_part:
+    part_id: pin
+    name: Hinge pin
+    material: steel
+    script: |
+      from build123d import Cylinder, Rot
+      def build():
+          return Rot(0, 90, 0) * Cylinder(1.5, 76)
+- assembly_add_part: {id: box, part_id: box}
+- assembly_add_part: {id: lid, part_id: lid}
+- assembly_add_part: {id: pin, part_id: pin, transform: {translation: {value: [0, 34.2, 36], unit: mm}}}
+- assembly_add_joint: {id: pin_in_box, kind: fixed, parent: box, child: pin}
+- assembly_add_joint:
+    id: hinge
+    kind: revolute
+    parent: box
+    child: lid
+    origin: {value: [0, 34.2, 36], unit: mm}
+    axis: [-1, 0, 0]
+    limits: {lower: {value: 0, unit: deg}, upper: {value: 170, unit: deg}}

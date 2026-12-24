@@ -1,0 +1,33 @@
+# The case is open at the front, y = -40. The drawer has 0.4 mm of room on every side.
+- requirements_set:
+    requirements:
+      - {id: SIZE-X, text: At most 200 mm long along x, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+      - {id: SIZE-Y, text: At most 200 mm long along y, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+- cad_create_part:
+    part_id: case
+    name: Case
+    material: pla
+    script: |
+      from build123d import Box, Pos
+      def build():
+          return Pos(0, 0, 20) * Box(90, 80, 40) - Pos(0, -2.4, 20) * Box(85.2, 80, 35.2)
+- cad_create_part:
+    part_id: drawer
+    name: Drawer
+    material: pla
+    parameters: {wall: {value: 2, unit: mm}, knob_diameter: {value: 12, unit: mm}, knob_length: {value: 10, unit: mm}}
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build(wall: float, knob_diameter: float, knob_length: float):
+          body = Pos(0, -1.4, 19.6) * Box(84.4, 77.2, 33.6)
+          body -= Pos(0, -1.4, 19.6 + wall) * Box(84.4 - 2 * wall, 77.2 - 2 * wall, 33.6)
+          return body + Pos(0, -40 - knob_length / 2, 19.6) * Rot(90, 0, 0) * Cylinder(knob_diameter / 2, knob_length)
+- assembly_add_part: {id: case, part_id: case}
+- assembly_add_part: {id: drawer, part_id: drawer}
+- assembly_add_joint:
+    id: slide
+    kind: prismatic
+    parent: case
+    child: drawer
+    axis: [0, -1, 0]
+    limits: {lower: {value: 0, unit: mm}, upper: {value: 60, unit: mm}}

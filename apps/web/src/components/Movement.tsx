@@ -14,8 +14,9 @@ const number = (text: string): number | null => {
 const WAYS: Record<Way, string> = { revolute: 'It turns', prismatic: 'It slides', fixed: 'It’s fixed' }
 const NAMES = ['X', 'Y', 'Z']
 
-/** How a part moves: what carries it, around or along which axis, and how far. */
-export function Movement({ instance }: { instance: PartInstance }) {
+/** How a part moves: what carries it, around or along which axis, and how far. While the design is `locked`, the joint can
+ * only be tried. */
+export function Movement({ instance, locked = false }: { instance: PartInstance; locked?: boolean }) {
   const projectId = useStudio((s) => s.projectId)
   const assembly = useStudio((s) => s.live.assembly)
   const parts = useStudio((s) => s.live.parts)
@@ -23,6 +24,7 @@ export function Movement({ instance }: { instance: PartInstance }) {
   const [error, setError] = useState<string | null>(null)
   if (!assembly || !projectId) return null
   const joint = jointOf(assembly, instance.id)
+  if (locked && !joint) return null
   const gear = gearOf(parts[instance.part_id], parts)
   const nameOf = (id: string | null) => {
     const i = assembly.instances.find((x) => x.id === id)
@@ -36,11 +38,11 @@ export function Movement({ instance }: { instance: PartInstance }) {
   return (
     <section aria-label="Movement" className="mt-4 text-sm">
       <h3 className="font-semibold">Movement</h3>
-      {joint ? <Moves key={JSON.stringify(joint)} joint={joint} on={nameOf(joint.parent)} nameOf={nameOf} call={call} remove={() => void call('assembly_remove', { kind: 'joint', id: joint.id }, 'Remove joint', putBackJoint(assembly, joint))} />
+      {joint ? <Moves key={JSON.stringify(joint)} joint={joint} on={nameOf(joint.parent)} nameOf={nameOf} locked={locked} call={call} remove={() => void call('assembly_remove', { kind: 'joint', id: joint.id }, 'Remove joint', putBackJoint(assembly, joint))} />
         : adding ? <NewJoint instance={instance} nameOf={nameOf} close={() => setAdding(false)}
           add={async (j) => { if (await call('assembly_add_joint', j, 'Add joint', [['assembly_remove', { kind: 'joint', id: j.id }]])) setAdding(false) }} />
           : <p className="mt-1.5"><button type="button" className="btn" onClick={() => { setError(null); setAdding(true) }}>Let it move…</button></p>}
-      {gear && <AddGear instance={instance} gear={gear} />}
+      {gear && !locked && <AddGear instance={instance} gear={gear} />}
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </section>
   )
@@ -117,7 +119,7 @@ function Limits({ unit, limits, onChange }: { unit: 'deg' | 'mm'; limits: string
 }
 
 /** The joint that is there: try it, change how far it goes, or take it away. */
-function Moves({ joint, on, nameOf, call, remove }: { joint: Joint; on: string; nameOf: (id: string | null) => string; call: (tool: string, args: object, label: string, back: Call[]) => Promise<boolean>; remove: () => void }) {
+function Moves({ joint, on, nameOf, locked, call, remove }: { locked: boolean; joint: Joint; on: string; nameOf: (id: string | null) => string; call: (tool: string, args: object, label: string, back: Call[]) => Promise<boolean>; remove: () => void }) {
   const projectId = useStudio((s) => s.projectId)
   const tried = useUi((s) => s.tried[joint.id])
   const assembly = useStudio((s) => s.live.assembly)!
@@ -177,12 +179,12 @@ function Moves({ joint, on, nameOf, call, remove }: { joint: Joint; on: string; 
           <span className="w-16 text-right font-read text-xs">{Math.round(value)} {unit === 'deg' ? '°' : 'mm'}</span>
         </div>
         {tried !== undefined && !playing && <button type="button" className="mt-1 underline underline-offset-3" onClick={() => show(null)}>Back to the start</button>}
-        <Limits unit={unit} limits={limits} onChange={setLimits} />
+        {!locked && <Limits unit={unit} limits={limits} onChange={setLimits} />}
         {!same && <button type="button" className="btn btn-main mt-2" disabled={wrong} onClick={save}>Save how far</button>}
       </>}
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {kind !== 'fixed' && <button type="button" className="btn" disabled={checked === 'Checking…'} onClick={() => void check()}>Does it bump into anything?</button>}
-        <button type="button" className="btn" onClick={() => { show(null); remove() }}><Icon name="bin" />{kind === 'fixed' ? 'Let go' : 'Stop it moving'}</button>
+        {!locked && <button type="button" className="btn" onClick={() => { show(null); remove() }}><Icon name="bin" />{kind === 'fixed' ? 'Let go' : 'Stop it moving'}</button>}
       </div>
       {checked && <p role="status" className="mt-2 text-soft">{checked}</p>}
     </div>

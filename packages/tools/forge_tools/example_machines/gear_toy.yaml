@@ -1,0 +1,35 @@
+# Three gears on a plate. Module 2.5 makes teeth that every printer can print. The axles are 60 and 67.5 mm apart.
+- requirements_set:
+    requirements:
+      - {id: SIZE-X, text: At most 200 mm long along x, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+      - {id: SIZE-Y, text: At most 200 mm long along y, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+- cad_create_part:
+    part_id: plate
+    name: Plate with three axles
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          body = Pos(42, 26, -3.5) * Box(150, 115, 5)
+          for x, y in ((0, 0), (60, 0), (93.75, 58.456)):
+              body += Pos(x, y, -0.65) * Cylinder(7, 0.9) + Pos(x, y, 3.5) * Cylinder(3.75, 11)
+          return body
+- cad_create_part:
+    part_id: gear-18
+    name: Gear with 18 teeth
+    generator: spur_gear
+    material: pla
+    parameters: {module: {value: 2.5, unit: mm}, teeth: 18, width: {value: 8, unit: mm}, bore: {value: 8, unit: mm}, backlash: {value: 0.3, unit: mm}}
+- cad_create_part:
+    part_id: knob
+    name: Handle
+    material: pla
+    generator: cylinder
+    parameters: {diameter: {value: 9, unit: mm}, height: {value: 26, unit: mm}}
+- assembly_add_part: {id: plate, part_id: plate}
+- assembly_add_part: {id: crank, part_id: gear-18}
+- assembly_add_joint: {id: turn, kind: revolute, parent: plate, child: crank}
+- assembly_add_gear: {instance_id: crank, teeth: 30}
+- assembly_add_gear: {instance_id: gear-30, teeth: 24, direction: {value: 60, unit: deg}}
+- assembly_add_part: {id: knob, part_id: knob, transform: {translation: {value: [-13, 0, 4], unit: mm}}}
+- cad_combine_parts: {first: crank, second: knob, way: join, name: Crank}

@@ -247,7 +247,7 @@ export default function CadView() {
     const now = axisNow(assembly, metres(joint.origin), toScene(joint.axis).normalize(), joint.parent, homes)
     return axisLine(now.at, now.way, boxOf(selected))
   }
-  const axisEnds = byHand.open && canPoint ? axisOf() : null
+  const axisEnds = canPoint ? axisOf() : null
   const dimBox = dims ? (selected ? boxOf(selected) : explode === 0 ? bounds : null) : null
   /** The part's name, plus the instance when the same part is used more than once. */
   const nameOf = (id: string) => {

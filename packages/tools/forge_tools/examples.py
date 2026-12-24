@@ -3,6 +3,7 @@ circuit arrives as the user's draft, and nothing is approved or proven by them."
 
 import functools
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,10 @@ from forge_core.errors import NotFound
 from forge_core.event_types import FirmwareChanged
 from forge_core.files import write_text_atomic
 from forge_core.schemas import Circuit, Id, Model, Net, Params, PinRef, Project, Ref, SchematicPosition
+from forge_core.store import ProjectStore
 from forge_core.units import q
 from forge_electronics.circuit import add_component
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from forge_tools.bench import start_draft
 from forge_tools.firmware import code_path
@@ -37,8 +39,8 @@ class _Example(Model):
     level: int = Field(ge=1, le=3)
     summary: str
     tips: list[str]
-    parts: dict[Ref, PartAt]
-    nets: dict[str, str]
+    parts: dict[Ref, PartAt] = Field(default_factory=dict, description="None for something to print")
+    nets: dict[str, str] = Field(default_factory=dict)
     code: dict[Ref, str] = Field(default_factory=dict)
     code_from: dict[Ref, str] = Field(default_factory=dict, description="Files for longer sketches")
     machine_from: str | None = Field(default=None, description="File with the calls that build its 3D parts")
@@ -96,6 +98,7 @@ class ExampleOut(Model):
     summary: str
     has_code: bool
     has_machine: bool = Field(description="With 3D parts that the circuit moves")
+    to_print: bool = Field(description="Only 3D parts, without a circuit")
 
 
 class NoArgs(Model):
@@ -115,8 +118,8 @@ class ExampleListOut(Model):
     recorded=False,
 )
 def project_list_examples(ctx: ToolContext, inp: NoArgs) -> ExampleListOut:
-    """List small ready-made circuits, some with Arduino code, from which a new project can start. They
-    are for learning and trying things out."""
+    """List small ready-made circuits, some with Arduino code, and things to print, from which a new project
+    can start. They are for learning and trying things out."""
     return ExampleListOut(
         examples=[
             ExampleOut(
@@ -125,7 +128,8 @@ def project_list_examples(ctx: ToolContext, inp: NoArgs) -> ExampleListOut:
                 level=e.level,
                 summary=e.summary,
                 has_code=bool(e.code),
-                has_machine=e.machine_from is not None,
+                has_machine=bool(e.parts) and e.machine_from is not None,
+                to_print=not e.parts,
             )  # fmt: skip
             for e in _examples().values()
         ]
@@ -139,6 +143,12 @@ class StartExampleIn(Model):
 
 class ExampleProjectOut(Model):
     project: Project
+
+
+def _only_print(store: ProjectStore, project: Project) -> Iterable[tuple[str, BaseModel]]:
+    """The page then shows no circuit. What the project really is, the user's approval still decides."""
+    project.kind = "mechanical"
+    return ()
 
 
 @tool(
@@ -156,11 +166,13 @@ def project_start_example(ctx: ToolContext, inp: StartExampleIn) -> ExampleProje
     example = find_example(inp.example_id)
     tips = "\n".join(f"- {tip}" for tip in example.tips)
     store = ctx.workspace.create(
-        inp.name or example.title, f"{example.summary}\n\nTry this:\n{tips}", ctx.actor
-    )
+        inp.name or example.title, f"{example.summary}\n\nTry this:\n{tips}", ctx.actor,
+        None if example.parts else _only_print,
+    )  # fmt: skip
     ctx.bind_project(store)
     try:
-        start_draft(ctx, build(example.parts, example.nets))
+        if example.parts:
+            start_draft(ctx, build(example.parts, example.nets))
         for ref, code in example.code.items():
             store.artifact_path("firmware", ref, "x")  # makes the folder
             write_text_atomic(code_path(store, ref), code)

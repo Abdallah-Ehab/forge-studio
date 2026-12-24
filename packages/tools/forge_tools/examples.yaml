@@ -920,3 +920,47 @@
   code_from:
     U1: line_follower.ino
   machine_from: line_follower.yaml
+
+- id: hinged-box
+  title: Box with a hinged lid
+  level: 1
+  summary: A box to print, with a lid that turns on a pin of 3 mm.
+  tips:
+    - Click the lid in the 3D model tab. The panel on the right says how it moves. Press play, or pull the slider.
+    - Press “Go on without an agent” above the model, and the parts are yours to change. Then change the tab of the lid, round some edges, or let the lid open less far.
+    - Press “Does it bump into anything?” after every change to the hinge.
+    - Print the lid upside down. The pin is a steel rod, 76 mm long. A drop of glue at both ends keeps it in the box, but not in the lid.
+  machine_from: hinged_box.yaml
+
+- id: gear-toy
+  title: Gears with a crank
+  level: 1
+  summary: Turn one gear by hand, and two more turn with it, each one the other way round.
+  tips:
+    - Click the crank in the 3D model tab and press play. Watch which way each gear turns, and which one is the fastest.
+    - Count. The crank has 18 teeth and the next gear 30, so that one needs 30 / 18 = 1.67 turns of the crank for one turn.
+    - Press “Go on without an agent” above the model. Then click the last gear, choose “Add a gear that meshes”, and make the train longer. A new gear also needs an axle on the plate.
+    - Print the gears flat. If they turn hard, print them again with more Backlash.
+  machine_from: gear_toy.yaml
+
+- id: drawer
+  title: Drawer that slides
+  level: 1
+  summary: A small case with a drawer that fits with a little room on every side.
+  tips:
+    - Click the drawer in the 3D model tab and pull the slider. It opens by 60 mm.
+    - Use “Cut through” to look at the gap between the drawer and the case. It is 0.4 mm. Without a gap, nothing slides.
+    - Press “Go on without an agent” above the model. Then change the knob, or add a name plate for the front and combine it with the drawer.
+    - Print the case standing on its back, so that nothing hangs in the air.
+  machine_from: drawer.yaml
+
+- id: vase
+  title: Vase from one line
+  level: 1
+  summary: One drawn line, spun around as on a potter's wheel.
+  tips:
+    - Use “Cut through” with X in the 3D model tab. The cut shows the line that was drawn, and how thick the wall is.
+    - Press “Go on without an agent” above the model and change Width in the panel. The height follows, because the drawing keeps its shape.
+    - Then choose “Add a part” and “Draw a shape” to draw a vase, a bowl or a knob of your own.
+    - A print is rarely watertight. Put a glass inside for real flowers.
+  machine_from: vase.yaml

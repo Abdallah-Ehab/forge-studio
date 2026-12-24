@@ -6,9 +6,10 @@ from typing import Any
 
 import numpy as np
 import pytest
-from forge_core.errors import GateLocked, NotFound, SandboxViolation
+from forge_core.errors import ForgeError, GateLocked, NotFound, SandboxViolation
 from forge_core.store import Workspace
 from forge_core.units import q
+from forge_core.workflow import start_by_hand
 from forge_tools import ToolContext, call_tool
 from forge_tools.examples import _examples
 
@@ -32,7 +33,7 @@ def test_an_unknown_example_is_refused(tmp_path: Path) -> None:
         Started(tmp_path, "nothing")
 
 
-@pytest.mark.parametrize("example", list(_examples()))
+@pytest.mark.parametrize("example", [e.id for e in _examples().values() if e.parts])
 def test_every_example_is_a_working_draft(tmp_path: Path, example: str) -> None:
     started = Started(tmp_path, example)
     assert "Try this:" in started.project["description"] and not started.project["approved_gates"]
@@ -361,3 +362,25 @@ def test_an_example_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytes
     with pytest.raises(SandboxViolation):
         call_tool("project_start_example", {"example_id": "sliding-gate"}, ToolContext(workspace))
     assert workspace.list() == []
+
+
+@pytest.mark.parametrize("example", [e.id for e in _examples().values() if not e.parts])
+def test_what_is_only_to_print(tmp_path: Path, example: str) -> None:
+    started = Started(tmp_path, example)
+    assert started.project["kind"] == "mechanical" and not started.project["approved_gates"]
+    poses = [{"turn": {"value": v, "unit": "deg"}} for v in (4, 31, 77)] if example == "gear-toy" else []
+    steps = 1 if poses else 9
+    report = started.call("assembly_check_interference", sweep_steps=steps, poses=poses)["report"]
+    assert not report["interferences"]
+    for part in started.call("assembly_get")["parts"]:
+        box = part["bounding_box"]
+        assert all(b - a < 200 for a, b in zip(box["min"]["value"], box["max"]["value"], strict=True))
+    # The user can go on without an agent and without any more questions, and then change it.
+    store = started.workspace.open(started.project["id"])
+    part = store.list_parts()[0].id
+    with pytest.raises(ForgeError):
+        started.call("cad_work_edges", part_id=part, edges=[])
+    start_by_hand(store, "mechanical")
+    assert store.load_project().kind == "mechanical"
+    started.call("assembly_repeat_part", instance_id=store.load_assembly().instances[0].id,
+                 row={"count": 2, "step": {"value": [300, 0, 0], "unit": "mm"}})  # fmt: skip

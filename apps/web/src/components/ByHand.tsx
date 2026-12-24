@@ -186,7 +186,8 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
     // Only what has arrived is done. The user may already be typing in the next field.
     setTyped((old) => Object.fromEntries(Object.entries(old).filter(([i, text]) => Math.abs((number(text) ?? NaN) - at[Number(i)]!) >= 0.001 || number(text) === null)))
   }, [at, instance])
-  if (!open || !projectId) return null
+  if (!projectId) return null
+  if (!open) return <Movement instance={instance} locked />
   const call = async (tool: string, args: object, label: string, back: Call[]) => { try { await api.callTool(projectId, tool, args); remember(label, back, [[tool, args]]); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
   const move = (to: number[], rotation = goal.current.rotation) => {
     goal.current = { at: to, rotation }

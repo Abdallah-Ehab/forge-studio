@@ -44,7 +44,7 @@ def made(store: ProjectStore) -> ProjectStore:
 
 
 @pytest.mark.parametrize("board", ["arduino-uno-r3", "arduino-nano"])
-@pytest.mark.parametrize("example", list(_examples()))
+@pytest.mark.parametrize("example", [e.id for e in _examples().values() if e.parts])
 def test_every_example_can_be_built(store: ProjectStore, example: str, board: str) -> None:
     source = _examples()[example].model_copy(deep=True)
     mcu = [p for p in source.parts.values() if p.part == "arduino-uno-r3"]
