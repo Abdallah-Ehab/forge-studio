@@ -61,9 +61,20 @@ interface Generator {
   params: { name: string; kind: 'length' | 'angle' | 'number' | 'integer' | 'text'; default: Scalar }[]
 }
 const GROUPS: Record<string, string> = { structure: 'Shapes and brackets', everyday: 'Wheels, knobs, trays', motion: 'Gears, shafts, bearings', fastener: 'Screws, nuts, pins', motor: 'Motors and horns' }
+const materialName = (m: string) => (/^(pla|petg|abs)$/.test(m) ? m.toUpperCase() : humanize(m))
 const MATERIALS = ['pla', 'petg', 'abs', 'nylon', 'aluminium', 'steel', 'stainless_steel', 'brass', 'acrylic', 'rubber']
 
-/** Adds a ready-made shape and puts it beside what is already there. */
+/** The choice in the list that isn't a shape: a STEP model or an SVG drawing from the user's computer. */
+const OWN = 'own-file'
+const mm = (name: string, value: number): Generator['params'][number] => ({ name, kind: 'length', default: { value, unit: 'mm' } })
+const OWN_FILE: Omit<Generator, 'params'> = { name: OWN, title: 'A file of your own', category: '', description: 'A 3D model (.step), such as makers offer for their motors and sensors, or a drawing (.svg). It’s opened safely, without access to anything else.', simplified: '', default_material: 'pla' }
+const OWN_KINDS = {
+  step: { params: [{ name: 'scale', kind: 'number', default: 1 }] as Generator['params'], hint: 'Scale 1 keeps the size that the file says. If it was drawn in inches by mistake, use 25.4.' },
+  svg: { params: [mm('width', 50), mm('thickness', 3), mm('wall', 0), mm('base', 0)], hint: 'Dark areas become material, white ones holes. Wall above 0 makes only a wall around the drawing, as for a cookie cutter. Base puts a plate below it, as for a stamp or a sign.' },
+}
+const kindOf = (file: File | null) => (!file ? null : /\.svg$/i.test(file.name) ? 'svg' : 'step')
+
+/** Adds a ready-made shape or the user's own file, and puts it beside what is already there. */
 export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: () => void }) {
   const projectId = useStudio((s) => s.projectId)
   const parts = useStudio((s) => s.live.parts)
@@ -73,13 +84,16 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
   const [name, setName] = useState('')
   const [material, setMaterial] = useState('')
   const [texts, setTexts] = useState<Record<string, string>>({})
+  const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { api.callTool(projectId!, 'cad_list_generators', {}).then((r) => setList((r as { generators: Generator[] }).generators), (e) => setError(errorText(e, 'The shapes can’t be shown.'))) }, [projectId])
-  const g = list?.find((x) => x.name === chosen)
+  const own = chosen === OWN
+  const fileKind = kindOf(file)
+  const g = own ? { ...OWN_FILE, title: file?.name.replace(/\.\w+$/, '').slice(0, 60) || OWN_FILE.title, params: fileKind ? OWN_KINDS[fileKind].params : [] } : list?.find((x) => x.name === chosen)
   const bad = g?.params.some((p) => p.kind !== 'text' && texts[p.name]?.trim() && number(texts[p.name]!) === null)
   const add = async () => {
-    if (!g) return
+    if (!g || (own && !file)) return
     setBusy(true)
     setError(null)
     const title = name.trim() || g.title
@@ -94,7 +108,8 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
       parameters[p.name] = p.kind === 'text' ? text : isQuantity(p.default) ? { value: number(text)!, unit: p.default.unit } : number(text)!
     }
     try {
-      const made = (await api.callTool(projectId!, 'cad_create_part', { part_id: id, name: title, generator: g.name, parameters, ...(material ? { material } : {}) })) as { part: { bounding_box: { min: { value: number[] }; max: { value: number[] } } | null } }
+      const from = own ? { file: await api.keepImport(projectId!, file!) } : { generator: g.name }
+      const made = (await api.callTool(projectId!, own ? 'cad_import_file' : 'cad_create_part', { part_id: id, name: title, ...from, parameters, ...(material ? { material } : {}) })) as { part: { bounding_box: { min: { value: number[] }; max: { value: number[] } } | null } }
       // Beside everything else, standing on the table.
       const box = made.part.bounding_box
       const all = assembly?.instances.length ? assemblyBounds(assembly, parts) : null
@@ -114,16 +129,20 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
       <label className="mt-2">Shape
         <select className="field mt-1" value={chosen} onChange={(e) => { setChosen(e.target.value); setTexts({}) }}>
           {Object.entries(GROUPS).map(([category, title]) => <optgroup key={category} label={title}>{list?.filter((x) => x.category === category).map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}</optgroup>)}
+          <optgroup label="From your computer"><option value={OWN}>{OWN_FILE.title}</option></optgroup>
         </select></label>
       {g && <p className="mt-1.5 text-soft">{g.description}</p>}
+      {own && <label className="btn mt-3 w-fit max-w-full cursor-pointer focus-within:outline-2 focus-within:outline-beam"><span className="truncate">{file?.name ?? 'Choose a file…'}</span>
+        <input type="file" aria-label="File" accept=".step,.stp,.svg" className="sr-only" onChange={(e) => { const next = e.target.files?.[0]; e.target.value = ''; if (next) { setFile(next); setTexts({}); setError(null) } }} /></label>}
       <label className="mt-3">Name<input className="field mt-1" value={name} placeholder={g?.title} maxLength={60} onChange={(e) => setName(e.target.value)} /></label>
-      <label className="mt-3">Material<select className="field mt-1" value={material} onChange={(e) => setMaterial(e.target.value)}><option value="">{g ? `Usual: ${humanize(g.default_material).toLowerCase()}` : ''}</option>{MATERIALS.map((m) => <option key={m} value={m}>{m === 'pla' || m === 'petg' || m === 'abs' ? m.toUpperCase() : humanize(m)}</option>)}</select></label>
+      <label className="mt-3">Material<select className="field mt-1" value={material} onChange={(e) => setMaterial(e.target.value)}><option value="">{g ? `Usual: ${materialName(g.default_material).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` : ''}</option>{MATERIALS.map((m) => <option key={m} value={m}>{materialName(m)}</option>)}</select></label>
       <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">{g?.params.map((p) => (
         <label key={p.name} className="flex flex-col justify-end"><span>{humanize(p.name)}{isQuantity(p.default) && <span className="text-soft"> ({prettyUnit(p.default.unit)})</span>}</span>
           <input className="field mt-1 font-read" inputMode={p.kind === 'text' ? 'text' : 'decimal'} value={texts[p.name] ?? ''} placeholder={String(isQuantity(p.default) ? p.default.value : p.default)} onChange={(e) => setTexts({ ...texts, [p.name]: e.target.value })} /></label>
       ))}</div>
+      {own && fileKind && <p className="mt-2 text-soft">{OWN_KINDS[fileKind].hint}</p>}
       {error && <p role="alert" className="mt-3 text-bad">{error}</p>}
-      <button className="btn btn-main mt-4" disabled={busy || !g || bad}>{busy ? 'Making it…' : 'Add it'}</button>
+      <button className="btn btn-main mt-4" disabled={busy || !g || bad || (own && !file)}>{busy ? 'Making it…' : 'Add it'}</button>
     </form>
   )
 }

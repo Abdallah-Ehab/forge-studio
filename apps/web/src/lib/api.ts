@@ -79,6 +79,12 @@ export class Api {
     const res = await this.send('/api/project-files', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
     return (await res.json()) as MadeProject
   }
+  /** Keeps a STEP model or a drawing in the project, for `cad_import_file`. */
+  async keepImport(id: string, file: File): Promise<string> {
+    const path = `/api/projects/${encodeURIComponent(id)}/imports?name=${encodeURIComponent(file.name.slice(-200))}`
+    const res = await this.send(path, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
+    return ((await res.json()) as { file: string }).file
+  }
   tools(): Promise<ToolSpec[]> { return this.req('/api/tools') }
   /** `keepalive` is for a call while the page is closing: the browser then sends it all the same. */
   callTool(id: string, name: string, args: unknown, keepalive = false): Promise<unknown> {

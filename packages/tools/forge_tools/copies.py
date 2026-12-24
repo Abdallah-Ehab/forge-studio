@@ -44,6 +44,7 @@ from forge_core.workflow import without_approvals
 from forge_electronics.board import Board
 from forge_mechanical.assembly import validate_joints
 from forge_mechanical.enclosure import CaseContents
+from forge_mechanical.imported import MAX_BYTES, file_kind, looks_right
 from forge_mechanical.stdlib import GENERATORS
 from forge_parts import get_part
 from forge_parts.own import own_parts, remove_own, save_own
@@ -83,6 +84,7 @@ _DATA: dict[str, type[Model]] = {
 _NAME = r"([A-Za-z0-9][A-Za-z0-9._-]{0,127})"
 _PART = re.compile(rf"mechanical/parts/{_NAME}\.(json|py)")
 _SHAPE = re.compile(rf"mechanical/exports/{_NAME}\.(brep|glb)")
+_IMPORT = re.compile(r"mechanical/imports/([A-Za-z0-9]{1,64})\.(step|svg)")
 _CODE = re.compile(r"firmware/([A-Za-z0-9_-]{1,128})/\1\.ino")
 # While somebody holds one of these, the project is changing.
 _LOCKS = (
@@ -156,6 +158,7 @@ def _collect(store: ProjectStore) -> tuple[ProjectInfo, Content]:
         for part in store.list_parts():
             paths += [f"mechanical/parts/{part.id}.{kind}" for kind in ("json", "py")]
             paths += [f"mechanical/exports/{part.id}.{kind}" for kind in ("brep", "glb")]
+            paths += [part.file] if part.file else []
         paths += [f"firmware/{ref}/{ref}.ino" for ref in sketches(store)]
         found = {path: data for path in paths if (data := _read(store, path)) is not None}
         requirements = store.load_requirements()
@@ -177,11 +180,13 @@ def _collect(store: ProjectStore) -> tuple[ProjectInfo, Content]:
 
 
 def _limit(path: str) -> int:
+    if found := _IMPORT.fullmatch(path):
+        return MAX_BYTES[file_kind(found[0])]
     return MAX_UNPACKED if _SHAPE.fullmatch(path) else _MAX_TEXT
 
 
 def _known(path: str) -> bool:
-    return path in _DATA or any(p.fullmatch(path) for p in (_PART, _SHAPE, _CODE))
+    return path in _DATA or any(p.fullmatch(path) for p in (_PART, _SHAPE, _CODE, _IMPORT))
 
 
 def _json(data: bytes, path: str) -> Any:
@@ -228,6 +233,9 @@ def _checked(files: Mapping[str, bytes], names: Mapping[str, str] | None = None)
         elif path.endswith(".glb"):
             _check_glb(data, path)
             out[path] = data
+        elif _IMPORT.fullmatch(path):
+            looks_right(file_kind(path), data)  # only the sandbox opens it
+            out[path] = data
         else:
             try:
                 data.decode("utf-8")  # shapes are text as well
@@ -250,9 +258,10 @@ def _checked(files: Mapping[str, bytes], names: Mapping[str, str] | None = None)
 
 def _check_parts(content: Content) -> None:
     parts = {f.id: f for f in content.values() if isinstance(f, Part)}
+    used = {part.file for part in parts.values()}
     for path in content:
         found = _PART.fullmatch(path) or _SHAPE.fullmatch(path)
-        if found and found[1] not in parts:
+        if (found and found[1] not in parts) or (_IMPORT.fullmatch(path) and path not in used):
             raise ValidationFailed(f"{path} belongs to no part")
     for part_id, part in parts.items():
         script, glb = f"mechanical/parts/{part_id}.py", f"mechanical/exports/{part_id}.glb"
@@ -260,6 +269,8 @@ def _check_parts(content: Content) -> None:
         if content.get(f"mechanical/parts/{part_id}.json") is not part:
             raise ValidationFailed(wrong)
         if part.script_path != (script if script in content else None):
+            raise ValidationFailed(wrong)
+        if part.file is not None and (part.file not in content or not _IMPORT.fullmatch(part.file)):
             raise ValidationFailed(wrong)
         if part.generator is not None and part.generator not in GENERATORS:
             raise ValidationFailed(f"{part.name} was made by a newer version of Forge")

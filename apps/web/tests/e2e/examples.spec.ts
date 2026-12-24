@@ -94,7 +94,34 @@ test('projects are renamed and put away, and nothing is lost', async ({ page }) 
 })
 
 test.describe('everyday things', () => {
-  test.use({ allowErrors: [/status of 4\d\d/] }) // a refused name plate
+  test.use({ allowErrors: [/status of 4\d\d/] }) // a refused name plate or file
+
+  test('a drawing from the computer becomes a part', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto(BASE)
+    await page.getByLabel('Project name').fill('Cookie cutter')
+    await page.getByRole('button', { name: 'Create project' }).click()
+    await openTab(page, '3D model')
+    await page.getByRole('button', { name: 'Start by hand' }).click()
+    await page.getByRole('button', { name: 'Add a part…' }).click()
+    const form = page.getByRole('form', { name: 'Add a part' })
+    await form.getByLabel('Shape').selectOption('A file of your own')
+    await expect(form.getByRole('button', { name: 'Add it' })).toBeDisabled()
+    const star = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M50 3 L64 36 L98 38 L72 60 L81 95 L50 76 L19 95 L28 60 L2 38 L36 36 Z"/></svg>'
+    await form.locator('input[type=file]').setInputFiles({ name: 'broken.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('nothing') })
+    await form.getByRole('button', { name: 'Add it' }).click()
+    await expect(form.getByRole('alert')).toContainText('isn\'t an SVG drawing')
+    await form.locator('input[type=file]').setInputFiles({ name: 'Star.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(star) })
+    await form.getByLabel('Width').fill('70')
+    await form.getByLabel('Thickness').fill('12')
+    await form.getByLabel('Wall (mm)').fill('1.2')
+    await page.screenshot({ path: 'test-results/own-file-form.png' })
+    await form.getByRole('button', { name: 'Add it' }).click()
+    const part = page.getByRole('list', { name: 'Parts' }).getByRole('button', { name: 'Star' })
+    await expect(part).toBeVisible({ timeout: 40_000 })
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: 'test-results/own-file.png' })
+  })
 
   test('a name plate with your own words', async ({ page }) => {
     test.setTimeout(120_000)

@@ -22,6 +22,8 @@ Build the parts, assemble them, and prove that every driven joint does its job.
      them all. A hole with a `joint` belongs to that joint: change it with `fasten_remove` and `fasten_parts`. When you are
      done, check with `cad_describe_point`, and say what changed, from which size to which. If an approved gate locks
      the parts, tell the user which one to reopen.
+   For a logo, sign, stamp or cookie cutter, draw it as SVG and pass it to `cad_import_file`. The user can put STEP models of
+   bought parts into the project themselves.
 3. **Look at each part** with `cad_render_views`. Compare the geometric report with what you intended: bounding
    box, volume, hole count and positions. If you can see images, check them too. If you can't, rely on the report.
 4. **Assemble** with `assembly_add_part` and `assembly_add_joint`. Set real joint limits; they

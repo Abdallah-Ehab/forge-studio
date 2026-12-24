@@ -291,6 +291,18 @@ def test_a_project_is_copied_saved_and_opened(client: TestClient, workspace: Wor
     assert len(workspace.list()) == 3
 
 
+def test_a_model_or_drawing_is_kept_for_a_part(client: TestClient, workspace: Workspace, url: str) -> None:
+    kept = client.post(f"{url}/imports", params={"name": "../../My logo.SVG"}, content=b"<svg/>")
+    assert kept.status_code == 201
+    file = workspace.open("demo").resolve(kept.json()["file"])
+    assert file.parent.name == "imports" and file.suffix == ".svg" and file.read_bytes() == b"<svg/>"
+    for name, content in (("a.svg", b"x"), ("a.stl", b"solid"), ("a.svg", b"<svg" + b" " * 3_000_001)):
+        refused = client.post(f"{url}/imports", params={"name": name}, content=content)
+        assert refused.status_code == 422, name
+    assert client.post("/api/projects/nothing/imports?name=a.svg", content=b"<svg/>").status_code == 404
+    assert len(list(file.parent.iterdir())) == 1
+
+
 def test_a_file_that_is_too_large_gets_an_answer(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     for module in ("forge_api.app", "forge_tools.copies"):
         monkeypatch.setattr(f"{module}.MAX_PACKED", 1000)

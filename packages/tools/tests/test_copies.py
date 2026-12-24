@@ -204,6 +204,31 @@ def test_joints_pieces_and_print_settings_come_along(workspace: Workspace) -> No
     assert _call(workspace, copy.id, "fasten_check")["failed"] == []
 
 
+@needs_bwrap
+def test_files_that_parts_are_made_from_come_along(workspace: Workspace) -> None:
+    store = _by_hand(workspace)
+    drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="6"/></svg>'
+    _call(workspace, store.id, "cad_import_file", part_id="sign", name="Sign", drawing=drawing)
+    _call(workspace, store.id, "assembly_add_part", id="sign", part_id="sign")
+    packed = pack_project(store)
+    opened = workspace.open(open_project_file(workspace, packed).project.id)
+    assert mechanical_design_hash(opened) == mechanical_design_hash(store)
+    workflow.start_by_hand(opened, "mechanical", q("100 mm"))
+    _call(workspace, opened.id, "cad_set_dimensions", part_id="sign", values={"width": q("20 mm")})
+    assert opened.load_part("sign").bounding_box is not None
+
+    file = store.load_part("sign").file
+    assert file is not None
+    files = _unzip(packed)
+    without = {path: data for path, data in files.items() if path != file}
+    extra = {"mechanical/imports/more.svg": b"<svg/>"}
+    for bad in (without, {**files, file: b"no drawing"}, {**files, **extra}):
+        _refused(workspace, _zip(bad))
+    _refused(
+        workspace, _changed(packed, "mechanical/parts/sign.json", lambda p: p.update(file="project.json"))
+    )
+
+
 def test_a_project_that_waits_for_an_approval(workspace: Workspace) -> None:
     store = workspace.create("Lamp")
     options = [{"id": i, "title": i} for i in "ab"]

@@ -19,7 +19,9 @@ from forge_core.schemas import Decision, Event, Gate, Id, Model, Project, Questi
 from forge_core.store import Workspace
 from forge_core.units import Length
 from forge_core.workflow import decide, reopen, start_by_hand
+from forge_mechanical.imported import MAX_BYTES, file_kind
 from forge_tools.copies import MAX_PACKED, SUFFIX, MadeProject, copy_project, open_project_file, pack_project
+from forge_tools.ownfiles import keep_file
 from forge_tools.registry import ToolContext, all_tools, call_tool, load_tools
 from forge_tools.spots import SpotIn, find_spot
 from pydantic import ValidationError
@@ -85,6 +87,15 @@ def _content(page: Path) -> bytes | None:
         return page.read_bytes()
     except OSError:
         return None  # it's being rebuilt
+
+
+async def body_of(request: Request, most: int) -> bytes:
+    """The file that a browser sends. Of one that is too large, enough to see that."""
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) <= most:  # the rest is thrown away, so that the browser gets an answer
+            data += chunk
+    return bytes(data)
 
 
 def _error(status: int, code: str, message: str, details: dict[str, Any]) -> JSONResponse:
@@ -172,11 +183,17 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
     @app.post("/api/project-files", status_code=201)
     async def open_file(request: Request) -> MadeProject:
         """The body is the file itself."""
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) <= MAX_PACKED:  # the rest is thrown away, so that the browser gets an answer
-                data += chunk
-        return await anyio.to_thread.run_sync(open_project_file, projects, bytes(data))
+        return await anyio.to_thread.run_sync(open_project_file, projects, await body_of(request, MAX_PACKED))
+
+    @app.post("/api/projects/{project_id}/imports", status_code=201)
+    async def keep_import(
+        project_id: str, request: Request, name: Annotated[str, Query(max_length=300)]
+    ) -> dict[str, str]:
+        """Keep a STEP model or a drawing, for the tool `cad_import_file`. The body is the file itself."""
+        store = projects.open(project_id)
+        kind = file_kind(name)
+        data = await body_of(request, MAX_BYTES[kind])
+        return {"file": await anyio.to_thread.run_sync(keep_file, store, name, data)}
 
     @app.get("/api/tools")
     def list_tools() -> list[dict[str, Any]]:

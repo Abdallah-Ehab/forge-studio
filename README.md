@@ -187,6 +187,9 @@ You can also build 3D parts yourself, without any agent. In an empty project, op
 part…** offers ready-made shapes: boxes, balls, plates, brackets, trays, wheels, knobs, handles, hooks, name plates, gears, shafts, bearings, screws and motors. Move a part with the arrow keys, turn
 it, or click a flat face with **Point and ask** and drill a hole there, or put in a screw: Forge finds the part underneath and a length that fits. **Undo** takes back your last changes. Parts made by hand can be tested, printed and joined like all others.
 
+**A file of your own**, also under **Add a part…**, makes a part from a STEP model, such as makers offer for their motors, or from an SVG
+drawing: a badge, a stamp or a cookie cutter. Its size can be changed afterwards.
+
 **Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
 Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
