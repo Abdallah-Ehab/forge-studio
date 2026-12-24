@@ -1,11 +1,13 @@
 from math import pi
 
 import pytest
-from build123d import Axis, Box, Location
+from build123d import Align, Axis, Box, Location, Rot
 from forge_mechanical.stdlib import (
     GENERATORS,
     ball,
     belt_loop,
+    big_nut,
+    big_screw,
     box,
     cap_screw,
     cone,
@@ -18,6 +20,7 @@ from forge_mechanical.stdlib import (
     handle,
     hex_nut,
     hook,
+    jar,
     knob,
     linear_bearing,
     motor_mount_bracket,
@@ -26,6 +29,7 @@ from forge_mechanical.stdlib import (
     plate,
     radial_bearing,
     rounded_box,
+    screw_lid,
     servo_horn,
     shaft,
     spur_gear,
@@ -283,3 +287,53 @@ def test_letters_stay_in_the_middle_of_a_name_plate(text: str):
 def test_a_rack_has_no_impossible_play():
     with pytest.raises(ValueError, match="backlash"):
         gear_rack(1, 20, backlash=3)
+
+
+@pytest.mark.parametrize("sizes", [{}, {"diameter": 80, "pitch": 6, "neck_height": 16, "wall": 3}])
+def test_a_lid_screws_onto_its_jar(sizes: dict[str, float]):
+    pot, height = jar(**sizes), 60
+    lid = screw_lid(**sizes, ribs=0)
+    neck, pitch = sizes.get("neck_height", 10), sizes.get("pitch", 4)
+    assert size(lid)[0] == pytest.approx(size(pot)[0]) == sizes.get("diameter", 50)
+
+    def left(turn: float, up: float = 0) -> float:
+        """What overlaps, for a closed lid that is turned by some degrees and lifted by some mm."""
+        placed = Location((0, 0, height + 2 + up)) * Rot(0, 0, turn) * Rot(180, 0, 0) * lid
+        return overlap(pot, placed)
+
+    # Somewhere on its last turn, the closed lid is free.
+    free = [turn for turn in range(0, 360, 30) if left(turn) < 1e-3]
+    assert free
+    turn = free[len(free) // 2]
+    # Turned to the left it rises by its pitch, and nowhere on the way do the threads collide.
+    for part in (0.25, 0.5, 1.0):
+        assert left(turn + 360 * part, pitch * part) < 1e-3, part
+    # Pulled without turning, it holds.
+    assert left(turn, pitch / 2) > 5
+    assert neck - 0.5 + 2 == pytest.approx(size(lid)[2])
+
+
+def test_a_large_nut_turns_along_its_screw():
+    bolt, nut = big_screw(), big_nut()
+    assert size(bolt)[2] == pytest.approx(38, abs=1e-3) and size(nut)[2] == pytest.approx(12, abs=1e-3)
+    # Its thread is as wide as it says: something is left outside 15.9 mm, and nothing outside 16 mm.
+    above = bolt & Location((0, 0, 9)) * Box(40, 40, 60, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    assert size(above)[:2] == pytest.approx([16, 16], abs=0.1)
+    free = [t for t in range(0, 360, 20) if overlap(bolt, Location((0, 0, 14)) * Rot(0, 0, t) * nut) < 1e-3]
+    assert free
+    turn = free[len(free) // 2]
+    for part in (0.3, 1.0, 2.5):
+        assert overlap(bolt, Location((0, 0, 14 + 3 * part)) * Rot(0, 0, turn + 360 * part) * nut) < 1e-3
+    assert overlap(bolt, Location((0, 0, 15.5)) * Rot(0, 0, turn) * nut) > 5
+
+
+@pytest.mark.parametrize(
+    ("make", "sizes"),
+    [(jar, {"height": 14}), (jar, {"diameter": 14}), (jar, {"neck_height": 4}), (jar, {"pitch": 1}),
+     (screw_lid, {"ribs": 2}), (screw_lid, {"clearance": 0}), (big_screw, {"diameter": 5}),
+     (big_screw, {"head_width": 16}), (big_nut, {"width": 18}), (big_nut, {"height": 3}),
+     (big_screw, {"length": 300})],
+)  # fmt: skip
+def test_threads_that_can_not_be_made(make, sizes: dict[str, float]):
+    with pytest.raises(ValueError):
+        make(**sizes)

@@ -46,6 +46,7 @@ from forge_mechanical.stdlib.structure import (
     tube,
     u_bracket,
 )
+from forge_mechanical.stdlib.threads import big_nut, big_screw, jar, screw_lid
 
 __all__ = [
     "GENERATORS",
@@ -64,6 +65,10 @@ __all__ = [
     "tray",
     "wedge",
     "wheel",
+    "big_nut",
+    "big_screw",
+    "jar",
+    "screw_lid",
     "bearing_block",
     "belt_loop",
     "blind_rivet",
