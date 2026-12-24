@@ -375,9 +375,7 @@ class Ground:
         self.reach = max(hypot(*p) for p in self.outline)
         self.seen_at = 0.0  # time of the last look
         self.jumping = False
-        pieces = [
-            (*a, *b, x.width.m_as("m") / 2) for x in self.floor.lines for a, b in pairwise(x.course())
-        ]
+        pieces = [(*a, *b, x.width.m_as("m") / 2) for x in self.floor.lines for a, b in pairwise(x.course())]
         self.lines = np.array(pieces, dtype=float).reshape(-1, 5)
         self.moved()
         self.inside_now = self.inside()
