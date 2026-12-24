@@ -354,6 +354,27 @@ def test_the_car_follows_the_line_all_the_way_round(tmp_path: Path) -> None:
     assert all(0.1 < m["mean_current"]["value"] < 0.8 and not m["stalls"] for m in out["motors"])
 
 
+def test_the_car_goes_where_the_stick_points(tmp_path: Path) -> None:
+    started = Started(tmp_path, "joystick-car")
+    assert started.call("assembly_check_interference")["report"]["ok"]
+    assert not started.call("machine_get")["problems"]
+    moments = [
+        _changes(0.1, U3__y=1.0),
+        _changes(1.1, U3__y=0.5),
+        _changes(1.6, U3__x=0.0),  # to the left, on the spot
+        _changes(2.0, U3__x=0.5),
+        _changes(2.4, U3__y=0.0),  # backwards
+        _changes(2.9, U3__pressed=True),
+    ]
+    out = started.call("machine_run", length={"value": 3.4, "unit": S}, moments=moments)
+    assert out["serial"].splitlines() == [
+        *("ready, move the stick", "forwards", "stand still", "turn left", "stand still"),
+        *("backwards", "stop", "stand still"),
+    ]
+    drive = out["drive"]
+    assert not drive["bumps"] and drive["turned"]["value"] > 30 and drive["distance"]["value"] > 0
+
+
 def test_an_example_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     workspace = Workspace(tmp_path / "projects")
 

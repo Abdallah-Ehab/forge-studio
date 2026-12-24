@@ -921,6 +921,46 @@
     U1: line_follower.ino
   machine_from: line_follower.yaml
 
+- id: joystick-car
+  title: Car with a joystick
+  level: 3
+  summary: You drive it yourself, with a joystick or with the arrow keys of your computer, around two boxes and into a parking place.
+  tips:
+    - Press Start in the Motion sim tab and hold the arrow keys. Up drives, down goes back, left and right turn. Let go, and the car stops.
+    - Drive around both boxes and into the black frame without a bump. Put it back at the start brings the car home again.
+    - The keys are written beside Left and right and Up and down of U3. Click one, and press another key that you like better.
+    - Press Edit the floor to build a harder course, with more boxes, walls and lines.
+    - This car knows only full speed. Use analogWrite instead of digitalWrite in the Code tab to drive as fast as the stick says. Forge then runs slower, because it calculates every pulse.
+    - The real joystick stays in your hand, on five wires that are long enough. Its middle is never exactly 512, so FAR leaves some room.
+  parts:
+    BT1: {part: battery-4xaa, at: [0, 0]}
+    BT2: {part: battery-9v-block, at: [0, 16]}
+    U1: {part: arduino-uno-r3, at: [14, 16]}
+    U2: {part: l9110s-module, at: [38, 4]}
+    U3: {part: joystick-ky-023, at: [38, 24]}
+    C1: {part: capacitor-electrolytic-generic, value: 470 uF, at: [12, 0]}
+    M1: {part: tt-motor-1-48, at: [58, 0]}
+    M2: {part: tt-motor-1-48, at: [58, 10]}
+  nets:
+    MOTOR6V: BT1.V+ U2.VCC C1.+
+    BATTERY9V: BT2.V+ U1.VIN
+    5V: U1.5V U3.+5V
+    LEFT1: U1.D5 U2.A-IA
+    LEFT2: U1.D6 U2.A-IB
+    RIGHT1: U1.D9 U2.B-IA
+    RIGHT2: U1.D10 U2.B-IB
+    SIDE: U1.A0 U3.VRX
+    AHEAD: U1.A1 U3.VRY
+    BUTTON: U1.D2 U3.SW
+    LEFTA: U2.A-OA M1.M1
+    LEFTB: U2.A-OB M1.M2
+    RIGHTA: U2.B-OA M2.M1
+    RIGHTB: U2.B-OB M2.M2
+    GND: BT1.V- BT2.V- U1.GND U2.GND U3.GND C1.-
+  code_from:
+    U1: joystick_car.ino
+  machine_from: joystick_car.yaml
+
 - id: hinged-box
   title: Box with a hinged lid
   level: 1

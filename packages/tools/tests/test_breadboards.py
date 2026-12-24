@@ -68,6 +68,7 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
         "robot-arm": 33,
         "robot-car": 21,
         "line-follower": 22,
+        "joystick-car": 20,
     }.get(example, 15)
 
 
