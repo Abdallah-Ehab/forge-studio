@@ -86,6 +86,8 @@ class ModelsConfig(BaseModel):
 
 
 def config_path() -> Path:
+    if own := os.environ.get("FORGE_CONFIG_DIR"):  # like all other settings; tests rely on it
+        return Path(own).expanduser() / "models.yaml"
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "forge" / "models.yaml"
 

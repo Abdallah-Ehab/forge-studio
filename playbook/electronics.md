@@ -63,6 +63,9 @@ use Serial to see what the code thinks, and look at the recorded signals. `seria
 switches, knobs and sensors for the start. For other boards, tell the user that the code is untested. A code run is never
 evidence for a gate.
 
+The user can run the same code live: **Live with code** in the Circuit tab, with buttons, knobs, displays and Serial while it runs. Tell
+them about it when the code works, and what to try. Forge has ready-made circuits for beginners, see `project_list_examples`.
+
 **Displays and sensors.** These parts answer the code on I2C or SPI:
 
 | Part | Id | On the bus |

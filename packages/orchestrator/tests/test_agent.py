@@ -322,7 +322,7 @@ async def test_stays_out_of_the_way_without_a_model(workspace: Workspace, monkey
         assert [e.type for e in store.events.read() if e.type in ("agent.status", "error")] == []
 
         # A model added later works from the next message on, without a restart.
-        path.parent.mkdir(parents=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("default: x\nmodels: {x: {provider: openai_compatible, model: m}}")
         store.events.append("user.message", {"text": "hi"}, "user")
         await until(lambda: states(store)[-1:] == ["idle"])
@@ -340,7 +340,7 @@ async def test_stays_out_of_the_way_without_a_model(workspace: Workspace, monkey
 
 async def test_a_broken_model_setup_shows_its_error(workspace: Workspace, store: ProjectStore) -> None:
     path = config_path()
-    path.parent.mkdir(parents=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("default: missing\nmodels: {}")
     task = asyncio.create_task(serve(workspace, limits=FAST))
     try:

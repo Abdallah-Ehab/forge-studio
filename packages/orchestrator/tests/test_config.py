@@ -2,7 +2,7 @@ from pathlib import Path
 
 import keyring
 import pytest
-from forge_orchestrator.config import ModelConfig, create_provider, load_config
+from forge_orchestrator.config import ModelConfig, config_path, create_provider, load_config
 from forge_orchestrator.llm import ProviderError
 from forge_orchestrator.providers._common import make_tool_call
 from forge_orchestrator.providers.openai_compatible import OpenAICompatibleProvider
@@ -86,3 +86,8 @@ def test_key_needs_https() -> None:
 @pytest.mark.parametrize("raw", ['{"a": ', "[1]", "nonsense"])
 def test_malformed_arguments_are_flagged(raw: str) -> None:
     assert make_tool_call("c", "t", raw).error
+
+
+def test_tests_never_read_the_users_own_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("FORGE_CONFIG_DIR", str(tmp_path))
+    assert config_path() == tmp_path / "models.yaml"
