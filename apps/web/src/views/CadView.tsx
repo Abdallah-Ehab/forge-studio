@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
-import { Assembling, AxisLine, Dimensions, Instances, picture, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
+import { Assembling, AxisLine, Dimensions, Instances, picture, Ruler, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { AddShape, GoOnByHand, StartByHand, useByHand } from '@/components/ByHand'
 import { ShareButton } from '@/components/ShareButton'
@@ -11,7 +11,7 @@ import { rememberAssembled, seenAssembled, useEffects, useMoment } from '@/lib/e
 import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints, Kinematics, metres, partBox, toScene, transformMatrix } from '@/lib/kinematics'
 import { axisLine, axisNow, base, jointOf, type Way } from '@/lib/joints'
 import { humanize } from '@/lib/labels'
-import type { Pointer } from '@/lib/spot'
+import { apart, type Pointer } from '@/lib/spot'
 import { exaggeration, newtons, readResult } from '@/lib/strength'
 import { saveFile } from '@/lib/save'
 import { fmtQuantity, sig, toBase } from '@/lib/units'
@@ -102,6 +102,11 @@ export default function CadView() {
   const [asking, setAsking] = useState(false)
   const spot = useUi((s) => s.spot)
   const mark = (at: Pointer | null) => { setAsking(!!at); useUi.getState().set({ spot: at }) }
+  /** Measuring: the last two places that were clicked. They stay on their parts when those move. */
+  const [ruler, setRuler] = useState<{ id: string; point: Vector3 }[] | null>(null)
+  // On a part that was made anew, the places may be in the air now.
+  useEffect(() => setRuler((r) => r && []), [view.partVersion])
+  useEffect(() => setRuler((r) => (r?.some((x) => !view.assembly?.instances.some((i) => i.id === x.id) && !view.parts[x.id]) ? [] : r)), [view.assembly, view.parts])
   /** Testing: clicks mark where a part is held and pushed. */
   const [setup, setSetup] = useState<Setup | null>(null)
   const [tested, setTested] = useState<Shown | null>(null)
@@ -197,7 +202,8 @@ export default function CadView() {
   }, [spot, assembly, place])
   // What isn't the real part now can't be asked about.
   const canPoint = !past && !previewed
-  const pick = (id: string, point: Vector3) => {
+  const pick = (id: string, point: Vector3, corner: Vector3 | null) => {
+    if (ruler) { setRuler([...(ruler.length === 2 ? [] : ruler), { id, point: corner ?? point }]); return }
     useUi.getState().select({ kind: 'instance', id })
     const part = assembly.instances.find((i) => i.id === id)?.part_id
     if (setup && !tested && canPoint && part) { setSetup(addPlace(setup, { partId: part, instanceId: id, point })); return }
@@ -233,6 +239,10 @@ export default function CadView() {
       ...(setup?.pushes ?? []).map((p, n) => ({ key: `p${n}`, at: on(p.at.instanceId, p.at.point), text: newtons(p) ? `${p.amount} ${p.unit}` : `Push ${n + 1}` })),
     ]
   }, [tested, setup, place])
+
+  const measured = useMemo(() => (ruler ?? []).filter((r) => homes.has(r.id)).map((r) => r.point.clone().applyMatrix4(place(r.id))), [ruler, homes, place])
+  const distance = measured.length === 2 ? apart(measured[0]!, measured[1]!) : null
+  const inMm = (v: number) => `${Math.round(v * 100) / 100} mm`
 
   const boxOf = (id: string): Box3 | null => {
     const i = assembly.instances.find((x) => x.id === id)
@@ -277,10 +287,12 @@ export default function CadView() {
           </>}
         </div>
         <button className={`btn ${dims ? 'btn-on' : ''}`} aria-pressed={dims} disabled={explode > 0 && !selected} title={explode > 0 && !selected ? 'Select a part to measure it while the parts are spread apart' : undefined} onClick={() => setDims(!dims)}>Dimensions</button>
+        <button className={`btn ${ruler ? 'btn-on' : ''}`} aria-pressed={!!ruler} title="Click two places to see how far they are apart"
+          onClick={() => { closeTest(); setPointing(false); mark(null); setRuler(ruler ? null : []) }}>Measure</button>
         <button className={`btn ${pointing ? 'btn-on' : ''}`} aria-pressed={pointing} disabled={!canPoint} title={canPoint ? 'Click a place on a part and tell the agent what to change there' : 'Go back to the real, live model first'}
-          onClick={() => { closeTest(); setPointing(!pointing); mark(null) }}>Point and ask</button>
+          onClick={() => { closeTest(); setRuler(null); setPointing(!pointing); mark(null) }}>Point and ask</button>
         <button className={`btn ${setup ? 'btn-on' : ''}`} aria-pressed={!!setup} disabled={!canPoint && !setup} title={canPoint ? 'Push on a part and see how it bends, and whether it breaks' : 'Go back to the real, live model first'}
-          onClick={() => { if (setup) closeTest(); else { setPointing(false); mark(null); setSetup(emptySetup) } }}>Test strength</button>
+          onClick={() => { if (setup) closeTest(); else { setPointing(false); setRuler(null); mark(null); setSetup(emptySetup) } }}>Test strength</button>
         {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
         {canPoint && <GoOnByHand kind="mechanical" />}
         {!past && <UndoButton />}
@@ -291,13 +303,15 @@ export default function CadView() {
         </div>
       </div>
       <div className="flex min-h-0 flex-1">
-      <div className={`relative min-w-0 flex-1 ${(pointing || (setup && !tested)) && canPoint ? 'cursor-crosshair' : ''}`} onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>
+      <div className={`relative min-w-0 flex-1 ${ruler || ((pointing || (setup && !tested)) && canPoint) ? 'cursor-crosshair' : ''}`} onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>
         <Stage3D bounds={shown} fitKey={fitKey} onMiss={() => { useUi.getState().select(null); mark(null) }} label="3D model of the assembly">
           <Instances instances={assembly.instances} parts={view.parts} versions={view.partVersion} groups={groups} tones={tones} clip={clip}
             fresh={view.fresh} place={place} onPick={pick} instead={tested ? { id: tested.instanceId, node: <BentPart result={tested.result} bend={bend} /> } : undefined} />
           {assembling && <Assembling key={assembling.n} order={order} offsets={offsets} joints={fastened} place={place} groups={groups} calm={effects === 'few'} begin={begin} onDone={stop} />}
           {!assembling && strengthMarks.map((m) => <SceneLabel key={m.key} at={m.at} text={m.text} tone={tested ? 'bad' : 'plain'} />)}
           {marked && !assembling && <SceneLabel tone="spot" at={marked} text="" />}
+          {!assembling && measured.map((at, n) => <SceneLabel key={`m${n}`} tone="spot" at={at} text="" />)}
+          {!assembling && distance && <Ruler ends={[measured[0]!, measured[1]!]} text={inMm(distance.far)} />}
           {axisEnds && <AxisLine ends={axisEnds} />}
           {dimBox && !assembling && <Dimensions box={dimBox} />}
           {explode === 0 && !assembling && overlaps.filter((x) => (posed ? x === posed : !poseText(x))).map((x) => (
@@ -305,6 +319,9 @@ export default function CadView() {
           ))}
         </Stage3D>
         {pointing && canPoint && !asking && <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the place on a part that you mean.</p>}
+        {ruler && <p role="status" aria-label="Measured" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">
+          {distance ? <><strong>{inMm(distance.far)}</strong> apart. {(['X', 'Y', 'Z'] as const).map((k, i) => `${k} ${inMm(distance.along[i]!)}`).join(', ')}{explode > 0 && '. The parts are spread apart now.'}</>
+            : measured.length ? 'Now click the second place.' : 'Click the first place. Near a corner, the corner is taken.'}</p>}
         {asking && spot && canPoint && <SpotCard at={spot} canDrill={byHand.open} onClose={() => { mark(null); setPointing(false) }} />}
         {previewed && <PreviewNote name={previewed.part.name} title={previewed.variant.title} />}
         <ul aria-label="Parts" className="absolute top-3 left-3 max-h-[70%] overflow-y-auto text-sm">

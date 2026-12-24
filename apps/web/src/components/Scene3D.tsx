@@ -9,7 +9,7 @@ import { clamp01, easeOut, useEffects } from '@/lib/effects'
 import { finishOf } from '@/lib/finish'
 import { useGlb } from '@/lib/glb'
 import { partBox } from '@/lib/kinematics'
-import { firstVisible } from '@/lib/spot'
+import { cornerNear, firstVisible } from '@/lib/spot'
 import { sig } from '@/lib/units'
 import { useStudio } from '@/state/studio'
 import type { Part, PartInstance } from '@/types/forge'
@@ -384,13 +384,14 @@ export type Groups = RefObject<Map<string, Group>>
 export function Instances({ instances, parts, versions, groups, tones, clip, fresh, onPick, place, instead }: {
   instances: PartInstance[]; parts: Record<string, Part>; versions: Record<string, number>; groups: Groups
   tones: Map<string, Tone>; clip: Plane | null; fresh: Record<string, number>
-  /** `point` is where it was clicked, in the part's own frame. */
-  onPick?: (id: string, point: Vector3) => void
+  /** `point` is where it was clicked, in the part's own frame, and `corner` is a corner next to it. */
+  onPick?: (id: string, point: Vector3, corner: Vector3 | null) => void
   place: (id: string) => Matrix4
   /** Something else to draw in the place of one part. The others are then only hinted at. */
   instead?: { id: string; node: ReactNode }
 }) {
   const invalidate = useThree((s) => s.invalidate)
+  const size = useThree((s) => s.size)
   useEffect(() => {
     for (const [id, g] of groups.current) { g.matrix.copy(place(id)); g.matrixWorldNeedsUpdate = true }
     invalidate()
@@ -405,7 +406,9 @@ export function Instances({ instances, parts, versions, groups, tones, clip, fre
           if (e.delta >= 5) return
           e.stopPropagation()
           const hit = firstVisible(e.intersections, clip) // a click passes through what is cut away
-          if (hit) onPick(hit.instanceId, hit.group.worldToLocal(hit.point.clone()))
+          if (!hit) return
+          const corner = cornerNear(hit.hit, e.camera, size, clip)
+          onPick(hit.instanceId, hit.group.worldToLocal(hit.point.clone()), corner && hit.group.worldToLocal(corner))
         })}>
         {instead?.id === i.id ? instead.node
           : <PartMesh part={part} version={versions[i.part_id] ?? 0} tone={tones.get(i.id) ?? 'none'} clip={clip} fresh={fresh[`inst:${i.id}`]} ghost={!!instead} />}
@@ -443,6 +446,14 @@ export function SceneLabel({ at, text, tone = 'plain' }: { at: Vector3; text: st
 /** The axis of a joint. It's drawn through the parts, because most of it lies inside of them. */
 export function AxisLine({ ends }: { ends: [Vector3, Vector3] }) {
   return <Line points={ends} color="#ffd166" lineWidth={2} dashed dashSize={ends[0].distanceTo(ends[1]) / 30} gapSize={ends[0].distanceTo(ends[1]) / 60} depthTest={false} renderOrder={10} />
+}
+
+/** From one measured place to the other. */
+export function Ruler({ ends, text }: { ends: [Vector3, Vector3]; text: string }) {
+  return <>
+    <Line points={ends} color="#ffd166" lineWidth={2} depthTest={false} renderOrder={10} />
+    <SceneLabel at={ends[0].clone().lerp(ends[1], 0.5)} text={text} />
+  </>
 }
 
 /** Overall width, depth and height of a box, drawn along its edges like on a drawing. */
