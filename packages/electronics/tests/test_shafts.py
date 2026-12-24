@@ -180,3 +180,18 @@ def test_parts_that_cannot_turn_a_joint_say_so() -> None:
     c = powered("pololu-1101")
     with pytest.raises(ValidationFailed, match="PS1"):
         LiveCircuit(c, {}, [], [ShaftMotor("PS1", 0)], [0.0], joint())
+
+
+def test_a_joint_that_starts_on_its_stop_and_one_that_runs_into_it() -> None:
+    held = joint(load=-0.05, high=0.0)  # pushed against it from the first moment
+    with LiveCircuit(powered("pololu-994"), {}, [], [ShaftMotor("M1", 0)], [0.0], held) as live:
+        run(live, 0.02, held)
+        assert live.shafts.x == [0.0] and not live.shafts.hits
+    ahead = joint(1e-6, high=20.0)
+    with LiveCircuit(powered("pololu-994"), {}, [], [ShaftMotor("M1", 0)], [0.0], ahead) as live:
+        hits = []
+        while live.t < 2.5:
+            run(live, live.t + 0.0025, ahead)
+            hits += live.shafts.hits
+        full = param("pololu-994", "no_load_speed", "rad/s")
+        assert len(hits) == 1 and hits[0][2] == pytest.approx(full, rel=5e-3)

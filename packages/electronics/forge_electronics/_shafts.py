@@ -211,9 +211,8 @@ class Shafts:
         self.t = 0.0
         self.rubbed = self.stopped = 0.0  # J
         self.hits: list[list[float]] = []  # time, joint, speed that it hit its end stop with
-        self._came = [0.0] * len(
-            self.x
-        )  # the speed at the first touch, as the stop may brake it over two steps
+        self._hit = [False] * len(self.x)  # touching its end stop now
+        self._came = [0.0] * len(self.x)  # speed at the first touch; the stop may brake it over two steps
         self.frozen(job["frozen"])
 
     def frozen(self, now: dict[str, Any]) -> None:
