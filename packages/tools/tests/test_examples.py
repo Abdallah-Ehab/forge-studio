@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from forge_core.errors import NotFound
+from forge_core.errors import GateLocked, NotFound
 from forge_core.store import Workspace
 from forge_tools import ToolContext, call_tool
 from forge_tools.examples import _examples
@@ -117,3 +117,19 @@ def test_the_ring_follows_the_knob(tmp_path: Path) -> None:
     assert _seen(started, out, 0.1)["DS1"].split()[0] == "#FF3C00"
     assert _seen(started, out, 0.4)["DS1"].split()[10] == "#FF3C00"
     assert _seen(started, out, 0.7)["DS1"].split()[10] == "#00C83C"
+
+
+def test_a_machine_comes_with_its_parts_and_approves_nothing(tmp_path: Path) -> None:
+    started = Started(tmp_path, "sliding-gate")
+    assert started.project["approved_gates"] == {} and started.project["stage"] == "INTAKE"
+    machine = started.call("machine_get")
+    assert [m["works"] for m in machine["motors"]] == [True] and len(machine["links"]) == 2
+    high = [
+        {"control": "U1.D9", "value": {"level": "high"}},
+        {"control": "U1.D10", "value": {"level": "low"}},
+    ]
+    out = started.call("machine_run", use_code=False, length={"value": 0.5, "unit": "s"}, before=high)
+    assert next(j for j in out["joints"] if j["joint_id"] == "slide")["end"]["value"] > 20
+    # Its parts are there to try. Changing them is designing, and that still needs the user's approval.
+    with pytest.raises(GateLocked):
+        started.call("cad_update_part", part_id="gate", name="Another gate")

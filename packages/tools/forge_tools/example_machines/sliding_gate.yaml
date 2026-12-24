@@ -1,0 +1,78 @@
+# Tool calls that build the machine, in order. Z is up, and the gate slides along X. The pinion has a pitch diameter
+# of 16 mm. The rack is drawn as a plain bar, and the motor's case is only its size.
+- cad_create_part:
+    part_id: base
+    name: Base with guides
+    material: pla
+    script: |
+      from build123d import Box, Pos
+      def build():
+          floor = Pos(60, 0, -2.5) * Box(300, 60, 5)
+          guides = [Pos(60, y, 4) * Box(300, 4, 8) for y in (-6, 6)]
+          posts = [Pos(x, 0, 45) * Box(8, 16, 90) for x in (-72, 192)]
+          return floor + guides + posts
+- cad_create_part:
+    part_id: gate
+    name: Gate with rack
+    material: pla
+    script: |
+      from build123d import Box, Pos
+      def build():
+          return Pos(0, 0, 41) * Box(120, 5, 80) + Pos(0, 7, 31) * Box(120, 10, 5)
+- cad_create_part:
+    part_id: pinion
+    name: Pinion
+    material: pla
+    script: |
+      from build123d import Cylinder
+      def build():
+          return Cylinder(8, 8) - Cylinder(1.5, 8)
+- cad_create_part:
+    part_id: gearmotor
+    name: Gearmotor
+    mass: {value: 10, unit: g}
+    component_id: pololu-994
+    script: |
+      from build123d import Box, Pos, Cylinder
+      def build():
+          return Pos(0, 0, 18) * Box(12, 10, 26) + Pos(0, 0, 0) * Cylinder(1.5, 10)
+- assembly_add_part: {id: base, part_id: base}
+- assembly_add_part: {id: gate, part_id: gate}
+- assembly_add_part:
+    id: pinion
+    part_id: pinion
+    transform: &shaft {translation: {value: [60, 7, 20.5], unit: mm}, rotation: [0.70710678, -0.70710678, 0, 0]}
+- assembly_add_part:
+    id: gearmotor
+    part_id: gearmotor
+    transform: {<<: *shaft, translation: {value: [60, 11, 20.5], unit: mm}}
+- assembly_add_joint: {id: floor, kind: fixed, child: base}
+- assembly_add_joint: {id: mount, kind: fixed, parent: base, child: gearmotor}
+- assembly_add_joint:
+    id: slide
+    kind: prismatic
+    parent: base
+    child: gate
+    axis: [1, 0, 0]
+    limits: {lower: {value: 0, unit: mm}, upper: {value: 120, unit: mm}}
+    friction: {value: 0.5, unit: N}
+- assembly_add_joint:
+    id: turn
+    kind: revolute
+    parent: base
+    child: pinion
+    axis: [0, 1, 0]
+    origin: {value: [60, 7, 20.5], unit: mm}
+    friction: {value: 1, unit: mN*m}
+- assembly_add_joint:
+    id: rack
+    kind: screw
+    driver_joint_id: turn
+    driven_joint_id: slide
+    lead: {value: 50.2654825, unit: mm}  # pi x 16 mm: the way of the gate for one turn of the pinion
+    efficiency: 0.9
+- assembly_set_actuator: {id: gate-motor, joint_id: turn, kind: dc_brushed, component_id: pololu-994, circuit_ref: M1}
+- machine_link:
+    links:
+      - {kind: switch, ref: SW2, joint_id: slide, pressed: above, at: {value: 115, unit: mm}}
+      - {kind: switch, ref: SW3, joint_id: slide, pressed: below, at: {value: 5, unit: mm}}

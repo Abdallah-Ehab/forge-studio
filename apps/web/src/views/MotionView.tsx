@@ -33,6 +33,9 @@ function MotionModes() {
 export default function MotionView() {
   const live = useUi((s) => s.motionLive)
   const replaying = useStudio((s) => s.replay !== null)
+  // Without any recording, a machine that can move is the better thing to show.
+  const machine = useStudio((s) => !!s.live.assembly?.actuators.length && !Object.values(s.live.runs).some((r) => r.run.kind === 'mujoco' || r.run.kind === 'cosim'))
+  useEffect(() => { if (live === null && machine && !replaying) useUi.getState().set({ motionLive: true }) }, [live, machine, replaying])
   return live && !replaying ? <MachineView modes={<MotionModes />} /> : <Recordings modes={replaying ? null : <MotionModes />} />
 }
 

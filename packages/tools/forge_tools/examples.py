@@ -1,8 +1,9 @@
-"""Ready-made circuits with code, to start from without any AI. They arrive as the user's draft, so nothing is
-approved or proven by them."""
+"""Ready-made circuits with code, some with the 3D parts that they move, to start from without any AI. The
+circuit arrives as the user's draft, and nothing is approved or proven by them."""
 
 import functools
 from pathlib import Path
+from typing import Any
 
 import yaml
 from forge_core.errors import NotFound
@@ -15,10 +16,11 @@ from pydantic import Field
 
 from forge_tools.bench import start_draft
 from forge_tools.firmware import code_path
-from forge_tools.registry import ToolContext, tool
+from forge_tools.registry import ToolContext, get_tool, tool
 
 _FILE = Path(__file__).with_name("examples.yaml")
 _CODE = Path(__file__).with_name("example_code")
+_MACHINES = Path(__file__).with_name("example_machines")
 
 
 class _Part(Model):
@@ -38,6 +40,7 @@ class _Example(Model):
     nets: dict[str, str]
     code: dict[Ref, str] = Field(default_factory=dict)
     code_from: dict[Ref, str] = Field(default_factory=dict, description="Files for longer sketches")
+    machine_from: str | None = Field(default=None, description="File with the calls that build its 3D parts")
 
 
 @functools.cache
@@ -47,6 +50,13 @@ def _examples() -> dict[str, _Example]:
     for e in found:
         e.code |= {ref: _CODE.joinpath(name).read_text(encoding="utf-8") for ref, name in e.code_from.items()}
     return {e.id: e for e in found}
+
+
+def find_example(example_id: str) -> _Example:
+    found = _examples().get(example_id)
+    if found is None:
+        raise NotFound(f"no example {example_id!r}", {"known": list(_examples())})
+    return found
 
 
 def build(example: _Example) -> Circuit:
@@ -62,12 +72,29 @@ def build(example: _Example) -> Circuit:
     return Circuit.model_validate(circuit.model_dump())
 
 
+def build_machine(ctx: ToolContext, example: _Example) -> None:
+    """Make the 3D parts, joints and links of an example in its new project. The calls come from Forge's own
+    file, never from the caller. That is why they may come before the gates: nobody designs anything here, and
+    the same tools still wait for the user's approval when somebody wants to change the parts."""
+    if example.machine_from is None:
+        return
+    calls: list[dict[str, Any]] = yaml.safe_load(
+        _MACHINES.joinpath(example.machine_from).read_text(encoding="utf-8")
+    )
+    for call in calls:
+        for name, args in call.items():
+            ctx.check_cancelled()
+            spec = get_tool(name)
+            spec.fn(ctx, spec.input_model.model_validate(args))
+
+
 class ExampleOut(Model):
     id: Id
     title: str
     level: int = Field(description="1 easy, 2 with code, 3 with motors")
     summary: str
     has_code: bool
+    has_machine: bool = Field(description="With 3D parts that the circuit moves")
 
 
 class NoArgs(Model):
@@ -91,7 +118,14 @@ def project_list_examples(ctx: ToolContext, inp: NoArgs) -> ExampleListOut:
     are for learning and trying things out."""
     return ExampleListOut(
         examples=[
-            ExampleOut(id=e.id, title=e.title, level=e.level, summary=e.summary, has_code=bool(e.code))
+            ExampleOut(
+                id=e.id,
+                title=e.title,
+                level=e.level,
+                summary=e.summary,
+                has_code=bool(e.code),
+                has_machine=e.machine_from is not None,
+            )  # fmt: skip
             for e in _examples().values()
         ]
     )
@@ -115,11 +149,10 @@ class ExampleProjectOut(Model):
 )
 def project_start_example(ctx: ToolContext, inp: StartExampleIn) -> ExampleProjectOut:
     """Create a new project from a ready-made example of project_list_examples. Its circuit is put in the
-    user's draft and its code in the Code tab, so they can try and change it at once. It approves nothing: to
-    make a design of it, go through the stages as usual."""
-    example = _examples().get(inp.example_id)
-    if example is None:
-        raise NotFound(f"no example {inp.example_id!r}", {"known": list(_examples())})
+    user's draft and its code in the Code tab, so they can try and change it at once. If it has a machine, its
+    3D parts and joints are there too, for machine_run and the live view. It approves nothing: to make a
+    design of it, go through the stages as usual."""
+    example = find_example(inp.example_id)
     tips = "\n".join(f"- {tip}" for tip in example.tips)
     store = ctx.workspace.create(
         inp.name or example.title, f"{example.summary}\n\nTry this:\n{tips}", ctx.actor
@@ -130,4 +163,5 @@ def project_start_example(ctx: ToolContext, inp: StartExampleIn) -> ExampleProje
         store.artifact_path("firmware", ref, "x")  # makes the folder
         write_text_atomic(code_path(store, ref), code)
         ctx.emit("firmware.changed", FirmwareChanged(ref=ref, exists=True))
+    build_machine(ctx, example)
     return ExampleProjectOut(project=store.load_project())

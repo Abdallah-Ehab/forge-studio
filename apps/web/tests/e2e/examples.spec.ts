@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(13)
+  await expect(list.getByRole('button')).toHaveCount(14)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -228,6 +228,21 @@ test.describe('live code', () => {
     await page.getByRole('button', { name: 'Stop live' }).click()
     await expect(panel).toHaveCount(0)
     await expect(page.getByTestId('bench')).toBeVisible()
+  })
+
+  test('a whole machine opens, ready to run', async ({ page }) => {
+    await page.goto(BASE)
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Sliding gate/ }).click()
+    const machine = page.getByTestId('machine')
+    await expect(machine).toBeVisible({ timeout: 40_000 })
+    await page.getByRole('button', { name: 'Start' }).click()
+    await expect(page.getByTestId('live-serial')).toContainText('ready', { timeout: 40_000 })
+    await page.getByRole('switch', { name: /SW1/ }).click()
+    await expect(page.getByTestId('live-serial')).toContainText('opening', { timeout: 40_000 })
+    // Opened again later, it still shows the machine rather than an empty list of recordings.
+    await page.reload()
+    await openTab(page, 'Motion sim')
+    await expect(machine).toBeVisible()
   })
 
   /** Starts an example live. Returns the panel of the running code. */

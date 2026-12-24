@@ -5,7 +5,7 @@ import { api, openProject } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import type { Project } from '@/types/forge'
 
-interface Example { id: string; title: string; level: 1 | 2 | 3; summary: string; has_code: boolean }
+interface Example { id: string; title: string; level: 1 | 2 | 3; summary: string; has_code: boolean; has_machine: boolean }
 const LEVEL = { 1: 'Easy', 2: 'With code', 3: 'With motors' }
 
 /** Small circuits that are ready to try, for somebody without an idea yet or without an AI. */
@@ -15,17 +15,17 @@ function Examples({ onOpen }: { onOpen: (id: string) => void }) {
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { api.examples().then((x) => setList(x as Example[]), () => undefined) }, [])
   if (!list.length) return null
-  const start = async (id: string) => {
+  const start = async ({ id, has_machine }: Example) => {
     setBusy(id)
-    try { onOpen((await api.startExample(id)).id); useUi.getState().set({ tab: 'circuit' }) } catch (e) { setError(errorText(e, 'The example wasn’t opened.')); setBusy(null) }
+    try { onOpen((await api.startExample(id)).id); useUi.getState().set(has_machine ? { tab: 'motion', motionLive: true, follow: false } : { tab: 'circuit' }) } catch (e) { setError(errorText(e, 'The example wasn’t opened.')); setBusy(null) }
   }
   return (
     <section aria-label="Examples" className="mt-10">
-      <h2 className="text-lg font-semibold">Or try a ready-made circuit</h2>
+      <h2 className="text-lg font-semibold">Or try something ready-made</h2>
       <ul className="mt-3 grid gap-2 sm:grid-cols-2">
         {list.map((x) => (
-          <li key={x.id}><button type="button" disabled={!!busy} onClick={() => void start(x.id)} className="flex h-full w-full flex-col rounded border border-edge bg-panel px-3.5 py-2.5 text-left hover:border-beam">
-            <span className="flex w-full items-baseline justify-between gap-3"><b className="font-semibold">{x.title}</b><span className="shrink-0 text-xs text-soft">{LEVEL[x.level]}</span></span>
+          <li key={x.id}><button type="button" disabled={!!busy} onClick={() => void start(x)} className="flex h-full w-full flex-col rounded border border-edge bg-panel px-3.5 py-2.5 text-left hover:border-beam">
+            <span className="flex w-full items-baseline justify-between gap-3"><b className="font-semibold">{x.title}</b><span className="shrink-0 text-xs text-soft">{busy === x.id ? (x.has_machine ? 'Making the 3D parts…' : 'Opening…') : x.has_machine ? 'A whole machine' : LEVEL[x.level]}</span></span>
             <span className="mt-0.5 block text-sm text-soft">{x.summary}</span></button></li>
         ))}
       </ul>

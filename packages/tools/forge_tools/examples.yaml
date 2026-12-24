@@ -479,3 +479,36 @@
     GND: PS1.V- DS1.GND U1.GND U2.GND
   code_from:
     U1: colour_ring.ino
+
+- id: sliding-gate
+  title: Sliding gate
+  level: 3
+  summary: A whole machine. A motor moves a gate, two end switches tell the code where it is, and a button opens and closes it.
+  tips:
+    - Press Start in the Motion sim tab and hold the button SW1 for a moment. The gate opens, and its end switch stops it.
+    - Press SW1 while the gate moves. It stops, and the next press moves it again.
+    - Remove the link of SW2 and open the gate. Now nothing stops the motor, so watch its current at the end.
+    - Change SPEED in the Code tab, for example to 120, and compare how long the gate needs.
+    - Look at the parts in the 3D model tab. To change the design itself, go through the stages with your approval.
+  parts:
+    PS1: {part: generic-dc-source, at: [-20, 12], set: {output_voltage: 6 V, max_current: 3 A}}
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: pololu-drv8833-carrier, at: [24, 2]}
+    M1: {part: pololu-994, at: [42, 2]}
+    C1: {part: capacitor-electrolytic-generic, value: 100 uF, at: [24, 16]}
+    SW1: {part: pushbutton-generic, at: [-20, -10]}
+    SW2: {part: omron-ss-5gl, at: [-20, -4]}
+    SW3: {part: omron-ss-5gl, at: [-20, 4]}
+  nets:
+    VM: PS1.V+ U2.VIN C1.+
+    MA: U2.AOUT1 M1.M1
+    MB: U2.AOUT2 M1.M2
+    OPEN: U1.D9 U2.AIN1
+    CLOSE: U1.D10 U2.AIN2
+    BUTTON: U1.D2 SW1.1
+    IS_OPEN: U1.D3 SW2.NO
+    IS_CLOSED: U1.D4 SW3.NO
+    GND: PS1.V- U1.GND U2.GND C1.- SW1.2 SW2.COM SW3.COM
+  code_from:
+    U1: sliding_gate.ino
+  machine_from: sliding_gate.yaml

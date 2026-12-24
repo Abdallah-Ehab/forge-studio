@@ -46,22 +46,22 @@ interface UiState {
   spiceRun: string | null
   motionRun: string | null
   compareRun: string | null
-  /** The motion tab: the machine that runs live, instead of recorded runs. */
-  motionLive: boolean
+  /** The motion tab: the machine that runs live, instead of recorded runs. Null until something decides it. */
+  motionLive: boolean | null
   focusProposal: string | null
   /** Scope channels the user picked, or null for the defaults. Shared by runs, so before and after compare directly. */
   scope: { volts: Trace[]; amps: Trace[] } | null
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'motionLive' | 'focusProposal' | 'tab' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'liveCode' | 'spiceRun' | 'motionRun' | 'compareRun' | 'motionLive' | 'focusProposal' | 'tab' | 'follow' | 'scope'>>) => void
   openRun: (run: SimRun) => void
   showSpot: (s: Spot) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null, motionLive: false,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, liveCode: null, spiceRun: null, motionRun: null, compareRun: null, motionLive: null,
   focusProposal: null, scope: null,
 }
 

@@ -55,7 +55,7 @@ If another program uses port 8765, choose a different one, such as `uv run forge
 in the addresses below.
 
 You don't need an AI to begin. The start page has ready-made circuits: a first light, a lamp with a knob, a traffic light with code, motors,
-and a weather station with a display. Each one opens as your own draft with a list of things to try.
+a weather station with a display, and a sliding gate that moves in 3D. Each one opens as your own draft with a list of things to try.
 
 ## 3. Connect an agent
 
