@@ -347,6 +347,20 @@
     "exports": {
       "$ref": "#/$defs/PartExports"
     },
+    "file": {
+      "anyOf": [
+        {
+          "description": "Path relative to the project folder",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The user's own STEP model or SVG drawing, if it is made from one",
+      "title": "File"
+    },
     "generator": {
       "anyOf": [
         {
@@ -473,6 +487,7 @@
     "name",
     "script_path",
     "generator",
+    "file",
     "component_id",
     "parameters",
     "material",

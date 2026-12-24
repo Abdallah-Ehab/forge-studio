@@ -7,6 +7,7 @@ from forge_core.schemas import Gate, Id, Model, Params, Part, Stage
 from forge_core.store import ProjectStore
 from forge_core.workflow import SEGMENTS, check_window, segment_index
 from forge_mechanical.dimensions import Dimension, checked, generator_dimensions, script_dimensions
+from forge_mechanical.imported import SCRIPTS, file_kind
 from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field
 
@@ -72,6 +73,8 @@ def _read(store: ProjectStore, part: Part) -> tuple[list[Dimension], str | None,
     """The dimensions, why they are fixed, and notes."""
     if part.generator in GENERATORS:
         found, unknown = generator_dimensions(part.generator, part.parameters), []
+    elif part.file:
+        found, unknown = script_dimensions(SCRIPTS[file_kind(part.file)], part.parameters)
     elif part.script_path and (path := store.resolve(part.script_path)).exists():
         found, unknown = script_dimensions(path.read_text(), part.parameters)
     else:

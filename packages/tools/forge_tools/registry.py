@@ -35,6 +35,7 @@ TOOL_MODULES = (
     "physics",
     "guide",
     "handmade",
+    "ownfiles",
     "outputs",
     "bench",
     "whatif",

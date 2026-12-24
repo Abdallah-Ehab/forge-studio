@@ -318,6 +318,8 @@ export interface Part {
   script_path: string | null;
   /** Standard-library generator, if one made it */
   generator: string | null;
+  /** The user's own STEP model or SVG drawing, if it is made from one */
+  file: string | null;
   /** Parts-library component, for bought parts */
   component_id: string | null;
   parameters: Record<string, Quantity | boolean | number | string>;

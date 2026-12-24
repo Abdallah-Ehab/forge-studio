@@ -523,6 +523,9 @@ class Part(Model):
     name: str
     script_path: RelPath | None = None
     generator: str | None = Field(default=None, description="Standard-library generator, if one made it")
+    file: RelPath | None = Field(
+        default=None, description="The user's own STEP model or SVG drawing, if it is made from one"
+    )
     component_id: Id | None = Field(default=None, description="Parts-library component, for bought parts")
     parameters: Params = Field(default_factory=dict)
     material: str | None = None

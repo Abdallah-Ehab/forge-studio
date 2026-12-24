@@ -135,10 +135,11 @@ def run_script(
     params: Params | None = None,
     limits: SandboxLimits | None = None,
     cancelled: Callable[[], bool] = lambda: False,
+    file: Path | None = None,
 ) -> ScriptResult:
-    """Check the script, run it isolated and return the shape it built."""
+    """Check the script, run it isolated and return the shape it built. It can read `file` as /job/input."""
     check_script(source)
-    return _run_isolated(source, plain_params(params or {}), limits or SandboxLimits(), cancelled)
+    return _run_isolated(source, plain_params(params or {}), limits or SandboxLimits(), cancelled, file)
 
 
 def isolation(bwrap: str) -> list[str]:
@@ -162,7 +163,7 @@ def isolation(bwrap: str) -> list[str]:
     ]
 
 
-def _command(bwrap: str, job: Path, brep: Path, report: Path) -> list[str]:
+def _command(bwrap: str, job: Path, brep: Path, report: Path, file: Path | None) -> list[str]:
     runner = Path(__file__).with_name("_sandbox_runner.py")
     package = Path(__file__).parent
     # The base interpreter is used directly: a virtual environment's python is a chain of symlinks.
@@ -177,6 +178,7 @@ def _command(bwrap: str, job: Path, brep: Path, report: Path) -> list[str]:
         *("--ro-bind", str(package), "/forge/forge_mechanical"),
         *("--ro-bind", str(runner), "/job/runner.py"),
         *("--ro-bind", str(job), "/job/job.json"),
+        *(("--ro-bind", str(file.resolve()), "/job/input") if file else ()),
         *("--bind", str(brep), "/job/out.brep"),
         *("--bind", str(report), "/job/report.json"),
         *("--chdir", "/tmp"),
@@ -190,7 +192,11 @@ def _command(bwrap: str, job: Path, brep: Path, report: Path) -> list[str]:
 
 
 def _run_isolated(
-    source: str, params: dict[str, Any], limits: SandboxLimits, cancelled: Callable[[], bool]
+    source: str,
+    params: dict[str, Any],
+    limits: SandboxLimits,
+    cancelled: Callable[[], bool],
+    file: Path | None = None,
 ) -> ScriptResult:
     """Run without the import check. Only tests call this directly, to prove the isolation holds alone."""
     bwrap = bwrap_path()
@@ -215,7 +221,7 @@ def _run_isolated(
         start = time.monotonic()
         with log.open("wb") as sink:
             process = subprocess.Popen(
-                _command(bwrap, job, brep, report),
+                _command(bwrap, job, brep, report, file),
                 stdin=subprocess.DEVNULL,
                 stdout=sink,
                 stderr=subprocess.STDOUT,

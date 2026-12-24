@@ -59,6 +59,7 @@ from forge_mechanical.geometry import (
     write_step,
     write_stl,
 )
+from forge_mechanical.imported import open_file
 from forge_mechanical.library import GeneratorInfo, generate, list_generators
 from forge_mechanical.render import Axis, Body, View, render_views
 from forge_mechanical.report import GeometryReport, geometry_report
@@ -106,6 +107,10 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
         data["whole"] = part_data(store, store.load_part(part.piece.of))
     else:
         del data["piece"]
+    if part.file:
+        data["file"] = hashlib.sha256(store.resolve(part.file).read_bytes()).hexdigest()
+    else:
+        del data["file"]
     if part.script_path:
         data["script"] = hashlib.sha256(store.resolve(part.script_path).read_bytes()).hexdigest()
     return data
@@ -141,6 +146,7 @@ class PartSource(Model):
 
     generator: str | None = None
     script: str | None = None
+    file: RelPath | None = None
     parameters: Params = Field(default_factory=dict)
     material: str | None = None
     mass: Mass | None = None
@@ -161,7 +167,7 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     """Build and measure a part without saving anything."""
     generator, script, parameters = source.generator, source.script, source.parameters
     material, mass = source.material, source.mass
-    if [generator, script, source.piece].count(None) != 2:
+    if [generator, script, source.file, source.piece].count(None) != 3:
         raise ValidationFailed("give exactly one of generator and script")
     notes: list[str] = []
     if piece := source.piece:
@@ -174,6 +180,9 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
         material = material or entry.default_material
         if entry.simplified:
             notes.append(f"Simplified geometry: {entry.simplified}.")
+    elif source.file:
+        shape, parameters = open_file(ctx.project.resolve(source.file), parameters, lambda: ctx.cancelled)
+        material = material or "pla"
     else:
         shape = run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
         material = material or "pla"
@@ -213,6 +222,7 @@ def build_part(
         name=name,
         script_path=script_path,
         generator=source.generator,
+        file=source.file,
         component_id=component_id,
         parameters=source.parameters,
         material=source.material,
@@ -359,24 +369,25 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
     """What the part is made from after the change."""
     if inp.generator and inp.script:
         raise ValidationFailed("give at most one of generator and script")
-    generator, script = old.generator, None
+    generator, script, file = old.generator, None, old.file
     if old.script_path:
         script = store.resolve(old.script_path).read_text()
     if inp.generator:
-        generator, script = inp.generator, None
+        generator, script, file = inp.generator, None, None
     elif inp.script:
-        generator, script = None, inp.script
+        generator, script, file = None, inp.script, None
     # Another generator has other parameters, so the old ones only carry over if the source stays.
-    keep = old.parameters if generator == old.generator else {}
+    keep = old.parameters if generator == old.generator and file == old.file else {}
     return PartSource(
         generator=generator,
         script=script,
+        file=file,
         parameters={**keep, **inp.parameters},
         material=inp.material or old.material,
         mass=inp.mass or given_mass(store, old),
         holes=old.holes,
         snaps=old.snaps,
-        piece=None if generator or script else old.piece,
+        piece=None if generator or script or file else old.piece,
     )
 
 
