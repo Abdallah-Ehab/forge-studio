@@ -479,6 +479,16 @@ class PartHole(Model):
     end: LengthVec3
 
 
+class PartSnap(Model):
+    """A flat outline, swept sideways, that a snap-fit adds to a part or cuts out of it. In the coordinates of
+    the part."""
+
+    fastening: Id
+    add: bool = Field(description="A hook that is added, or else a slot that is cut")
+    outline: Annotated[list[LengthVec3], Field(min_length=3)]
+    sweep: LengthVec3 = Field(description="From the outline to its copy on the other side")
+
+
 class Piece(Model):
     """Which slice of another part this part is. Both have the same coordinates."""
 
@@ -503,7 +513,7 @@ class Spot(Model):
     normal: Vec3 = Field(description="Direction out of the material")
     diameter: Length | None = None
     thickness: Length | None = Field(default=None, description="Material straight behind a flat face")
-    joint: Id | None = Field(default=None, description="The joint that cut this hole")
+    joint: Id | None = Field(default=None, description="The joint that made this hole, hook or slot")
 
 
 class Part(Model):
@@ -519,6 +529,9 @@ class Part(Model):
     inertia: Inertia | None = None
     bounding_box: BoundingBox | None = None
     holes: list[PartHole] = Field(default_factory=list, description="Cut after the part is built")
+    snaps: list[PartSnap] = Field(
+        default_factory=list, description="Hooks and slots of snap-fits, made after the holes"
+    )
     piece: Piece | None = Field(default=None, description="Set if it is cut from another part")
     exports: PartExports = Field(default_factory=PartExports)
 
@@ -813,6 +826,12 @@ class MaterialProfile(_Profile):
     max_overhang: Quantity = Field(
         description="Steepest overhang that prints without support; 0 deg is a wall, 90 deg a ceiling"
     )
+    yield_strain: Quantity | None = Field(
+        default=None,
+        description="In %: how far a printed test piece stretches before it stays bent, along its layers. "
+        "Snap-fits need it. None if not known",
+    )
+    yield_strain_source: str = Field(default="", description="Where that number comes from")
 
     @model_validator(mode="after")
     def _ranges(self) -> Self:
@@ -825,6 +844,9 @@ class MaterialProfile(_Profile):
             raise ValueError("max_overhang must be an angle above 0 and up to 90 deg")
         if self.shrinkage and not (self.shrinkage.is_compatible("%") and 0 <= self.shrinkage.m_as("%") < 20):
             raise ValueError("shrinkage must be between 0 and 20 %")
+        stretch = self.yield_strain
+        if stretch and not (stretch.is_compatible("%") and 0 < stretch.m_as("%") <= 100):
+            raise ValueError("yield_strain must be above 0 and up to 100 %")
         return self
 
 

@@ -23,6 +23,7 @@ from forge_core.schemas import (
     PartExports,
     PartHole,
     PartInstance,
+    PartSnap,
     Piece,
     RelPath,
     Stage,
@@ -62,6 +63,7 @@ from forge_mechanical.library import GeneratorInfo, generate, list_generators
 from forge_mechanical.render import Axis, Body, View, render_views
 from forge_mechanical.report import GeometryReport, geometry_report
 from forge_mechanical.sandbox import run_script
+from forge_mechanical.snaps import shape_snaps
 from forge_mechanical.splitting import slab
 from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field, FiniteFloat
@@ -98,6 +100,8 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
     data = part.model_dump(mode="json", exclude={"exports", "name"})
     if not part.holes:  # as before parts could have them, so that older evidence stays valid
         del data["holes"]
+    if not part.snaps:
+        del data["snaps"]
     if part.piece:
         data["whole"] = part_data(store, store.load_part(part.piece.of))
     else:
@@ -141,6 +145,7 @@ class PartSource(Model):
     material: str | None = None
     mass: Mass | None = None
     holes: list[PartHole] = Field(default_factory=list)
+    snaps: list[PartSnap] = Field(default_factory=list)
     piece: Piece | None = Field(default=None, description="Cut from another part, instead of made")
 
 
@@ -172,7 +177,7 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     else:
         shape = run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
         material = material or "pla"
-    shape = cut_holes(shape, source.holes)
+    shape = shape_snaps(cut_holes(shape, source.holes), source.snaps)
     density = density_of(material)
     properties = mass_properties(shape, density, mass)
     if mass:
@@ -216,6 +221,7 @@ def build_part(
         inertia=properties.inertia,
         bounding_box=bounding_box(shape),
         holes=source.holes,
+        snaps=source.snaps,
         piece=source.piece,
         exports=PartExports(glb=store.relative(glb)),
     )
@@ -333,6 +339,8 @@ def whole_of(store: ProjectStore, part: Part) -> Part:
 # Looks at a part that is about to be made anew, may refuse, and returns what to do after it was saved.
 Follow = Callable[[ToolContext, Part, PartSource], Callable[[], None] | None]
 followers: list[Follow] = []
+# Called after an instance was moved, with its id and its old and new pose.
+move_followers: list[Callable[[ToolContext, str, Transform, Transform], None]] = []
 
 
 def rebuild(ctx: ToolContext, old: Part, source: PartSource, name: str | None = None) -> PartOut:
@@ -366,6 +374,7 @@ def changed_source(store: ProjectStore, old: Part, inp: UpdatePartIn) -> PartSou
         material=inp.material or old.material,
         mass=inp.mass or given_mass(store, old),
         holes=old.holes,
+        snaps=old.snaps,
         piece=None if generator or script else old.piece,
     )
 
@@ -576,10 +585,14 @@ class MovePartIn(Model):
     stage=Stage.MECH_DESIGN,
 )
 def assembly_move_part(ctx: ToolContext, inp: MovePartIn) -> AssemblyEditOut:
-    """Replace the pose of one instance. Joints keep their own position, and other instances stay."""
+    """Replace the pose of one instance. Joints keep their own position, and other instances stay. The hooks
+    and slots of a snap-fit are made again to match."""
     with ctx.project.edit_assembly() as assembly:
-        _find(assembly.instances, inp.instance_id, "instance").transform = inp.transform
+        moved = _find(assembly.instances, inp.instance_id, "instance")
+        before, moved.transform = moved.transform, inp.transform
         _check(assembly)
+    for follow in move_followers:
+        follow(ctx, inp.instance_id, before, inp.transform)
     return _saved(ctx)
 
 

@@ -145,6 +145,42 @@
       "title": "PartHole",
       "type": "object"
     },
+    "PartSnap": {
+      "additionalProperties": false,
+      "description": "A flat outline, swept sideways, that a snap-fit adds to a part or cuts out of it. In the coordinates of\nthe part.",
+      "properties": {
+        "add": {
+          "description": "A hook that is added, or else a slot that is cut",
+          "title": "Add",
+          "type": "boolean"
+        },
+        "fastening": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "title": "Fastening",
+          "type": "string"
+        },
+        "outline": {
+          "items": {
+            "$ref": "#/$defs/QuantityVec3"
+          },
+          "minItems": 3,
+          "title": "Outline",
+          "type": "array"
+        },
+        "sweep": {
+          "$ref": "#/$defs/QuantityVec3",
+          "description": "From the outline to its copy on the other side"
+        }
+      },
+      "required": [
+        "fastening",
+        "add",
+        "outline",
+        "sweep"
+      ],
+      "title": "PartSnap",
+      "type": "object"
+    },
     "Piece": {
       "additionalProperties": false,
       "description": "Which slice of another part this part is. Both have the same coordinates.",
@@ -422,6 +458,14 @@
       ],
       "default": null,
       "title": "Script Path"
+    },
+    "snaps": {
+      "description": "Hooks and slots of snap-fits, made after the holes",
+      "items": {
+        "$ref": "#/$defs/PartSnap"
+      },
+      "title": "Snaps",
+      "type": "array"
     }
   },
   "required": [
@@ -437,6 +481,7 @@
     "inertia",
     "bounding_box",
     "holes",
+    "snaps",
     "piece",
     "exports"
   ],

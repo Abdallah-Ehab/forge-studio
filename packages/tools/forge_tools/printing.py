@@ -152,6 +152,8 @@ def print_save_profile(ctx: ToolContext, inp: SaveProfileIn) -> PrintProfiles:
             profile.sources = ["Entered by you"]
         else:
             profile.unverified = [n for n in numbers if getattr(profile, n) is not None]
+    if isinstance(profile, MaterialProfile) and profile.yield_strain and not profile.yield_strain_source:
+        profile.yield_strain_source = profile.sources[0] if profile.sources else ""
     with edit_own() as own:
         if inp.printer:
             own.printers = [p for p in own.printers if p.id != profile.id] + [inp.printer]
@@ -446,6 +448,15 @@ def _check_part(
         checks.append(PrintCheck(id="material", status="warning", text=text))
     weight = q(round(mesh.volume * material.density.m_as("g/mm^3"), 2), "g") if material and closed else None
     return checks, _orientation(best, positions[0]) if material else None, weight
+
+
+def suggested_down(store: ProjectStore, part: Part, material: MaterialProfile | None) -> np.ndarray:
+    """The side of the part that lies on the bed in the suggested position, in the part's coordinates."""
+    printer = store.load_print_plan().printer
+    bed = (printer.bed_x.m_as("mm"), printer.bed_y.m_as("mm"), printer.height.m_as("mm")) if printer else None
+    mesh = print_mesh(load_shape(store.resolve("mechanical", "exports", f"{part.id}.brep")))
+    steepest = material.max_overhang.m_as("deg") if material else 45
+    return suggest(mesh, resting_positions(mesh, steepest, bed)).down
 
 
 def _outdated(plan: PrintPlan) -> list[Id]:

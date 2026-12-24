@@ -280,6 +280,7 @@ def _make(ctx: ToolContext, whole: Part, plan: SplitPlan) -> list[str]:
         source = PartSource(
             material=whole.material,
             holes=[*_pin_holes(whole.id, plan, number), *kept],
+            snaps=old.snaps if old else [],
             piece=Piece(
                 of=whole.id,
                 number=number,
@@ -438,7 +439,7 @@ def print_join_part(ctx: ToolContext, inp: PartIn) -> SplitOut:
                     i.part_id = part.id
         save_fastenings(store, [f for f in load_fastenings(store) if f.id not in own])
         for piece in pieces:  # holes of joints that are undone must not come back with the next split
-            piece.holes = []
+            piece.holes, piece.snaps = [], []
             store.save_part(piece)
     ctx.emit("assembly.changed", store.load_assembly())
     return SplitOut(pieces=[], pin=None, notes=[])

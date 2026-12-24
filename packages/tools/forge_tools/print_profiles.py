@@ -15,7 +15,7 @@ from pydantic import Field, ValidationError
 
 PRESETS = Path(__file__).with_name("print_presets.yaml")
 PRINTER_NUMBERS = ("bed_x", "bed_y", "height", "nozzle", "layer_height")
-MATERIAL_NUMBERS = ("min_wall", "clearance", "density", "shrinkage", "max_overhang")
+MATERIAL_NUMBERS = ("min_wall", "clearance", "density", "shrinkage", "max_overhang", "yield_strain")
 
 
 class PrintProfiles(Model):

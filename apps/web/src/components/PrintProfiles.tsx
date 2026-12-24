@@ -21,6 +21,7 @@ const FIELDS: Record<Kind, Field[]> = {
     { key: 'density', label: 'Density', unit: 'g/cm^3' },
     { key: 'max_overhang', label: 'Steepest overhang without support', unit: 'deg', hint: '0° is a vertical wall, 90° a flat ceiling' },
     { key: 'shrinkage', label: 'Shrinkage', unit: '%', hint: 'Leave empty if you don’t know it', optional: true },
+    { key: 'yield_strain', label: 'Stretch before it stays bent', unit: '%', hint: 'For snap-fits: “elongation at yield” in the data sheet. Leave empty if you don’t know it', optional: true },
   ],
 }
 const TITLE: Record<Kind, string> = { printer: 'Printer', material: 'Material' }
@@ -53,6 +54,8 @@ function Choice({ kind, chosen, list, by, outdated, onProfiles }: {
     catch (e) { setError(errorText(e, `The ${kind} wasn’t removed.`)) }
   }
   const known = list.find((p) => p.id === chosen?.id)
+  const stretch = chosen && 'yield_strain_source' in chosen ? chosen.yield_strain_source : ''
+  const sources = [...new Set([...(chosen?.sources ?? []), ...(stretch ? [stretch] : [])])]
   return (
     <div>
       <div className="flex items-end gap-2">
@@ -84,8 +87,8 @@ function Choice({ kind, chosen, list, by, outdated, onProfiles }: {
             ))}
           </tbody></table>
           {chosen.note && <p className="mt-1.5 text-soft">{chosen.note}</p>}
-          <p className="mt-1.5 text-soft">{chosen.sources.length ? 'Source: ' : 'No source.'}
-            {chosen.sources.map((s, i) => <span key={s}>{i > 0 && ', '}{/^https?:\/\//.test(s) ? <a className="underline underline-offset-3 hover:text-ink" href={s} target="_blank" rel="noreferrer">{new URL(s).hostname}</a> : s}</span>)}
+          <p className="mt-1.5 text-soft">{sources.length ? 'Source: ' : 'No source.'}
+            {sources.map((s, i) => <span key={s}>{i > 0 && ', '}{/^https?:\/\//.test(s) ? <a className="underline underline-offset-3 hover:text-ink" href={s} target="_blank" rel="noreferrer">{new URL(s).hostname}</a> : s}</span>)}
           </p>
           <div className="mt-2 flex gap-2">
             <button className="btn" onClick={() => setAdding(chosen)}>{known?.origin === 'custom' ? 'Change…' : 'Copy and change…'}</button>

@@ -90,7 +90,7 @@
             }
           ],
           "default": null,
-          "description": "The joint that cut this hole",
+          "description": "The joint that made this hole, hook or slot",
           "title": "Joint"
         },
         "kind": {

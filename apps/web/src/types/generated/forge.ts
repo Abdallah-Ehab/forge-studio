@@ -281,6 +281,10 @@ export interface MaterialProfile {
   shrinkage: Quantity | null;
   /** Steepest overhang that prints without support; 0 deg is a wall, 90 deg a ceiling */
   max_overhang: Quantity;
+  /** In %: how far a printed test piece stretches before it stays bent, along its layers. Snap-fits need it. None if not known */
+  yield_strain: Quantity | null;
+  /** Where that number comes from */
+  yield_strain_source: string;
 }
 
 export interface Money {
@@ -312,6 +316,8 @@ export interface Part {
   bounding_box: BoundingBox | null;
   /** Cut after the part is built */
   holes: PartHole[];
+  /** Hooks and slots of snap-fits, made after the holes */
+  snaps: PartSnap[];
   /** Set if it is cut from another part */
   piece: Piece | null;
   exports: PartExports;
@@ -342,6 +348,16 @@ export interface PartPrinting {
   make: "print" | "buy" | null;
   /** Instead of the project's material */
   material: MaterialProfile | null;
+}
+
+/** A flat outline, swept sideways, that a snap-fit adds to a part or cuts out of it. In the coordinates of the part. */
+export interface PartSnap {
+  fastening: string;
+  /** A hook that is added, or else a slot that is cut */
+  add: boolean;
+  outline: QuantityVec3[];
+  /** From the outline to its copy on the other side */
+  sweep: QuantityVec3;
 }
 
 /** One version of a part that the user can choose. It is built, but not part of the design. */
@@ -656,7 +672,7 @@ export interface Spot {
   diameter: Quantity | null;
   /** Material straight behind a flat face */
   thickness: Quantity | null;
-  /** The joint that cut this hole */
+  /** The joint that made this hole, hook or slot */
   joint: string | null;
 }
 

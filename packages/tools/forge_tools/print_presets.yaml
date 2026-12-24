@@ -1,5 +1,5 @@
 # Printers and materials to choose from. `unverified` names the fields that the sources don't confirm.
-# Everything else was read in the sources. Users add their own in the app, so this list stays short.
+# Everything else was read in the sources. `yield_strain` is of one maker's filament, printed flat; others differ. Users add their own in the app, so this list stays short.
 
 printers:
   - id: prusa-mk4s
@@ -65,6 +65,8 @@ materials:
     density: 1.24 g/cm^3
     shrinkage: 0.5 %
     max_overhang: 45 deg
+    yield_strain: 2.9 %
+    yield_strain_source: https://prusament.com/wp-content/uploads/2022/10/PLA_Prusament_TDS_2021_10_EN.pdf
     sources:
       - https://hlhrapid.com/knowledge/design-guide-fdm-3d-printing/
       - https://wiki.polymaker.com/polymaker-products/polymaker-filaments/technical-data-at-a-glance
@@ -74,6 +76,8 @@ materials:
     id: petg
     name: PETG
     material: petg
+    yield_strain: 5.1 %
+    yield_strain_source: https://prusament.com/wp-content/uploads/2022/10/PETG_Prusament_TDS_2021_10_EN.pdf
     density: 1.25 g/cm^3
     shrinkage: 1.0 %
     note: Tougher than PLA and stands more heat.
@@ -81,6 +85,8 @@ materials:
     id: abs
     name: ABS
     material: abs
+    yield_strain: 4.1 %
+    yield_strain_source: https://um-support-files.ultimaker.com/materials/2.85mm/tds/ABS/Ultimaker-ABS-TDS-v5.00.pdf
     density: 1.04 g/cm^3
     shrinkage: 1.6 %
     note: Stands heat, but warps. Large flat parts usually need a closed printer.
@@ -88,6 +94,8 @@ materials:
     id: asa
     name: ASA
     material: asa
+    yield_strain: 3.4 %
+    yield_strain_source: https://prusament.com/wp-content/uploads/2022/10/ASA_Prusament_TDS_2022_16_EN.pdf
     density: 1.13 g/cm^3
     shrinkage: 0.7 %
     note: Like ABS, and made for use outdoors.
@@ -95,6 +103,8 @@ materials:
     id: nylon
     name: Nylon (PA)
     material: nylon
+    yield_strain: 6.1 %
+    yield_strain_source: https://um-support-files.ultimaker.com/materials/2.85mm/tds/NYLON/Ultimaker-Nylon-TDS-v5.00.pdf
     density: 1.12 g/cm^3
     shrinkage: 2.0 %
     unverified: [shrinkage]
@@ -103,6 +113,8 @@ materials:
     id: tpu
     name: TPU 95A
     material: tpu
+    yield_strain: null
+    yield_strain_source: ""
     density: 1.22 g/cm^3
     shrinkage: null
     sources:

@@ -1,0 +1,64 @@
+{
+  "$defs": {
+    "QuantityVec3": {
+      "additionalProperties": false,
+      "description": "An x, y, z vector sharing one unit.",
+      "properties": {
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        },
+        "value": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Value",
+          "type": "array"
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "title": "QuantityVec3",
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A flat outline, swept sideways, that a snap-fit adds to a part or cuts out of it. In the coordinates of\nthe part.",
+  "properties": {
+    "add": {
+      "description": "A hook that is added, or else a slot that is cut",
+      "title": "Add",
+      "type": "boolean"
+    },
+    "fastening": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "title": "Fastening",
+      "type": "string"
+    },
+    "outline": {
+      "items": {
+        "$ref": "#/$defs/QuantityVec3"
+      },
+      "minItems": 3,
+      "title": "Outline",
+      "type": "array"
+    },
+    "sweep": {
+      "$ref": "#/$defs/QuantityVec3",
+      "description": "From the outline to its copy on the other side"
+    }
+  },
+  "required": [
+    "fastening",
+    "add",
+    "outline",
+    "sweep"
+  ],
+  "title": "PartSnap",
+  "type": "object"
+}

@@ -1,11 +1,13 @@
 """Pointing at a part: what the user or the agent means by "here"."""
 
 import numpy as np
+from build123d import Vertex
 from forge_core.errors import NotFound, ValidationFailed
 from forge_core.schemas import Id, Model, Part, PartHole, Spot
 from forge_core.store import ProjectStore
 from forge_core.units import LengthVec3, q
 from forge_mechanical.geometry import mm_vector
+from forge_mechanical.snaps import snap_solid
 from forge_mechanical.spot import SurfaceSpot, surface_spot
 from pydantic import Field
 
@@ -20,7 +22,7 @@ class SpotIn(Model):
 
 
 def _joint_of(part: Part, found: SurfaceSpot) -> str | None:
-    """The joint that cut this hole."""
+    """The joint that made this hole, hook or slot."""
 
     def on(hole: PartHole) -> bool:
         a, b = np.array(hole.start.m_as("mm")), np.array(hole.end.m_as("mm"))
@@ -29,7 +31,14 @@ def _joint_of(part: Part, found: SurfaceSpot) -> str | None:
         radius = np.linalg.norm(away - d * (away @ d))
         return bool(abs(radius - hole.diameter.m_as("mm") / 2) < 0.01)
 
-    return next((h.fastening for h in part.holes if on(h)), None) if found.kind == "hole" else None
+    if found.kind == "hole":
+        return next((h.fastening for h in part.holes if on(h)), None)
+    point = Vertex(*(float(v) for v in found.point))
+    # Hooks and slots of snap-fits.
+    return next(
+        (s.fastening for s in part.snaps if min(f.distance_to(point) for f in snap_solid(s).faces()) < 0.01),
+        None,
+    )
 
 
 def find_spot(store: ProjectStore, inp: SpotIn) -> Spot:
@@ -68,8 +77,8 @@ class SpotOut(Model):
     recorded=False,
 )
 def cad_describe_point(ctx: ToolContext, inp: SpotIn) -> SpotOut:
-    """Say what is at a point on a part's surface: a flat face with the thickness of the material behind it, a
-    hole or a round outside with its diameter, or a rounded corner with its radius. Also names the joint that
-    cut a hole. Everything is in the coordinates of the part. For a point that the user showed, read
-    message_list, which already has this."""
+    """Say what is at a point on a part's surface: a flat face with the thickness of the material behind
+    it, a hole or a round outside with its diameter, or a rounded corner with its radius. Also names the
+    joint that made a hole, hook or slot. Everything is in the coordinates of the part. For a point that
+    the user showed, read message_list, which already has this."""
     return SpotOut(spot=find_spot(ctx.project, inp))

@@ -98,6 +98,24 @@
       },
       "title": "Unverified",
       "type": "array"
+    },
+    "yield_strain": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Quantity"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "In %: how far a printed test piece stretches before it stays bent, along its layers. Snap-fits need it. None if not known"
+    },
+    "yield_strain_source": {
+      "default": "",
+      "description": "Where that number comes from",
+      "title": "Yield Strain Source",
+      "type": "string"
     }
   },
   "required": [
@@ -112,7 +130,9 @@
     "clearance",
     "density",
     "shrinkage",
-    "max_overhang"
+    "max_overhang",
+    "yield_strain",
+    "yield_strain_source"
   ],
   "title": "MaterialProfile",
   "type": "object"

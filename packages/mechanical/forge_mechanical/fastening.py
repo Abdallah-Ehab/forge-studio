@@ -1,4 +1,5 @@
-"""Joining parts with screws, inserts, nuts or rivets: the holes to cut, and whether it works.
+"""Joining parts with screws, inserts, nuts or rivets: the holes to cut, and whether it works. Snap-fits are
+in `snaps.py`.
 
 Everything is judged in the frame of one fastener: it enters at z = 0 and points to -Z. The checks look only
 at the solids, so they also hold after a part was changed.
@@ -26,7 +27,7 @@ _DEEP = 400.0
 # twice the thread as depth, and a boss of twice the thread across. Printed parts still need a test piece.
 PLASTIC_HOLE, PLASTIC_GRIP, PLASTIC_LOOSEST, BOSS = 0.8, 2.0, 0.88, 2.0
 
-Method = Literal["screw_in_plastic", "screw_and_insert", "screw_and_nut", "rivet", "glue"]
+Method = Literal["screw_in_plastic", "screw_and_insert", "screw_and_nut", "rivet", "glue", "snap_fit"]
 Size = Literal["M2", "M2.5", "M3", "M4", "M5", "M6", "M8"]
 
 
@@ -50,22 +51,62 @@ class Rivet(Model):
     source: Annotated[str, Field(min_length=3)] = Field(description="Where these numbers come from")
 
 
+class Snap(Model):
+    """A springy arm with a nose at its end, on the first part, and a slot in the wall of the second."""
+
+    toward: Annotated[list[Vec3], Field(min_length=1, max_length=16)] = Field(
+        description="The way each nose points, to the wall that it snaps into, in the assembly. One for all "
+        "points, or one per point"
+    )
+    arm_length: Length = Field(description="From the first part to the flat side of the nose")
+    arm_thickness: Length
+    width: Length = Field(default=Quantity(value=8, unit="mm"), description="Of the arm, along the wall")
+    catch: Length = Field(
+        default=Quantity(value=0.8, unit="mm"),
+        description="How far the nose reaches into the wall. The arm bends this far when it snaps in",
+    )
+    clearance: Length = Field(
+        default=Quantity(value=0.5, unit="mm"),
+        description="Gap between arm and wall, and around the nose. print_list_profiles has one per material",
+    )
+    opened_often: bool = Field(
+        default=True, description="False if it's closed once or a few times: the arm may then bend further"
+    )
+
+    @model_validator(mode="after")
+    def _sizes(self) -> Self:
+        for name in ("arm_length", "arm_thickness", "width", "catch", "clearance"):
+            if getattr(self, name).m_as("mm") < 0.1:
+                raise ValueError(f"{name} must be at least 0.1 mm")
+        if any(not np.isclose(np.linalg.norm(v), 1, atol=1e-3) for v in self.toward):
+            raise ValueError("toward: every direction must have length 1")
+        return self
+
+
 class Fastening(Model):
     """One way of joining parts, at one or more places."""
 
     id: Id
     method: Method
     instances: Annotated[list[Id], Field(min_length=2, max_length=6)] = Field(
-        description="From the head to the tip. A screw in plastic or in an insert is held by the last one"
+        description="From the head to the tip. A screw in plastic or in an insert is held by the last one. "
+        "For a snap-fit two: the one that gets the hooks, then the one that gets the slots"
     )
     points: list[LengthVec3] = Field(
-        default_factory=list, max_length=16, description="Where each fastener enters the first part"
+        default_factory=list,
+        max_length=16,
+        description="Where each fastener enters the first part, or, for a snap-fit, where a hook grows from "
+        "the first part: a point on that face, near the wall that it snaps into",
     )
-    direction: Vec3 = Field(default=[0, 0, -1], description="From the head to the tip, in the assembly")
+    direction: Vec3 = Field(
+        default=[0, 0, -1],
+        description="From the head to the tip, or from the root of a hook to its nose, in the assembly",
+    )
     size: Size | None = Field(default=None, description="Of the screw")
     length: Length | None = Field(default=None, description="Of the screw, without its head")
     insert: Insert | None = None
     rivet: Rivet | None = None
+    snap: Snap | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> Self:
@@ -77,7 +118,18 @@ class Fastening(Model):
             raise ValueError("points: say where the fasteners go")
         if not np.isclose(np.linalg.norm(self.direction), 1, atol=1e-3):
             raise ValueError("direction must have length 1")
-        if self.method == "rivet":
+        if self.method == "snap_fit":
+            if self.snap is None:
+                raise ValueError("snap: give the size of the hooks")
+            if len(self.instances) != 2:
+                raise ValueError(
+                    "a snap-fit joins two parts: the one with the hooks, then the one with the slots"
+                )
+            if len(self.snap.toward) not in (1, len(self.points)):
+                raise ValueError("snap.toward: give one direction, or one for every point")
+            if any(abs(np.dot(v, self.direction)) > 1e-3 for v in self.snap.toward):
+                raise ValueError("snap.toward must be at a right angle to direction")
+        elif self.method == "rivet":
             if self.rivet is None:
                 raise ValueError("rivet: give the numbers from the package")
         elif self.size is None or self.length is None:
@@ -208,7 +260,7 @@ def holes_for(
 ) -> dict[str, list[PartHole]]:
     """The holes that each instance's part needs, in the coordinates of the part."""
     out: dict[str, list[PartHole]] = {name: [] for name in f.instances}
-    if f.method == "glue":
+    if f.method in ("glue", "snap_fit"):
         return out
     sizes = _Sizes(f)
     for point in f.points:
@@ -252,7 +304,7 @@ def hardware_for(
     f: Fastening, shapes: Mapping[str, Shape], poses: Mapping[str, np.ndarray]
 ) -> list[Hardware]:
     """What one fastener consists of, placed by the first point."""
-    if f.method == "glue":
+    if f.method in ("glue", "snap_fit"):
         return []
     sizes, at = _Sizes(f), frame(f.points[0], f.direction)
     local = {i: placed(shapes[i], np.linalg.inv(at) @ poses[i]) for i in f.instances}
