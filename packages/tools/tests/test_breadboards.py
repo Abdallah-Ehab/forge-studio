@@ -90,13 +90,25 @@ def test_it_goes_stale_with_the_circuit_that_the_user_sees(made: ProjectStore) -
     assert out["stale"] and out["from_draft"] and "Added R2" in out["changes"][0]
     with pytest.raises(ValidationFailed, match="changed"):
         call(made, "breadboard_print")
-    # The design is still the old one, so its guide and its files keep the plan.
-    assert call(made, "outputs_build_guide")["guide"]["breadboard"]
-    new = call(made, "breadboard_make")
-    assert not new["stale"] and "R2" in {p["ref"] for p in new["plan"]["parts"]}
+    # The guide shows the user's draft too, and the old plan would be wrong for it.
     guide = call(made, "outputs_build_guide")["guide"]
     assert guide["breadboard"] is None and guide["wires"]
-    assert any("breadboard" in n for n in call(made, "outputs_export", contents=["guide"])["notes"])
+    # The download holds the design, which the plan still belongs to.
+    assert inside_zip(made) == ({"build-guide.html", "breadboard.html"}, True)
+    new = call(made, "breadboard_make")
+    assert not new["stale"] and "R2" in {p["ref"] for p in new["plan"]["parts"]}
+    assert call(made, "outputs_build_guide")["guide"]["breadboard"]
+    assert inside_zip(made) == ({"build-guide.html"}, False)
+
+
+def inside_zip(store: ProjectStore) -> tuple[set[str], bool]:
+    out = call(store, "outputs_export", contents=["guide"])
+    with zipfile.ZipFile(store.root / out["path"]) as z:
+        names = {n.split("/")[-1] for n in z.namelist() if n.endswith(".html")}
+        page = next(z.read(n).decode() for n in z.namelist() if n.endswith("build-guide.html"))
+    assert "R2" not in page  # which is only in the draft
+    assert ("breadboard.html" in names) != any("breadboard" in n for n in out["notes"])
+    return names, "Build the circuit on a breadboard" in page
 
 
 def test_the_page_the_guide_and_the_zip(made: ProjectStore) -> None:

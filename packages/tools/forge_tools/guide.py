@@ -227,7 +227,7 @@ def _step_text(
     return text
 
 
-def _assembly_steps(ctx: ToolContext) -> list[GuideStep]:
+def _assembly_steps(ctx: ToolContext, wired: bool) -> list[GuideStep]:
     store = ctx.project
     assembly = store.load_assembly()
     if not assembly.instances:
@@ -243,7 +243,6 @@ def _assembly_steps(ctx: ToolContext) -> list[GuideStep]:
     out: list[GuideStep] = []
     before: list[str] = []
     drawing: list[tuple[Path, list[str], list[str]]] = []
-    wired = bool(shown_circuit(store).components)
     for n, step in enumerate(steps):
         counted = Counter(names[i] for i in step.add)
         title = ", ".join(f"{k} × {name}" if k > 1 else name for name, k in counted.items())
@@ -400,9 +399,9 @@ def page(store: ProjectStore, guide: Guide) -> str:
     return document(guide.title, "".join(out))
 
 
-def make_guide(ctx: ToolContext) -> Guide:
+def make_guide(ctx: ToolContext, circuit: Circuit) -> Guide:
     store = ctx.project
-    project, circuit, parts = store.load_project(), shown_circuit(store), current_parts(store)
+    project, parts = store.load_project(), current_parts(store)
     if not circuit.components and not parts:
         raise ValidationFailed("there is nothing to build yet")
     last = next((g for g in reversed(Gate) if has_gate(store, g)), Gate.G1)
@@ -421,7 +420,7 @@ def make_guide(ctx: ToolContext) -> Guide:
             code.append(CodeStep(ref=ref, board=board.ide_name if board else ref, path=store.relative(path)))
     moving = any(j.kind in ("revolute", "prismatic") for j in store.load_assembly().joints)
     target = ctx.artifact_path("outputs", f"{store.id}-build-guide.html")
-    guide = Guide(
+    return Guide(
         title=project.name,
         description=project.description.split("\n\nTry this:")[0],
         final=last in project.approved_gates and circuit.design_hash() == store.load_circuit().design_hash(),
@@ -429,14 +428,12 @@ def make_guide(ctx: ToolContext) -> Guide:
         print=made,
         wires=wires(circuit),
         breadboard=saved.plan if saved else None,
-        steps=_assembly_steps(ctx),
+        steps=_assembly_steps(ctx, bool(circuit.components)),
         code=code,
         first_test=_first_test(circuit, moving, bool(code)),
         verdicts=_verdicts(store, circuit),
         file=store.relative(target),
     )
-    write_text_atomic(target, page(store, guide))
-    return guide
 
 
 class GuideOut(Model):
@@ -454,15 +451,17 @@ class GuideOut(Model):
 def outputs_build_guide(ctx: ToolContext, inp: NoArgs) -> GuideOut:
     """Make a guide for building the design by hand: what to buy and what to print, the assembly step by step
     with a picture each, every wire, which code goes on which board, what to do before switching on, and which
-    requirements were checked. If breadboard_make made a plan for the design's circuit, the guide shows the
+    requirements were checked. If breadboard_make made a plan for this circuit, the guide shows the
     wiring hole by hole. The order follows the joints of the assembly, starting with what stands on the
     ground. Check that a person can really work in that order, and tell the user where not. The user finds the
     same guide in the Build guide tab, and as one page to print."""
-    return GuideOut(guide=make_guide(ctx))
+    guide = make_guide(ctx, shown_circuit(ctx.project))
+    write_text_atomic(ctx.project.root / guide.file, page(ctx.project, guide))
+    return GuideOut(guide=guide)
 
 
 def guide_page(ctx: ToolContext) -> bytes:
-    """The page for the ZIP. In there, the code lies in another folder than in the project."""
-    guide = make_guide(ctx)
+    """The page for the ZIP, which holds the design and no draft. The code lies in another folder there."""
+    guide = make_guide(ctx, ctx.project.load_circuit())
     guide.code = [c.model_copy(update={"path": f"code/{c.ref}/{c.ref}.ino"}) for c in guide.code]
     return page(ctx.project, guide).encode()

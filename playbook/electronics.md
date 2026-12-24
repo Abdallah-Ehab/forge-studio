@@ -104,7 +104,7 @@ the user sees. It changes nothing in the circuit and is never evidence for a gat
    What stays beside the breadboard is in `beside`, with the reason.
 3. Send the user to the **Breadboard** view of the **Circuit** tab. It shows the drawing and one step at a time. If they ask you
    instead, go through `steps` in their order, a few at a time, with the hole names as they are. Never invent a hole or change one.
-4. `breadboard_print` writes the plan as a page. The build guide shows it too, if it belongs to the design and not to a draft.
+4. `breadboard_print` writes the plan as a page. The build guide shows it too, as long as the circuit hasn't changed since.
 
 Forge refuses to show a plan that doesn't match the circuit. It can't see what the user builds. If their circuit doesn't work, let them
 compare each wire with the plan, then the direction of LEDs and capacitors, then press loose wires in. After a change of the circuit the
