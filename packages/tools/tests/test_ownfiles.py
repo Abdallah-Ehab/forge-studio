@@ -13,6 +13,7 @@ from forge_core.units import q
 from forge_core.workflow import start_by_hand
 from forge_mechanical.sandbox import bwrap_path
 from forge_tools import ToolContext, call_tool
+from forge_tools.copies import copy_project
 from forge_tools.mechanical import mechanical_design_hash
 from forge_tools.ownfiles import keep_file
 
@@ -161,3 +162,64 @@ def test_a_drawing_cannot_read_other_files(store: ProjectStore, tmp_path: Path) 
     for outside in ("../../secret.step", "mechanical/parts/x.step", "circuit.svg"):
         with pytest.raises(ForgeError):
             call(store, "cad_import_file", part_id="x", name="X", file=outside)
+
+
+def test_a_drawing_is_spun_like_on_a_potters_wheel(store: ProjectStore) -> None:
+    # The right half of a bowl: a floor of 30 x 5 and a wall of 5 x 20 on top of its end.
+    bowl = SVG.format('<path d="M0 25 L30 25 L30 0 L25 0 L25 20 L0 20 Z"/>')
+    sizes = {"width": mm(30)}
+    out = call(
+        store, "cad_import_file", part_id="bowl", name="Bowl", drawing=bowl, spin=True, parameters=sizes
+    )
+    assert size(out["part"]) == pytest.approx([60, 60, 25], abs=0.01)
+    assert out["part"]["bounding_box"]["min"]["value"][2] == pytest.approx(0, abs=1e-6)
+    assert volume(store, "bowl") == pytest.approx(pi * 30**2 * 5 + pi * (30**2 - 25**2) * 20, rel=1e-4)
+    assert out["part"]["center_of_mass"]["value"][2] < 12.5  # its floor is at the bottom
+    # A ring: further away from the axis.
+    ring = SVG.format('<rect x="7" y="7" width="4" height="4"/>')
+    sizes = {"width": mm(4), "inner_radius": mm(10)}
+    call(store, "cad_import_file", part_id="ring", name="Ring", drawing=ring, spin=True, parameters=sizes)
+    assert volume(store, "ring") == pytest.approx(pi * (14**2 - 10**2) * 4, rel=1e-4)
+    names = [d["name"] for d in call(store, "cad_get_dimensions", part_id="ring")["dimensions"]]
+    assert names == ["width", "inner_radius"]
+    copied = copy_project(Workspace(store.root.parent), store.id).project
+    assert ProjectStore(store.root.parent / copied.id).load_part("ring").file
+
+
+def test_a_file_can_be_spun_too_but_not_a_model(store: ProjectStore, tmp_path: Path) -> None:
+    file = keep_file(store, "logo.svg", BADGE.encode())
+    part = call(store, "cad_import_file", part_id="a", name="A", file=file, spin=True)["part"]
+    assert part["file"].endswith(".spun.svg") and not store.resolve(file).exists()
+    model = step(store, tmp_path, Box(10, 10, 10))
+    with pytest.raises(ValidationFailed, match="only a drawing"):
+        call(store, "cad_import_file", part_id="b", name="B", file=model, spin=True)
+
+
+def test_a_failed_import_keeps_the_file_of_another_part(store: ProjectStore, tmp_path: Path) -> None:
+    file = step(store, tmp_path, Box(20, 20, 20))
+    call(store, "cad_import_file", part_id="motor", name="Motor", file=file)
+    with pytest.raises(ForgeError, match="scale must be"):
+        call(store, "cad_import_file", part_id="motor-big", name="Big", file=file, parameters={"scale": 5000})
+    assert store.resolve(file).is_file()
+    call(store, "cad_set_dimensions", part_id="motor", values={"scale": 2.0})
+    assert volume(store, "motor") == pytest.approx(40**3, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "look",
+    [
+        'fill="transparent"', 'opacity="0"', 'fill="black" fill-opacity="0"', 'fill="#00000000"',
+        'style="fill:#000;opacity:0"', 'style="fill: rgba(0, 0, 0, 0)"', 'display="none"',
+        'visibility="hidden"',
+    ],
+)  # fmt: skip
+def test_what_nobody_sees_is_no_material(store: ProjectStore, look: str) -> None:
+    drawing = SVG.format(f'<rect width="100" height="60" {look}/><circle cx="20" cy="30" r="20"/>')
+    made = call(
+        store, "cad_import_file", part_id="dot", name="Dot", drawing=drawing, parameters={"width": mm(20)}
+    )
+    assert volume(store, "dot") == pytest.approx(pi * 10**2 * 3, rel=1e-3)
+    box = made["part"]["bounding_box"]
+    assert [a + b for a, b in zip(box["min"]["value"], box["max"]["value"], strict=True)][:2] == (
+        pytest.approx([0, 0], abs=1e-3)
+    )

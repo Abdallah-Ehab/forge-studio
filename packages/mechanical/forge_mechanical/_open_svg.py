@@ -1,34 +1,8 @@
 """Runs inside the sandbox, as the script of a part that comes from an SVG drawing. See imported.py."""
 
-from typing import Any
+from build123d import Box, Location, Part, Sketch, extrude, offset
 
-from build123d import Box, Face, Location, Part, Sketch, Wire, extrude, import_svg, offset
-
-MOST_SHAPES = 1500
-
-
-def is_white(shape) -> bool:
-    return shape.color is not None and min(tuple(shape.color)[:3]) > 0.95
-
-
-def painted(faces) -> Any:
-    """The dark areas, as on paper: what comes later covers what came before, and white is no material."""
-    area: Any = Sketch()
-    for face in faces:
-        if not is_white(face):
-            area = area + face
-        elif area.faces():
-            area = area - face
-    return area
-
-
-def outlined(wires) -> Any:
-    """For drawings with lines only: a closed line is an edge of the part, and one inside it is a hole."""
-    area: Any = Sketch()
-    for face in sorted((Face(w) for w in wires if w.is_closed), key=lambda f: -f.area):
-        inside = area.faces() and any(f.is_inside(face.center()) for f in area.faces())
-        area = area - face if inside else area + face
-    return area
+from forge_mechanical.stdlib.drawing import drawn_area
 
 
 def build(width: float = 50.0, thickness: float = 3.0, wall: float = 0.0, base: float = 0.0):
@@ -37,22 +11,12 @@ def build(width: float = 50.0, thickness: float = 3.0, wall: float = 0.0, base: 
         raise ValueError("width goes from 1 to 2000 mm, and thickness from 0.1 to 500 mm")
     if not 0 <= wall <= width / 4 or not 0 <= base <= 100:
         raise ValueError("wall goes from 0 to a quarter of the width, and base from 0 to 100 mm")
-    shapes = import_svg("/job/input")
-    if len(shapes) > MOST_SHAPES:
-        raise ValueError(f"the drawing has {len(shapes)} shapes, and {MOST_SHAPES} is the most")
-    faces = [s for s in shapes if isinstance(s, Face)]
-    area = painted(faces) if faces else outlined([s for s in shapes if isinstance(s, Wire)])
-    if not area.faces():
-        raise ValueError(
-            "there is no filled shape and no closed line in this drawing. Letters must be turned into paths "
-            "first, in the drawing program"
-        )
-    box = area.bounding_box()
-    middle = box.center()
-    area = area.moved(Location((-middle.X, -middle.Y, 0))).scale(width / box.size.X)
+    area = drawn_area("/job/input")
+    area = area.scale(width / area.bounding_box().size.X)
+    middle = area.bounding_box().center()
+    area = area.moved(Location((-middle.X, -middle.Y, 0)))
     if wall:
-        wider = Sketch() + offset(area, wall)
-        area = wider - area
+        area = Sketch() + offset(area, wall) - area
     body = Part() + extrude(area, amount=thickness + (0.01 if base else 0), dir=(0, 0, 1))
     if base:
         size = area.bounding_box().size

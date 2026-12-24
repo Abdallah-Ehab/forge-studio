@@ -44,7 +44,7 @@ from forge_core.workflow import without_approvals
 from forge_electronics.board import Board
 from forge_mechanical.assembly import validate_joints
 from forge_mechanical.enclosure import CaseContents
-from forge_mechanical.imported import MAX_BYTES, file_kind, looks_right
+from forge_mechanical.imported import MAX_BYTES, check_shapes, file_kind, looks_right
 from forge_mechanical.stdlib import GENERATORS
 from forge_parts import get_part
 from forge_parts.own import own_parts, remove_own, save_own
@@ -84,7 +84,7 @@ _DATA: dict[str, type[Model]] = {
 _NAME = r"([A-Za-z0-9][A-Za-z0-9._-]{0,127})"
 _PART = re.compile(rf"mechanical/parts/{_NAME}\.(json|py)")
 _SHAPE = re.compile(rf"mechanical/exports/{_NAME}\.(brep|glb)")
-_IMPORT = re.compile(r"mechanical/imports/([A-Za-z0-9]{1,64})\.(step|svg)")
+_IMPORT = re.compile(r"mechanical/imports/[A-Za-z0-9]{1,64}\.(step|svg|spun\.svg)")
 _CODE = re.compile(r"firmware/([A-Za-z0-9_-]{1,128})/\1\.ino")
 # While somebody holds one of these, the project is changing.
 _LOCKS = (
@@ -478,7 +478,7 @@ def _same(a: BaseModel, b: BaseModel) -> bool:
     return a.model_dump(exclude=said) == b.model_dump(exclude=said)
 
 
-def _settle_own(info: ProjectInfo) -> tuple[list[Any], dict[str, str], list[str]]:
+def _settle_own(info: ProjectInfo, used: set[str]) -> tuple[list[Any], dict[str, str], list[str]]:
     """Which own parts from a file are new here, new ids for those whose name is taken by a part with other
     numbers, and what to tell the user. A part that is already here never changes."""
     here = dict(own_parts())
@@ -486,6 +486,8 @@ def _settle_own(info: ProjectInfo) -> tuple[list[Any], dict[str, str], list[str]
     for wanted in info.own_parts:
         try:
             part = first = make_own(wanted)
+            if part.id not in used:
+                continue
             number = 1
             while part.id in here and not _same(here[part.id], part):
                 number += 1
@@ -512,8 +514,9 @@ def open_project_file(workspace: Workspace, data: bytes) -> MadeProject:
     if isinstance(raw, dict) and isinstance(raw.get("format"), int) and raw["format"] > 1:
         raise ValidationFailed("a newer version of Forge made this file; update Forge to open it")
     info = _model(ProjectInfo, raw, _INFO)
-    new, names, notes = _settle_own(info)
+    new, names, notes = _settle_own(info, _components(_checked(files, {})))
     content = _checked(files, names)
+    check_shapes({path: files[path] for path in content if path.endswith(".brep")})
     saved: list[str] = []
     try:
         for part in new:

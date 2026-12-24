@@ -43,6 +43,10 @@ def main() -> int:
             raise TypeError(f"build() must return a shape, not {type(shape).__name__}")
         if not shape.solids():
             raise ValueError("build() returned a shape without any solid")
+        if job.get("measure"):
+            from forge_mechanical.trial import try_out
+
+            try_out(shape)
         export_brep(shape, "/tmp/out.brep")
         # The output is a bind-mounted file, so its content is replaced rather than the file itself.
         with open("/tmp/out.brep", "rb") as src, open("/job/out.brep", "wb") as dst:

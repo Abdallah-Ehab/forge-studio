@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { frameStore } from '@/lib/frames'
 import { pinTerm } from '@/lib/graph'
-import { humanize } from '@/lib/labels'
+import { humanize, materialName } from '@/lib/labels'
 import { si } from '@/lib/units'
 import { spicePlayback } from '@/state/playback'
 import type { RunView } from '@/state/reducer'
@@ -116,7 +116,7 @@ function Selected() {
     return (
       <section data-testid="part-inspector">
         <H>{part.name}</H>
-        <p className="mb-2 text-sm text-soft">{part.material ?? 'No material set'}{part.mass && <>, <Reading v={part.mass} /></>}</p>
+        <p className="mb-2 text-sm text-soft">{part.material ? materialName(part.material) : 'No material set'}{part.mass && <>, <Reading v={part.mass} /></>}</p>
         <Sizes part={part} parts={view.parts} />
         {inst && !replaying && <PlacePart key={`place ${inst.id}`} instance={inst} />}
         {part.script_path && <p className="mt-2 text-sm break-all text-soft">Built by {part.script_path}</p>}

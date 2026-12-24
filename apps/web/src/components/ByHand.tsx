@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { errorText } from '@/lib/api'
 import { assemblyBounds, transformMatrix } from '@/lib/kinematics'
-import { humanize } from '@/lib/labels'
+import { humanize, materialName } from '@/lib/labels'
+import { drawable, pathOf } from '@/lib/sketch'
 import { isQuantity, prettyUnit } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { drillAgain, putBack, remember, type Call } from '@/state/undo'
 import type { EdgeWork, Params, PartInstance, Scalar } from '@/types/forge'
+import { SketchPad, type Sketch } from './SketchPad'
 import { Icon } from './ui'
 
 const number = (text: string): number | null => {
@@ -61,7 +63,6 @@ interface Generator {
   params: { name: string; kind: 'length' | 'angle' | 'number' | 'integer' | 'text'; default: Scalar }[]
 }
 const GROUPS: Record<string, string> = { structure: 'Shapes and brackets', everyday: 'Wheels, knobs, trays', motion: 'Gears, shafts, bearings', fastener: 'Screws, nuts, pins', motor: 'Motors and horns' }
-const materialName = (m: string) => (/^(pla|petg|abs)$/.test(m) ? m.toUpperCase() : humanize(m))
 const MATERIALS = ['pla', 'petg', 'abs', 'nylon', 'aluminium', 'steel', 'stainless_steel', 'brass', 'acrylic', 'rubber']
 
 /** The choice in the list that isn't a shape: a STEP model or an SVG drawing from the user's computer. */
@@ -72,6 +73,9 @@ const OWN_KINDS = {
   step: { params: [{ name: 'scale', kind: 'number', default: 1 }] as Generator['params'], hint: 'Scale 1 keeps the size that the file says. If it was drawn in inches by mistake, use 25.4.' },
   svg: { params: [mm('width', 50), mm('thickness', 3), mm('wall', 0), mm('base', 0)], hint: 'Dark areas become material, white ones holes. Wall above 0 makes only a wall around the drawing, as for a cookie cutter. Base puts a plate below it, as for a stamp or a sign.' },
 }
+const DRAWN = 'own-drawing'
+const DRAWN_FILE: Omit<Generator, 'params'> = { name: DRAWN, title: 'My shape', category: '', description: 'Draw the outline yourself. It becomes a plate, or a round part such as a bowl, a vase or a knob.', simplified: '', default_material: 'pla' }
+const SPUN: Generator['params'] = [mm('width', 25), mm('inner_radius', 0)]
 const kindOf = (file: File | null) => (!file ? null : /\.svg$/i.test(file.name) ? 'svg' : 'step')
 
 /** Adds a ready-made shape or the user's own file, and puts it beside what is already there. */
@@ -85,15 +89,18 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
   const [material, setMaterial] = useState('')
   const [texts, setTexts] = useState<Record<string, string>>({})
   const [file, setFile] = useState<File | null>(null)
+  const [sketch, setSketch] = useState<Sketch | null>(null)
+  const [drawing, setDrawing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => { api.callTool(projectId!, 'cad_list_generators', {}).then((r) => setList((r as { generators: Generator[] }).generators), (e) => setError(errorText(e, 'The shapes can’t be shown.'))) }, [projectId])
   const own = chosen === OWN
   const fileKind = kindOf(file)
-  const g = own ? { ...OWN_FILE, title: file?.name.replace(/\.\w+$/, '').slice(0, 60) || OWN_FILE.title, params: fileKind ? OWN_KINDS[fileKind].params : [] } : list?.find((x) => x.name === chosen)
+  const drawn = chosen === DRAWN
+  const g = drawn ? { ...DRAWN_FILE, params: !sketch ? [] : sketch.spin ? SPUN : OWN_KINDS.svg.params } : own ? { ...OWN_FILE, title: file?.name.replace(/\.\w+$/, '').slice(0, 60) || OWN_FILE.title, params: fileKind ? OWN_KINDS[fileKind].params : [] } : list?.find((x) => x.name === chosen)
   const bad = g?.params.some((p) => p.kind !== 'text' && texts[p.name]?.trim() && number(texts[p.name]!) === null)
   const add = async () => {
-    if (!g || (own && !file)) return
+    if (!g || (own && !file) || (drawn && !sketch)) return
     setBusy(true)
     setError(null)
     const title = name.trim() || g.title
@@ -108,8 +115,8 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
       parameters[p.name] = p.kind === 'text' ? text : isQuantity(p.default) ? { value: number(text)!, unit: p.default.unit } : number(text)!
     }
     try {
-      const from = own ? { file: await api.keepImport(projectId!, file!) } : { generator: g.name }
-      const made = (await api.callTool(projectId!, own ? 'cad_import_file' : 'cad_create_part', { part_id: id, name: title, ...from, parameters, ...(material ? { material } : {}) })) as { part: { bounding_box: { min: { value: number[] }; max: { value: number[] } } | null } }
+      const from = drawn ? { drawing: sketch!.svg, spin: sketch!.spin } : own ? { file: await api.keepImport(projectId!, file!) } : { generator: g.name }
+      const made = (await api.callTool(projectId!, own || drawn ? 'cad_import_file' : 'cad_create_part', { part_id: id, name: title, ...from, parameters, ...(material ? { material } : {}) })) as { part: { bounding_box: { min: { value: number[] }; max: { value: number[] } } | null } }
       // Beside everything else, standing on the table.
       const box = made.part.bounding_box
       const all = assembly?.instances.length ? assemblyBounds(assembly, parts) : null
@@ -130,8 +137,17 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
         <select className="field mt-1" value={chosen} onChange={(e) => { setChosen(e.target.value); setTexts({}) }}>
           {Object.entries(GROUPS).map(([category, title]) => <optgroup key={category} label={title}>{list?.filter((x) => x.category === category).map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}</optgroup>)}
           <optgroup label="From your computer"><option value={OWN}>{OWN_FILE.title}</option></optgroup>
+          <optgroup label="Made by you"><option value={DRAWN}>Draw a shape</option></optgroup>
         </select></label>
       {g && <p className="mt-1.5 text-soft">{g.description}</p>}
+      {drawn && sketch && <div className="mt-3 w-40 rounded border border-edge bg-screen [&>svg]:stroke-beam" aria-label="Your drawing" role="img">
+        <svg viewBox={`0 0 ${sketch.size} ${sketch.size}`}>{drawable(sketch.outlines).map((o, i) => <path key={i} d={pathOf(o, ([x, y]) => [x, sketch.size - y])} fill="none" strokeWidth={sketch.size / 80} />)}</svg></div>}
+      {drawn && <button type="button" className="btn mt-3 self-start" onClick={() => setDrawing(true)}>{sketch ? 'Change the drawing…' : 'Draw…'}</button>}
+      {drawing && <SketchPad start={sketch} onClose={() => setDrawing(false)} onDone={(s) => {
+        setSketch(s)
+        setTexts(s.spin ? { width: String(s.width), inner_radius: String(s.inner) } : { ...texts, width: String(s.width) })
+        setDrawing(false)
+      }} />}
       {own && <label className="btn mt-3 w-fit max-w-full cursor-pointer focus-within:outline-2 focus-within:outline-beam"><span className="truncate">{file?.name ?? 'Choose a file…'}</span>
         <input type="file" aria-label="File" accept=".step,.stp,.svg" className="sr-only" onChange={(e) => { const next = e.target.files?.[0]; e.target.value = ''; if (next) { setFile(next); setTexts({}); setError(null) } }} /></label>}
       <label className="mt-3">Name<input className="field mt-1" value={name} placeholder={g?.title} maxLength={60} onChange={(e) => setName(e.target.value)} /></label>
@@ -140,9 +156,10 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
         <label key={p.name} className="flex flex-col justify-end"><span>{humanize(p.name)}{isQuantity(p.default) && <span className="text-soft"> ({prettyUnit(p.default.unit)})</span>}</span>
           <input className="field mt-1 font-read" inputMode={p.kind === 'text' ? 'text' : 'decimal'} value={texts[p.name] ?? ''} placeholder={String(isQuantity(p.default) ? p.default.value : p.default)} onChange={(e) => setTexts({ ...texts, [p.name]: e.target.value })} /></label>
       ))}</div>
+      {drawn && sketch && <p className="mt-2 text-soft">{sketch.spin ? 'Width is that of your drawing, which is half of the part. Inner radius is the way from the middle to the drawing.' : OWN_KINDS.svg.hint.replace(/^Dark.*?holes\. /, '')}</p>}
       {own && fileKind && <p className="mt-2 text-soft">{OWN_KINDS[fileKind].hint}</p>}
       {error && <p role="alert" className="mt-3 text-bad">{error}</p>}
-      <button className="btn btn-main mt-4" disabled={busy || !g || bad || (own && !file)}>{busy ? 'Making it…' : 'Add it'}</button>
+      <button className="btn btn-main mt-4" disabled={busy || !g || bad || (own && !file) || (drawn && !sketch)}>{busy ? 'Making it…' : 'Add it'}</button>
     </form>
   )
 }
@@ -284,6 +301,7 @@ function Combine({ instance }: { instance: PartInstance }) {
     const again = [...(part!.edges?.length ? [['cad_work_edges', { part_id: part!.id, edges: part!.edges }] as Call] : []), ...(part!.holes ?? []).map((h) => drillAgain(part!, h.fastening)).filter((c) => c !== null)]
     void run('cad_take_apart', { instance_id: instance.id }, 'Take apart', (out) => [['cad_combine_parts', { first: instance.id, second: (out as { second: string | null }).second ?? all.find((i) => i.part_id === made.second)?.id, way: made.way, name: part!.name, ...(made.way === 'cut' ? { keep: made.kept, gap: made.gap } : {}) }], ...again])
   }
+  if (!others.length && !part?.combined) return null
   return (
     <section aria-label="Combine" className="mt-4 text-sm">
       <h3 className="font-semibold">Combine</h3>

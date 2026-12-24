@@ -4,6 +4,8 @@ Such a file can come from anywhere, so nothing in it is trusted. Fixed scripts o
 that isolates scripts written by an AI.
 """
 
+import tempfile
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -13,21 +15,26 @@ from forge_core.errors import SandboxViolation, ValidationFailed
 from forge_core.schemas import Params
 from forge_core.units import q
 
-from forge_mechanical.sandbox import run_script
+from forge_mechanical.sandbox import SandboxLimits, open_untrusted
 
-FileKind = Literal["step", "svg"]
+FileKind = Literal["step", "svg", "spun"]
 KINDS: dict[str, FileKind] = {".step": "step", ".stp": "step", ".svg": "svg"}
-MAX_BYTES: dict[FileKind, int] = {"step": 40_000_000, "svg": 3_000_000}
+SPUN = ".spun.svg"
+"""How the name of a drawing ends that is spun around instead of made thick."""
+MAX_BYTES: dict[FileKind, int] = {"step": 40_000_000, "svg": 3_000_000, "spun": 3_000_000}
 SCRIPTS: dict[FileKind, str] = {
-    kind: Path(__file__).with_name(f"_open_{kind}.py").read_text() for kind in ("step", "svg")
+    kind: Path(__file__).with_name(f"_open_{kind}.py").read_text() for kind in ("step", "svg", "spun")
 }
 _DEFAULTS: dict[FileKind, Params] = {
     "step": {"scale": 1.0},
     "svg": {"width": q("50 mm"), "thickness": q("3 mm"), "wall": q("0 mm"), "base": q("0 mm")},
+    "spun": {"width": q("25 mm"), "inner_radius": q("0 mm")},
 }
 
 
 def file_kind(name: str) -> FileKind:
+    if name.lower().endswith(SPUN):
+        return "spun"
     kind = KINDS.get(Path(name).suffix.lower())
     if kind is None:
         why = ""
@@ -46,7 +53,7 @@ def looks_right(kind: FileKind, data: bytes) -> None:
     start = data[:4096]
     if kind == "step" and b"ISO-10303-21" not in start:
         raise ValidationFailed("this isn't a STEP file, although its name says so")
-    if kind == "svg" and b"<svg" not in data[:200_000]:
+    if kind != "step" and b"<svg" not in data[:200_000]:
         raise ValidationFailed("this isn't an SVG drawing, although its name says so")
 
 
@@ -57,7 +64,7 @@ def open_file(path: Path, parameters: Params, cancelled: Callable[[], bool]) -> 
         raise ValidationFailed(f"it has no parameter {', '.join(unknown)}", {"known": [*_DEFAULTS[kind]]})
     full = {**_DEFAULTS[kind], **parameters}
     try:
-        return run_script(SCRIPTS[kind], full, cancelled=cancelled, file=path).shape, full
+        return open_untrusted(SCRIPTS[kind], path, full, cancelled=cancelled).shape, full
     except ValidationFailed as exc:
         why = exc.message.removeprefix("script failed: ").partition(": ")
         text = why[2] if why[0].isidentifier() and why[2] else exc.message
@@ -66,3 +73,29 @@ def open_file(path: Path, parameters: Params, cancelled: Callable[[], bool]) -> 
         if exc.details.get("reason") in ("timeout", "memory", "crash"):
             raise ValidationFailed("the file is too complicated to open", exc.details) from exc
         raise
+
+
+SHAPES_S = 60.0  # to open and measure shapes from a project file, and 2 s more for each
+
+
+def check_shapes(shapes: dict[str, bytes]) -> None:
+    """Raise ValidationFailed if one of these BREP files can't be opened and measured. The message has its
+    key."""
+    if not shapes:
+        return
+    with tempfile.TemporaryDirectory(prefix="forge-shapes-") as folder:
+        packed = Path(folder) / "shapes.zip"
+        with zipfile.ZipFile(packed, "w") as archive:
+            for name, data in shapes.items():
+                archive.writestr(name, data)
+        limits = SandboxLimits(wall_s=SHAPES_S + 2 * len(shapes))
+        try:
+            open_untrusted(Path(__file__).with_name("_check_shapes.py").read_text(), packed, limits=limits)
+        except ValidationFailed as exc:
+            raise ValidationFailed(exc.message.removeprefix("script failed: ValueError: ")) from exc
+        except SandboxViolation as exc:
+            if exc.details.get("reason") == "no_bwrap":
+                raise ValidationFailed(
+                    "bubblewrap (bwrap) must be installed to open 3D parts safely"
+                ) from exc
+            raise ValidationFailed("a 3D part in it can't be opened") from exc

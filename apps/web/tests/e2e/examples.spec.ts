@@ -153,6 +153,40 @@ test.describe('everyday things', () => {
   })
 })
 
+test('a drawn line becomes a vase', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto(BASE)
+  await page.getByLabel('Project name').fill('Vase')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await openTab(page, '3D model')
+  await page.getByRole('button', { name: 'Start by hand' }).click()
+  await page.getByRole('button', { name: 'Add a part…' }).click()
+  const form = page.getByRole('form', { name: 'Add a part' })
+  await form.getByLabel('Shape').selectOption('Draw a shape')
+  await expect(form.getByRole('button', { name: 'Add it' })).toBeDisabled()
+  await form.getByRole('button', { name: 'Draw…' }).click()
+  const pad = page.getByRole('dialog', { name: 'Draw a shape' })
+  const sheet = (await pad.getByTestId('sketch-sheet').boundingBox())!
+  const click = (x: number, y: number) => page.mouse.click(sheet.x + (x / 100) * sheet.width, sheet.y + (1 - y / 100) * sheet.height)
+  // Half of a vase, seen from the side: outside up, inside down again.
+  for (const [x, y] of [[0, 5], [25, 5], [38, 35], [16, 70], [24, 90], [20, 90], [12, 70], [33, 35], [22, 10], [0, 10]] as const) await click(x, y)
+  await pad.getByLabel('Round, like on a potter’s wheel').check()
+  await click(60, 60) // one too many
+  await expect(pad.locator('circle')).toHaveCount(11)
+  await page.keyboard.press('Control+z')
+  await expect(pad.locator('circle')).toHaveCount(10)
+  await page.screenshot({ path: 'test-results/sketch.png' })
+  await pad.getByRole('button', { name: 'Use this shape' }).click()
+  await expect(form.getByLabel('Width (mm)')).toHaveValue('38')
+  await expect(form.getByLabel('Inner radius (mm)')).toHaveValue('0')
+  await form.getByLabel('Name', { exact: true }).fill('Vase')
+  await page.screenshot({ path: 'test-results/sketch-form.png' })
+  await form.getByRole('button', { name: 'Add it' }).click()
+  await expect(page.getByRole('list', { name: 'Parts' }).getByRole('button', { name: 'Vase' })).toBeVisible({ timeout: 40_000 })
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: 'test-results/vase.png' })
+})
+
 test('two shapes become one part, and come apart again', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto(BASE)

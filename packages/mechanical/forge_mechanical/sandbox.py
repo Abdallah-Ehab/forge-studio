@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import forge_core
 from build123d import import_brep
 from build123d.topology import Shape
 from forge_core.errors import Cancelled, SandboxViolation, ValidationFailed
@@ -135,10 +136,21 @@ def run_script(
     params: Params | None = None,
     limits: SandboxLimits | None = None,
     cancelled: Callable[[], bool] = lambda: False,
-    file: Path | None = None,
 ) -> ScriptResult:
-    """Check the script, run it isolated and return the shape it built. It can read `file` as /job/input."""
+    """Check the script, run it isolated and return the shape it built."""
     check_script(source)
+    return _run_isolated(source, plain_params(params or {}), limits or SandboxLimits(), cancelled)
+
+
+def open_untrusted(
+    source: str,
+    file: Path,
+    params: Params | None = None,
+    limits: SandboxLimits | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> ScriptResult:
+    """Run one of Forge's own scripts on a file that anybody may have made. The script reads it as /job/input.
+    The shape that it returns was measured inside, so that nothing in it can stop Forge itself."""
     return _run_isolated(source, plain_params(params or {}), limits or SandboxLimits(), cancelled, file)
 
 
@@ -174,11 +186,15 @@ def _command(bwrap: str, job: Path, brep: Path, report: Path, file: Path | None)
     for folder in (base, site):
         if not folder.is_relative_to("/usr"):
             cmd += ["--ro-bind", str(folder), str(folder)]
+    own = []
+    if file:  # one of Forge's own scripts, which measures as Forge does
+        core = Path(forge_core.__file__).parent
+        own = ["--ro-bind", str(file.resolve()), "/job/input", "--ro-bind", str(core), "/forge/forge_core"]
     cmd += [
         *("--ro-bind", str(package), "/forge/forge_mechanical"),
         *("--ro-bind", str(runner), "/job/runner.py"),
         *("--ro-bind", str(job), "/job/job.json"),
-        *(("--ro-bind", str(file.resolve()), "/job/input") if file else ()),
+        *own,
         *("--bind", str(brep), "/job/out.brep"),
         *("--bind", str(report), "/job/report.json"),
         *("--chdir", "/tmp"),
@@ -198,7 +214,7 @@ def _run_isolated(
     cancelled: Callable[[], bool],
     file: Path | None = None,
 ) -> ScriptResult:
-    """Run without the import check. Only tests call this directly, to prove the isolation holds alone."""
+    """Run without the import check. Tests call this directly, to prove that the isolation holds alone."""
     bwrap = bwrap_path()
     if bwrap is None:
         raise SandboxViolation(
@@ -214,7 +230,9 @@ def _run_isolated(
             "file": limits.file_mb * 1024 * 1024,
             "processes": MAX_PROCESSES,
         }
-        job.write_text(json.dumps({"source": source, "params": params, "limits": settings}))
+        job.write_text(
+            json.dumps({"source": source, "params": params, "limits": settings, "measure": file is not None})
+        )
         brep.touch()
         report.touch()
 

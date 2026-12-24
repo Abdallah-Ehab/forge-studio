@@ -188,7 +188,8 @@ part…** offers ready-made shapes: boxes, balls, plates, brackets, trays, wheel
 it, or click a flat face with **Point and ask** and drill a hole there, or put in a screw: Forge finds the part underneath and a length that fits. **Undo** takes back your last changes. Parts made by hand can be tested, printed and joined like all others.
 
 **A file of your own**, also under **Add a part…**, makes a part from a STEP model, such as makers offer for their motors, or from an SVG
-drawing: a badge, a stamp or a cookie cutter. Its size can be changed afterwards.
+drawing: a badge, a stamp or a cookie cutter. Its size can be changed afterwards. Or choose **Draw a shape**: click points on squared paper, and the outline
+becomes a plate, or is spun around like on a potter's wheel into a bowl, a vase or a knob.
 
 **Combine** in the panel of a part makes one part out of two: cut one out of the other, join them, or keep only what they share. So a box and a
 cylinder become a pen holder, and a motor gets a pocket that fits. The sizes of both shapes can still be changed, and **Take it apart** undoes it. **Edges** rounds or bevels the edges of a part.

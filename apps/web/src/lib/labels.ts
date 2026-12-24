@@ -48,3 +48,6 @@ export function humanize(key: string): string {
   const s = key.replace(/[_-]+/g, ' ').trim()
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
+
+/** 'PLA' and 'Stainless steel' for pla and stainless_steel. */
+export const materialName = (m: string): string => (/^(pla|petg|abs|asa|tpu)$/i.test(m) ? m.toUpperCase() : humanize(m))

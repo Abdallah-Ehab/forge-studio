@@ -14,6 +14,8 @@ from forge_core.errors import Conflict, ForgeError, GateLocked, ValidationFailed
 from forge_core.schemas import Gate, Part, Piece, Stage
 from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
+from forge_mechanical import sandbox
+from forge_mechanical.sandbox import bwrap_path
 from forge_parts.own import own_parts, remove_own
 from forge_tools import ToolContext, call_tool, copies
 from forge_tools.copies import copy_project, open_project_file, pack_project
@@ -435,12 +437,18 @@ def test_nothing_runs_when_a_file_is_opened(workspace: Workspace, monkeypatch: p
     evil = b"import os\nos.system('touch /tmp/evil')\ndef build(size=20.0):\n    return None\n"
     files = {**_unzip(data), "mechanical/parts/base.py": evil}
 
-    def never(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("a script ran")
+    ran: list[str] = []
+    isolated = sandbox._run_isolated
+
+    def watched(source: str, *args: Any) -> Any:
+        ran.append(source)
+        return isolated(source, *args)
 
     with monkeypatch.context() as m:
-        m.setattr("subprocess.Popen", never)
+        m.setattr(sandbox, "_run_isolated", watched)
         opened = workspace.open(open_project_file(workspace, _zip(files)).project.id)
+    own = Path(sandbox.__file__).with_name("_check_shapes.py").read_text()
+    assert ran == [own]  # Forge's own look at the shapes, and nothing from the file
     workflow.start_by_hand(opened, "mechanical")
     with pytest.raises(ForgeError) as caught:
         _call(workspace, opened.id, "cad_update_part", part_id="base", parameters={"size": 30.0})
@@ -556,3 +564,29 @@ def test_own_parts_from_a_file_hold_no_model_text(workspace: Workspace) -> None:
     _refused(
         workspace, _changed(data, "project.json", lambda raw: raw["own_parts"][0].update(evil)), "damaged"
     )
+
+
+@pytest.mark.skipif(bwrap_path() is None, reason="needs bubblewrap")
+def test_a_shape_that_never_ends_is_refused(workspace: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """OpenCascade would calculate forever with this one, and nothing in Forge would answer any more."""
+    store = _by_hand(workspace)
+    files = _unzip(pack_project(store))
+    path = next(p for p in files if p.endswith(".brep"))
+    for damaged in (b"", b"no shape", files[path][: len(files[path]) // 2]):
+        _refused(workspace, _zip(files | {path: damaged}), "3D part|damaged")
+    monkeypatch.setattr("forge_mechanical.imported.SHAPES_S", 0.01)
+    _refused(workspace, _zip(files), "can't be opened")
+
+
+def test_a_file_brings_only_own_parts_that_it_uses(
+    tmp_path: Path, workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _unzip(pack_project(_with_own(workspace)))
+    info = json.loads(files["project.json"])
+    extra = {**info["own_parts"][0], "name": "Nobody asked for this"}
+    info["own_parts"].append(extra)
+    files["project.json"] = json.dumps(info).encode()
+    there = _elsewhere(tmp_path, monkeypatch)
+    open_project_file(there, _zip(files))
+    assert not any("Nobody" in p.name for p in own_parts().values())
+    assert own_parts()

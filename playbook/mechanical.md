@@ -22,7 +22,7 @@ Build the parts, assemble them, and prove that every driven joint does its job.
      them all. A hole with a `joint` belongs to that joint: change it with `fasten_remove` and `fasten_parts`. When you are
      done, check with `cad_describe_point`, and say what changed, from which size to which. If an approved gate locks
      the parts, tell the user which one to reopen.
-   For a logo, sign, stamp or cookie cutter, draw it as SVG and pass it to `cad_import_file`. The user can put STEP models of
+   For a logo, sign, stamp or cookie cutter, draw it as SVG and pass it to `cad_import_file`; with `spin` it becomes round, such as a bowl. The user can put STEP models of
    bought parts into the project themselves.
    `cad_combine_parts` joins two placed parts or cuts one out of the other, also a pocket for a motor that stays. `cad_work_edges`
    rounds or bevels edges.
