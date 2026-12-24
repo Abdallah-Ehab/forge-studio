@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { errorText } from '@/lib/api'
 import { TRACES } from '@/lib/colors'
 import { si } from '@/lib/units'
-import { choices, essence, range, valueText, type Spread, type Sweep } from '@/lib/whatif'
+import { choices, essence, range, switchedOff, valueText, type Spread, type Sweep } from '@/lib/whatif'
 import { api } from '@/state/studio'
 import type { Control } from '@/lib/bench'
 import type { Circuit } from '@/types/forge'
@@ -16,12 +16,14 @@ export function WhatIf({ projectId, circuit, controls, valueOf, watch, live, use
   use: (id: string, value: number, unit: string) => void
 }) {
   const list = useMemo(() => choices(circuit, controls, valueOf), [circuit, controls, valueOf])
+  const off = switchedOff(controls)
   if (!list.length) return <p className="p-3 text-sm text-soft">There is nothing to vary yet. Add a resistor, a capacitor or a supply.</p>
   return (
     <div className="grid gap-5 p-3 text-sm">
+      {off.length > 0 && <p className="text-warn" data-testid="as-it-is">It is tried as the circuit is now: {off.slice(0, 4).join(', ')}{off.length > 4 && ` and ${off.length - 4} more`}. To test it switched on, operate the controls first.</p>}
       {live && <p className="text-soft">Stop live mode to try something here.</p>}
-      <OtherValues {...{ projectId, circuit, list, watch, live, use }} />
-      <RealParts {...{ projectId, circuit, watch, live }} />
+      <OtherValues {...{ projectId, circuit, controls, list, watch, live, use }} />
+      <RealParts {...{ projectId, circuit, controls, watch, live }} />
     </div>
   )
 }
@@ -41,8 +43,8 @@ function useCall<T>(projectId: string, tool: string) {
 
 const Old = () => <p className="text-warn">The circuit has changed since then. Try it again.</p>
 
-function OtherValues({ projectId, circuit, list, watch, live, use }: {
-  projectId: string; circuit: Circuit; list: ReturnType<typeof choices>; watch: string[]; live: boolean; use: (id: string, value: number, unit: string) => void
+function OtherValues({ projectId, circuit, controls, list, watch, live, use }: {
+  projectId: string; circuit: Circuit; controls: Control[]; list: ReturnType<typeof choices>; watch: string[]; live: boolean; use: (id: string, value: number, unit: string) => void
 }) {
   const [id, setId] = useState(list[0]!.id)
   const choice = list.find((c) => c.id === id) ?? list[0]!
@@ -54,7 +56,7 @@ function OtherValues({ projectId, circuit, list, watch, live, use }: {
     const found = range(choice, low, high)
     if (typeof found === 'string') { setError(found); return }
     setEnds({ of: choice.id, low, high }) // or the suggestion moves when a value is used
-    await call({ vary: choice.id, ...found, watch }, essence(circuit, choice.id))
+    await call({ vary: choice.id, ...found, watch }, essence(circuit, controls, choice.id))
     setAt(4)
   }
   const sweep = out?.value
@@ -76,7 +78,7 @@ function OtherValues({ projectId, circuit, list, watch, live, use }: {
       {error && <p role="alert" className="text-bad">{error}</p>}
       {sweep && one && (
         <div className="grid gap-2" data-testid="sweep">
-          {out.of !== essence(circuit, sweep.vary) && <Old />}
+          {out.of !== essence(circuit, controls, sweep.vary) && <Old />}
           {(sweep.tried.find((t) => t.seen.length)?.seen ?? []).map((s, i) => <Curve key={s.channel} sweep={sweep} channel={s.channel} color={TRACES[i % TRACES.length]!} at={at} pick={setAt} />)}
           <input type="range" aria-label="Look at one value" className="w-full accent-beam" min={0} max={sweep.tried.length - 1} value={at} onChange={(e) => setAt(Number(e.target.value))} aria-valuetext={valueText(one.value, sweep.unit)} />
           <div className="flex items-center gap-2"><b className="font-read font-normal">{valueText(one.value, sweep.unit)}</b>
@@ -118,7 +120,7 @@ function Curve({ sweep, channel, color, at, pick }: { sweep: Sweep; channel: str
 
 const GROUPS = [['resistors', 'Resistors', [0, 1, 2, 5, 10, 20]], ['capacitors', 'Capacitors', [0, 5, 10, 20, 50]], ['supplies', 'Supplies', [0, 1, 2, 5, 10, 20]]] as const
 
-function RealParts({ projectId, circuit, watch, live }: { projectId: string; circuit: Circuit; watch: string[]; live: boolean }) {
+function RealParts({ projectId, circuit, controls, watch, live }: { projectId: string; circuit: Circuit; controls: Control[]; watch: string[]; live: boolean }) {
   const [off, setOff] = useState({ resistors: 5, capacitors: 20, supplies: 5 })
   const { out, busy, error, call } = useCall<Spread>(projectId, 'bench_try_spread')
   const spread = out?.value
@@ -133,11 +135,11 @@ function RealParts({ projectId, circuit, watch, live }: { projectId: string; cir
           </label>
         ))}
       </div>
-      <button className="btn justify-self-start" disabled={busy || live} onClick={() => void call({ ...off, watch }, essence(circuit))}>{busy ? 'Trying the worst cases…' : 'Try the worst cases'}</button>
+      <button className="btn justify-self-start" disabled={busy || live} onClick={() => void call({ ...off, watch }, essence(circuit, controls))}>{busy ? 'Trying the worst cases…' : 'Try the worst cases'}</button>
       {error && <p role="alert" className="text-bad">{error}</p>}
       {spread && (
         <div className="grid gap-3" data-testid="spread">
-          {out.of !== essence(circuit) && <Old />}
+          {out.of !== essence(circuit, controls) && <Old />}
           {spread.sometimes.length ? (
             <div className="text-bad"><h4 className="flex items-center gap-1.5 font-semibold"><Icon name="warn" />It can go wrong</h4><ul className="mt-1 grid gap-1">{spread.sometimes.map((p) => <li key={p}>{p}</li>)}</ul></div>
           ) : spread.always.length ? <p className="text-warn">The circuit has problems with exact values already. Solve those first.</p>

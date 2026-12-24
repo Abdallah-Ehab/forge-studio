@@ -194,7 +194,7 @@ def bench_try_values(ctx: ToolContext, inp: TryValuesIn) -> TryValuesOut:
             raise ValidationFailed(f"only code notices {inp.vary}, the circuit doesn't change with it")
         if inp.unit not in ("", slider.unit):
             raise ValidationFailed(f"{inp.vary} is measured in {slider.unit or 'plain numbers'}")
-        unit, now, by_ratio = slider.unit, float(slider.value), False
+        unit, now, by_ratio = slider.unit, float(slider.value), slider.logarithmic and inp.low > 0
 
         def setter(value: float) -> Callable[[Bench], None]:
             return lambda b: _done(operate(b.circuit, b.pins, inp.vary, value))
@@ -359,13 +359,14 @@ def bench_try_spread(ctx: ToolContext, inp: SpreadIn) -> SpreadOut:
     for name in watch:
         moves = [abs(p) for p in pushes[name]]
         top = int(np.argmax(moves))
+        still = moves[top] <= max(1e-9, 1e-6 * abs(normal.seen[name].average))  # only rounding
         averages = [r.seen[name].average for r in results]
         signals.append(
             Spread(
                 channel=name, unit=normal.seen[name].unit, normal=normal.seen[name].average,
                 lowest=min(averages), highest=max(averages),
-                most=varied[top].ref if moves[top] > 0 else None,
-                share=moves[top] / sum(moves) if moves[top] > 0 else 0.0,
+                most=None if still else varied[top].ref,
+                share=0.0 if still else moves[top] / sum(moves),
             )
         )  # fmt: skip
     return SpreadOut(

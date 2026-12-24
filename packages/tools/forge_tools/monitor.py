@@ -31,16 +31,25 @@ _SAVE_S = 2.0
 _BEGIN = re.compile(r"\bSerial\s*\.\s*begin\s*\(\s*(\w+)")
 
 
-def speed_in(code: str) -> int:
-    """The speed that the code sets, also if it is a constant with a name."""
-    found = _BEGIN.search(re.sub(r"//[^\n]*|/\*.*?\*/", "", code, flags=re.S))
+_NO_CODE = re.compile(
+    r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', re.S
+)  # comments, and texts, which can hold a //
+
+
+def speed_in(code: str) -> int | None:
+    """The speed that the code sets, also if it is a constant with a name. None if that can't be told."""
+    code = _NO_CODE.sub(lambda m: m[0] if m[0].startswith('"') else " ", code)
+    found = _BEGIN.search(code)
     if found is None:
-        return 9600
+        return None
     word = found[1]
-    if not word.isdigit():
-        named = re.search(rf"\b{re.escape(word)}\s*=?\s*(\d+)", code)
-        word = named[1] if named else "9600"
-    return int(word) if int(word) in SPEEDS else 9600
+    if not word[0].isdigit():
+        named = re.search(rf"\b{re.escape(word)}\s*[={{(]?\s*(\d+)", code)
+        if named is None:
+            return None
+        word = named[1]
+    digits = re.fullmatch(r"(\d+)[uUlL]*", word)
+    return int(digits[1]) if digits else None
 
 
 def serial_path(store: ProjectStore, ref: Ref) -> Path:
@@ -178,6 +187,7 @@ class MonitorOpenOut(Model):
     session_id: Id
     speed: int
     speeds: list[int]
+    note: str | None = Field(default=None, description="Why the speed may be wrong")
 
 
 @tool(
@@ -194,7 +204,14 @@ def firmware_monitor_open(ctx: ToolContext, inp: MonitorOpenIn) -> MonitorOpenOu
     again."""
     if ctx.actor != "user":
         raise ValidationFailed("only the user can open the serial monitor, in the Code tab")
-    speed = inp.speed or speed_in(code_for(ctx.project, inp.ref).text)
+    speed, note = inp.speed, None
+    if speed is None:
+        speed = speed_in(code_for(ctx.project, inp.ref).text)
+        if speed is None:
+            speed, note = 9600, "The code doesn't clearly say its speed, so this is a guess."
+        elif speed not in SPEEDS:
+            note = f"Forge can't read at the speed of the code, {speed}. Use 115200 in Serial.begin instead."
+            speed = 9600
     if speed not in SPEEDS:
         raise ValidationFailed(f"the speed must be one of {', '.join(map(str, SPEEDS))}")
     there = next((b for b in connected_boards() if b.port == inp.port), None)
@@ -207,7 +224,7 @@ def firmware_monitor_open(ctx: ToolContext, inp: MonitorOpenIn) -> MonitorOpenOu
     monitor.start()
     with _guard:
         _open_ones[monitor.id] = monitor
-    return MonitorOpenOut(session_id=monitor.id, speed=speed, speeds=list(SPEEDS))
+    return MonitorOpenOut(session_id=monitor.id, speed=speed, speeds=list(SPEEDS), note=note)
 
 
 class MonitorReadIn(Model):

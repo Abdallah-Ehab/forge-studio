@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { asValue, choices, essence, range, valueText, type Choice } from '@/lib/whatif'
+import { asValue, choices, essence, range, switchedOff, valueText, type Choice } from '@/lib/whatif'
 import type { Control } from '@/lib/bench'
 import type { Circuit } from '@/types/forge'
 
@@ -35,7 +35,22 @@ test('moving a part or changing the varied value keeps a result', () => {
   const [r1, d1] = circuit.components
   const moved = { ...circuit, components: [{ ...r1!, position: { x: 9, y: 9 } }, d1!] } as Circuit
   const other = { ...circuit, components: [{ ...r1!, value: { value: 1, unit: 'kohm' } }, d1!] } as Circuit
-  expect(essence(moved)).toBe(essence(circuit))
-  expect(essence(other)).not.toBe(essence(circuit))
-  expect(essence(other, 'R1')).toBe(essence(circuit, 'R1'))
+  expect(essence(moved, [])).toBe(essence(circuit, []))
+  expect(essence(other, [])).not.toBe(essence(circuit, []))
+  expect(essence(other, [], 'R1')).toBe(essence(circuit, [], 'R1'))
+})
+
+test('a suggested range is accepted, also when its ends are not round', () => {
+  for (const [minimum, maximum] of [[0, 13.5], [5.62277, 84.3415], [11.1111, 166.6667]]) {
+    const [c] = choices({ ...circuit, components: [] }, [{ ...slider, minimum: minimum!, maximum: maximum! }], () => null)
+    expect(range(c!, c!.low, c!.high)).toEqual({ low: minimum, high: maximum, unit: 'V' })
+  }
+})
+
+test('a switched pin makes a result old, and what is off is told', () => {
+  const pin = (level: string) => ({ id: 'U1.D9', ref: 'U1', label: '', kind: 'pin', value: { level }, reading: false }) as unknown as Control
+  const button = { id: 'SW1.active', ref: 'SW1', label: '', kind: 'button', value: false, names: null, reading: false } as unknown as Control
+  expect(essence(circuit, [pin('off')])).not.toBe(essence(circuit, [pin('high')]))
+  expect(switchedOff([pin('off'), button])).toEqual(['U1.D9 is off', 'SW1 is not pressed'])
+  expect(switchedOff([pin('high'), { ...button, value: true }])).toEqual([])
 })

@@ -125,3 +125,14 @@ def test_nothing_to_vary(store: ProjectStore) -> None:
     fill(store, led())
     with pytest.raises(ValidationFailed, match="no resistor"):
         call(store, "bench_try_spread", resistors=0, capacitors=0, supplies=0)
+
+
+def test_rounding_is_no_movement(store: ProjectStore) -> None:
+    # Nothing connects to the far end of R2, so its voltage is that of the supply, whatever R2 is.
+    circuit = divider()
+    add_component(circuit, "resistor-generic", "R9", q("1 kohm"))
+    add_component(circuit, "capacitor-ceramic-generic", "C9", q("1 nF"))
+    wire(circuit, {"FAR": "R9.2 C9.1", "GND": "R9.1 C9.2"})
+    fill(store, circuit)
+    out = call(store, "bench_try_spread", watch=["V(FAR)"])
+    assert out["signals"][0]["most"] is None and out["signals"][0]["share"] == 0

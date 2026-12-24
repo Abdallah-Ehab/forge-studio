@@ -9,7 +9,7 @@ const KEPT = 20_000 // characters on the page
 export function BoardMonitor({ projectId, boardRef, port }: { projectId: string; boardRef: string; port: string }) {
   const [text, setText] = useState('')
   const [speed, setSpeed] = useState<number | null>(null) // null: the one that the code sets
-  const [open, setOpen] = useState<{ speed: number; speeds: number[] } | null>(null)
+  const [open, setOpen] = useState<{ speed: number; speeds: number[]; note: string | null } | null>(null)
   const [ended, setEnded] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const [line, setLine] = useState('')
@@ -24,7 +24,7 @@ export function BoardMonitor({ projectId, boardRef, port }: { projectId: string;
     setOpen(null)
     const follow = async () => {
       try {
-        const made = (await api.callTool(projectId, 'firmware_monitor_open', { ref: boardRef, port, speed })) as { session_id: string; speed: number; speeds: number[] }
+        const made = (await api.callTool(projectId, 'firmware_monitor_open', { ref: boardRef, port, speed })) as { session_id: string; speed: number; speeds: number[]; note: string | null }
         session = made.session_id
         if (gone) return close()
         setOpen(made)
@@ -59,6 +59,7 @@ export function BoardMonitor({ projectId, boardRef, port }: { projectId: string;
         <pre ref={out} data-testid="board-serial" className="screen h-32 min-w-64 flex-1 overflow-auto rounded border border-edge p-2 text-xs whitespace-pre-wrap">{text || <span className="text-dim">Nothing yet. The code can print with Serial.println.</span>}</pre>
         <div className="min-w-64 flex-1 empty:hidden"><SerialGraph text={text} /></div>
       </div>
+      {open?.note && <p className="text-warn">{open.note}</p>}
       {/[\uFFFD]{3}/.test(text) && <p className="text-warn">Is it unreadable? Then choose the speed that the code has in Serial.begin.</p>}
       {ended ? <p role="alert" className="flex items-center gap-3">{ended} <button className="btn" onClick={() => setAgain((n) => n + 1)}>Read again</button></p> : (
         <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); if (line) { waiting.current += `${line}\n`; setLine('') } }}>

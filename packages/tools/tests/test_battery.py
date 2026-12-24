@@ -126,3 +126,44 @@ def test_another_cell_of_the_same_shape_has_only_its_printed_capacity(store: Pro
     assert get_part(part).params["capacity"] == q("2000 mA*h")
     out = call(store, "calc_battery_life", battery_id=part, phases=[{"current": {"value": 100, "unit": MA}}])
     assert out["shortest"] is None and out["longest"]["value"] == pytest.approx(20)
+
+
+NINE = ("battery-9v-block", None)
+UNO = ("arduino-uno-r3", None)
+
+
+@pytest.mark.parametrize("ref", ["BT1", "BT2"])
+def test_batteries_in_a_row_both_feed_the_board(store: ProjectStore, ref: str) -> None:
+    fill(store, {"BT1": NINE, "BT2": NINE, "U1": UNO},
+         {"GND": "BT1.V- U1.GND", "MID": "BT1.V+ BT2.V-", "PLUS": "BT2.V+ U1.VIN"})  # fmt: skip
+    out = call(store, "calc_battery_life", ref=ref)
+    assert out["average_current"]["value"] == pytest.approx(50, rel=0.02)
+    assert [b["ref"] for b in out["boards"]] == ["U1"] and not any(
+        "isn't powered" in w for w in out["warnings"]
+    )
+
+
+def test_a_coil_does_not_feed_what_its_contact_switches(store: ProjectStore) -> None:
+    fill(store, {"BT1": ("battery-4xaa", None), "BT2": NINE, "U1": UNO,
+          "K1": ("relay-songle-srd-05vdc", None)},
+         {"COIL": "BT1.V+ K1.A1", "GND": "BT1.V- K1.A2 BT2.V- U1.GND", "NINE": "BT2.V+ K1.COM",
+          "ON": "K1.NO U1.VIN"})  # fmt: skip
+    out = life(store)
+    assert out["average_current"]["value"] == pytest.approx(6 / 70.9 * 1000, rel=0.02) and not out["boards"]
+    assert [b["ref"] for b in call(store, "calc_battery_life", ref="BT2")["boards"]] == ["U1"]
+
+
+@pytest.mark.parametrize("chip", ["lm2596s-5.0", "lm2596s-adj"])
+def test_behind_a_buck_converter_a_board_takes_less(store: ProjectStore, chip: str) -> None:
+    parts = {"BT1": NINE, "U2": (chip, None), "U1": UNO, "R1": ("resistor-generic", "3 kohm"),
+             "R2": ("resistor-generic", "1 kohm")}  # fmt: skip
+    feedback = "U2.OUT U1.5V" + (" U2.FB" if chip.endswith("5.0") else " R1.1")
+    nets = {"PLUS": "BT1.V+ U2.VIN", "RAIL": feedback, "GND": "BT1.V- U2.GND U2.ON_OFF U1.GND R2.2"}
+    nets["FB"] = "R1.2 R2.1" + ("" if chip.endswith("5.0") else " U2.FB")
+    if chip.endswith("5.0"):
+        nets["RAIL"] += " R1.1"
+    fill(store, parts, nets)
+    out = life(store)
+    draws = out["boards"][0]["awake"]["value"]
+    assert draws == pytest.approx(50 * 5 / 9 / (0.8 if chip.endswith("5.0") else 0.73), rel=0.03)
+    assert any(f"draws about {draws:.3g} mA of this" in a for a in out["advice"]), out["advice"]

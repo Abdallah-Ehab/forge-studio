@@ -316,9 +316,13 @@ def test_only_a_person_opens_the_monitor(store: ProjectStore) -> None:
         ("Serial.begin(115200);", 115200),
         ("#define BAUD 19200\nSerial . begin ( BAUD );", 19200),
         ("// Serial.begin(300);\nSerial.begin(9600);", 9600),
-        ("Serial.begin(speed());", 9600),
-        ("", 9600),
+        ("Serial.begin(115200UL);", 115200),
+        ("const long BAUD{115200};\nSerial.begin(BAUD);", 115200),
+        ('print("http://x"); Serial.begin(19200);', 19200),
+        ("Serial.begin(250000);", 250000),
+        ("Serial.begin(speed());", None),
+        ("", None),
     ],
 )
-def test_the_speed_comes_from_the_code(code: str, speed: int) -> None:
+def test_the_speed_comes_from_the_code(code: str, speed: int | None) -> None:
     assert monitor.speed_in(code) == speed

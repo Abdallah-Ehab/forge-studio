@@ -1,7 +1,7 @@
 from math import pi
 
 import pytest
-from build123d import Axis, Location
+from build123d import Axis, Box, Location
 from forge_mechanical.stdlib import (
     GENERATORS,
     ball,
@@ -270,3 +270,16 @@ def test_a_gear_runs_along_a_rack(teeth: int):
         assert overlap(rolled, track) < 0.02
         assert overlap(rolled.moved(Location((0, -0.3, 0))), track) > 0.5  # so it was close
     assert overlap(gear.moved(Location((pi / 2, axis, 0))), track) > 5  # tooth on tooth
+
+
+@pytest.mark.parametrize("text", ["...", "_", "gyp", "Forge", "^"])
+def test_letters_stay_in_the_middle_of_a_name_plate(text: str):
+    plate = name_plate(text, 80, 25, 3, 1)
+    assert plate.is_valid and len(plate.solids()) == 1
+    letters = (plate & Box(200, 200, 1).moved(Location((0, 0, 4)))).bounding_box()
+    assert (letters.center().X, letters.center().Y) == pytest.approx((0, 0), abs=0.2)
+
+
+def test_a_rack_has_no_impossible_play():
+    with pytest.raises(ValueError, match="backlash"):
+        gear_rack(1, 20, backlash=3)

@@ -291,8 +291,9 @@ def name_plate(
     letters = _letters(text.strip())
     box = letters.bounding_box()
     factor = min(space_x / box.size.X, space_y / box.size.Y)
-    middle = box.center()
-    placed = letters.moved(Location((-middle.X, -middle.Y, 0))).scale(factor)
+    placed = letters.scale(factor)  # before moving, because it scales around the place of the text
+    middle = placed.bounding_box().center()
+    placed = placed.moved(Location((-middle.X, -middle.Y, 0)))
     raised = extrude(placed, amount=letter_height + 0.2)
     body = _rounded(length, width, thickness, edge)
     body = solid(body + raised.moved(Location((room / 2, 0, thickness - 0.2))))
@@ -312,13 +313,16 @@ def gear_rack(
 ) -> Part:
     """Straight gear along X, with its teeth towards +Y. A spur gear with the same module, standing beside it,
     pushes it by module x teeth x pi for each turn. The pitch line is at y=0: put the gear's axis at
-    y = module x teeth of the gear / 2. At x=0 is a gap for a tooth that points to -Y."""
+    y = module x teeth of the gear / 2. At x=0 is a gap
+    for a tooth that points to -Y if `teeth` is even. If it's odd, a tooth is there."""
     positive(module=module, width=width, back=back)
     alpha = radians(pressure_angle)
     if not radians(14) < alpha < radians(31):
         raise ValueError("pressure_angle must be between 14.5 and 30 degrees")
     if not 2 <= teeth <= 300:
         raise ValueError("a rack has 2 to 300 teeth")
+    if not 0 <= backlash <= module / 2:
+        raise ValueError(f"backlash goes from 0 to {module / 2:g} mm, half the module")
     pitch, top, root = pi * module, module, -1.25 * module
     half = pitch / 4 - backlash / 4  # of a tooth, at the pitch line; the gear leaves the rest
     left = -pitch * teeth / 2

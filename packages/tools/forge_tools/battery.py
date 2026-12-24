@@ -1,5 +1,6 @@
 """How long the battery of a circuit lasts. The numbers of the batteries are in `forge_physics.batteries`."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Self
 
@@ -129,11 +130,30 @@ class _Fed:
     """Parts that see the battery's own voltage, and the least they work with."""
 
 
-def _fed(circuit: Circuit, ref: Ref) -> _Fed:
-    """Follow the plus wire through switches, fuses, diodes and regulators."""
+def _minus(circuit: Circuit, ref: Ref) -> set[tuple[Ref, str]]:
+    return {(ref, p.id) for p in find_component(circuit, ref).pins if p.kind == "ground"}
+
+
+def _through(instance: ComponentInstance, part: Component, pin: str) -> list[str]:
+    """The other pins that current from this one can reach: contacts and such, but not the coil of a relay,
+    which is a circuit of its own, or what only controls a transistor."""
+    coil = {"A1", "A2"} if "coil_voltage" in part.params else set[str]()
+    ways = {p.id for p in instance.pins if p.kind == "passive"}
+    if pin not in ways:
+        return []
+    return sorted((ways & coil if pin in coil else ways - coil) - {pin})
+
+
+def _is_source(part: Component) -> bool:
+    return part.params.get("supply_kind") == "source"
+
+
+def _fed(circuit: Circuit, ref: Ref, volts_at: Callable[[str], float | None] = lambda net: None) -> _Fed:
+    """Follow the plus wire through switches, fuses, diodes, regulators and other batteries in the same row.
+    `volts_at` tells the voltage of a net if it is known from a run."""
     parts = {c.ref: get_part(c.component_id) for c in circuit.components}
     nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins}
-    minus = {(ref, p.id) for c in circuit.components if c.ref == ref for p in c.pins if p.kind == "ground"}
+    minus = _minus(circuit, ref)
     grounds = {n.name for n in circuit.nets if n.kind == "ground" or minus & {(p.ref, p.pin) for p in n.pins}}
     battery = find_component(circuit, ref)
     volts = quantity(battery, parts[ref], "output_voltage", "V") or 0.0
@@ -141,7 +161,21 @@ def _fed(circuit: Circuit, ref: Ref) -> _Fed:
         (nets[ref, p.id] for p in battery.pins if p.kind == "power_out" and (ref, p.id) in nets), None
     )
     out = _Fed()
-    todo = [(plus, True, 1.0)] if plus else []
+    # Others in the same row, below this one, add their voltage.
+    row = [ref]
+    while below := next(
+        (
+            p.ref
+            for n in circuit.nets
+            if any(q.ref == row[-1] and (q.ref, q.pin) in _minus(circuit, row[-1]) for q in n.pins)
+            for p in n.pins
+            if p.ref not in row and _is_source(parts[p.ref]) and (p.ref, p.pin) not in _minus(circuit, p.ref)
+        ),
+        None,
+    ):
+        row.append(below)
+        volts += quantity(find_component(circuit, below), parts[below], "output_voltage", "V") or 0.0
+    todo = [(plus, len(row) == 1, 1.0)] if plus else []
     seen: set[str] = set()
     while todo:
         net, direct, ratio = todo.pop(0)
@@ -152,12 +186,14 @@ def _fed(circuit: Circuit, ref: Ref) -> _Fed:
             if pin.ref == ref:
                 continue
             instance, part = find_component(circuit, pin.ref), parts[pin.ref]
-            others = [
-                nets[pin.ref, p.id] for p in instance.pins if (pin.ref, p.id) in nets and p.id != pin.pin
-            ]
             kind = next(p.kind for p in instance.pins if p.id == pin.pin)
             least = None
-            if part.category == "mcu":
+            if _is_source(part):
+                if kind == "ground":  # the next one in the row
+                    volts += quantity(instance, part, "output_voltage", "V") or 0.0
+                    outputs = [p.id for p in instance.pins if p.kind == "power_out"]
+                    todo += [(nets[pin.ref, o], False, ratio) for o in outputs if (pin.ref, o) in nets]
+            elif part.category == "mcu":
                 on_input = pin.pin == part.params.get("supply_input_pin")
                 if not on_input and pin.pin != part.params.get("logic_rail_pin"):
                     continue
@@ -172,13 +208,16 @@ def _fed(circuit: Circuit, ref: Ref) -> _Fed:
                     continue
                 least = quantity(instance, part, "supply_voltage_min", "V")
                 behind = ratio
-                made = quantity(instance, part, "output_voltage", "V")
+                outputs = [p.id for p in instance.pins if p.kind == "power_out" and (pin.ref, p.id) in nets]
+                made = quantity(instance, part, "output_voltage", "V") or next(
+                    (v for o in outputs if (v := volts_at(nets[pin.ref, o].name))), None
+                )
                 if part.params["regulator_type"] == "buck" and made and volts:
                     behind *= made / volts / float(str(part.params.get("efficiency", 1)))
-                outputs = [p.id for p in instance.pins if p.kind == "power_out"]
-                todo += [(nets[pin.ref, o], False, behind) for o in outputs if (pin.ref, o) in nets]
+                todo += [(nets[pin.ref, o], False, behind) for o in outputs]
             elif part.category in _PASSES:
-                todo += [(n, direct, ratio) for n in others]
+                ways = _through(instance, part, pin.pin)
+                todo += [(nets[pin.ref, w], direct, ratio) for w in ways if (pin.ref, w) in nets]
             if direct and least is not None:
                 out.needs.append((pin.ref, least))
     return out
@@ -189,13 +228,22 @@ class _Drawn:
     mean: float
     heavy: float
     peak: float
+    fed: _Fed
 
 
-def _drawn(axis: np.ndarray, channels: dict[str, np.ndarray], ref: Ref, fed: _Fed) -> _Drawn:
+def _drawn(axis: np.ndarray, channels: dict[str, np.ndarray], ref: Ref, circuit: Circuit) -> _Drawn:
     """What the battery gives during a run, in A. The simulation leaves out what boards draw themselves, so
     that is added while they have power."""
     if f"I({ref})" not in channels:
         raise NotFound(f"{ref} isn't connected in this run")
+
+    def made(net: str) -> float | None:
+        volts = channels.get(f"V({net})")
+        if volts is None or volts.max() <= 0:
+            return None
+        return float(np.median(volts[volts > volts.max() / 2]))  # while the regulator is on
+
+    fed = _fed(circuit, ref, made)
     amps = -channels[f"I({ref})"].astype(float)
     for board in fed.boards:
         own = board.draws("awake_current")
@@ -204,7 +252,7 @@ def _drawn(axis: np.ndarray, channels: dict[str, np.ndarray], ref: Ref, fed: _Fe
             amps = amps + (channels[f"V({board.net})"] > least) * (own - board.simulated) * board.ratio
     amps = np.maximum(amps, 0.0)
     mean = time_mean(axis, amps)
-    return _Drawn(mean, time_mean(axis, amps**2) / mean if mean > 0 else 0.0, float(amps.max()))
+    return _Drawn(mean, time_mean(axis, amps**2) / mean if mean > 0 else 0.0, float(amps.max()), fed)
 
 
 def _circuit_of(store: ProjectStore, run_id: Id) -> Circuit:
@@ -229,7 +277,7 @@ def _look(ctx: ToolContext, phases: list[LifePhase], ref: Ref) -> tuple[Circuit,
             circuit = _circuit_of(ctx.project, run.id)
             find_component(circuit, ref)
             axis, channels = load_waveforms(ctx.project.resolve(run.results_ref))
-            drawn[n] = _drawn(axis, channels, ref, _fed(circuit, ref))
+            drawn[n] = _drawn(axis, channels, ref, circuit)
             circuits.append(circuit)
         elif phase.draft:
             if draft is None:
@@ -239,7 +287,7 @@ def _look(ctx: ToolContext, phases: list[LifePhase], ref: Ref) -> tuple[Circuit,
                 if play is None:
                     raise ValidationFailed("nothing is connected yet, so nothing draws current")
                 waves: Waveforms = since(simulate_play(ctx, play)[0], play.hidden)
-                draft = _drawn(waves.axis, waves.channels, ref, _fed(play.circuit, ref))
+                draft = _drawn(waves.axis, waves.channels, ref, play.circuit)
                 circuits.append(bench.circuit)
             drawn[n] = draft
     return circuits[0] if circuits else current_bench(ctx.project).circuit, drawn
@@ -312,13 +360,13 @@ def _advice(phases: list[PhaseCost], fed: _Fed, longest: float, sleeps: bool, co
         if counted:
             who = f"Awake, {name}" if sleeps else name
             out.append(
-                f"{who} itself draws about {milliamps(awake * 1000)} of this. The simulation leaves that "
-                "out, so it is added here."
+                f"{who} itself draws about {milliamps(awake * b.ratio * 1000)} of this. The simulation "
+                "leaves that out, so it is added here."
             )
         out.append(
             f"{'While its chip sleeps' if sleeps else 'Even while its chip sleeps'}, {name} draws about "
-            f"{milliamps(asleep * 1000)}, for its regulator, USB chip and power light. For long life, take a "
-            "board made for batteries."
+            f"{milliamps(asleep * b.ratio * 1000)}, for its regulator, USB chip and power light. "
+            "For long life, take a board made for batteries."
         )
     return out
 
@@ -343,7 +391,7 @@ def calc_battery_life(ctx: ToolContext, inp: BatteryLifeToolIn) -> BatteryLifeOu
     if inp.ref:
         circuit, drawn = _look(ctx, phases, inp.ref)
         instance = find_component(circuit, inp.ref)
-        fed = _fed(circuit, inp.ref)
+        fed = next((d.fed for d in drawn.values()), None) or _fed(circuit, inp.ref)
     part_id = instance.component_id if instance else inp.battery_id
     part = get_part(part_id) if part_id else None
     known, capacity = _library_battery(instance, part) if part else (None, inp.capacity)
