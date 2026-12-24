@@ -75,6 +75,8 @@ from forge_tools.runs import recorded
 FILE = ("mechanical", "fastenings.json")
 _KEY = "fastenings"
 SPLIT_ENDING = "-split"
+BY_HAND = "by-hand-"
+"""How the names of holes begin that somebody drilled, and that belong to no joint."""
 """Of the glued joints between the pieces of a part, which print_split_part makes."""
 
 
@@ -104,7 +106,7 @@ def _parts_of(assembly: Assembly, f: Fastening) -> dict[str, str]:
     return {i: part_of[i] for i in f.instances}
 
 
-def _set_cuts(ctx: ToolContext, part_id: str, holes: list[PartHole], snaps: list[PartSnap]) -> None:
+def set_cuts(ctx: ToolContext, part_id: str, holes: list[PartHole], snaps: list[PartSnap]) -> None:
     store = ctx.project
     old = store.load_part(part_id)
     source = changed_source(store, old, UpdatePartIn(part_id=part_id))
@@ -197,7 +199,7 @@ def _fit_again(ctx: ToolContext, part_id: str) -> None:
                 part = store.load_part(part_of[instance])
                 if [s for s in part.snaps if s.fastening == f.id] != snaps:
                     others = [s for s in part.snaps if s.fastening != f.id]
-                    _set_cuts(ctx, part.id, part.holes, [*others, *snaps])
+                    set_cuts(ctx, part.id, part.holes, [*others, *snaps])
 
 
 def _follow_part(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[], None]:
@@ -277,8 +279,8 @@ def fasten_parts(ctx: ToolContext, inp: Fastening) -> FastenOut:
     have no room to bend, and says which arm length works. Afterwards hooks and slots follow when you
     change or move the parts. Tell the user what `not_checked` says, above all about the print direction."""
     store = ctx.project
-    if inp.id.endswith(SPLIT_ENDING):
-        raise ValidationFailed(f"ids that end in {SPLIT_ENDING} are for split parts; use another one")
+    if inp.id.endswith(SPLIT_ENDING) or inp.id.startswith(BY_HAND):
+        raise ValidationFailed(f"ids like {inp.id!r} have a meaning of their own; use another one")
     with store.lock("parts"):
         items = load_fastenings(store)
         if any(f.id == inp.id for f in items):
@@ -316,7 +318,7 @@ def fasten_parts(ctx: ToolContext, inp: Fastening) -> FastenOut:
                 ctx.progress(n / len(part_of), f"changing {instance}")
                 if holes[instance] or snaps[instance]:
                     old = store.load_part(part_id)
-                    _set_cuts(ctx, part_id, [*old.holes, *holes[instance]], [*old.snaps, *snaps[instance]])
+                    set_cuts(ctx, part_id, [*old.holes, *holes[instance]], [*old.snaps, *snaps[instance]])
         placed_parts = _place_hardware(ctx, inp, shapes, poses)
         with store.edit_assembly() as edited:
             edited.instances += placed_parts
@@ -382,7 +384,7 @@ def fasten_remove(ctx: ToolContext, inp: FastenRemoveIn) -> FastenOut:
                 holes = [h for h in part.holes if h.fastening != inp.id]
                 snaps = [s for s in part.snaps if s.fastening != inp.id]
                 if len(holes) < len(part.holes) or len(snaps) < len(part.snaps):
-                    _set_cuts(ctx, part.id, holes, snaps)
+                    set_cuts(ctx, part.id, holes, snaps)
         with store.edit_assembly() as edited:
             edited.instances = [i for i in edited.instances if not _is_hardware(found, i.id)]
             edited.joints = [j for j in edited.joints if not (j.child and _is_hardware(found, j.child))]

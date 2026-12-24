@@ -70,6 +70,10 @@ export class Api {
   decide(id: string, gate: Gate, body: DecisionBody): Promise<unknown> {
     return this.req(`/api/projects/${encodeURIComponent(id)}/gates/${gate}/decision`, body)
   }
+  /** The user designs it without an agent, which approves their own concept. `largest` is in mm, for a 3D project. */
+  startByHand(id: string, kind: 'circuit' | 'mechanical', largest?: number): Promise<unknown> {
+    return this.req(`/api/projects/${encodeURIComponent(id)}/start-by-hand`, { kind, ...(largest ? { largest: { value: largest, unit: 'mm' } } : {}) })
+  }
   /** Goes back to before an approved gate. Later work is kept but marked out of date. */
   reopen(id: string, gate: Gate, feedback?: string): Promise<unknown> {
     return this.req(`/api/projects/${encodeURIComponent(id)}/gates/${gate}/reopen`, { feedback: feedback || null })

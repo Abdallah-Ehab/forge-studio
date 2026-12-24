@@ -574,7 +574,7 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
   const away = <button className="btn" disabled={sending} onClick={() => { if (asking === 'discard') { setAsking(null); discard() } else setAsking('discard') }}>{asking === 'discard' ? 'Throw away my changes?' : 'Throw away'}</button>
   if (empty && wait && !pending) return (
     <section aria-label="Draft" className="flex items-center gap-4 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
-      <p>This circuit is your draft. It can become the design once a concept is approved.</p><span className="ml-auto" onBlur={() => setAsking(null)}>{away}</span>
+      <p>This circuit is your draft. It can become the design once a concept is approved.</p>{project && !project.approved_gates.G1 && <button className="btn" title="The concept is your own then, and this becomes a project with only a circuit" onClick={() => void api.startByHand(project.id, 'circuit').catch((e) => setError(errorText(e, 'That didn’t work.')))}>Go on without an agent</button>}{error && <span role="alert" className="text-bad">{error}</span>}<span className="ml-auto" onBlur={() => setAsking(null)}>{away}</span>
     </section>
   )
   const use = () => {

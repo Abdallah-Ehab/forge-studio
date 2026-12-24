@@ -8,6 +8,7 @@ import type { RunView } from '@/state/reducer'
 import { useStudio } from '@/state/studio'
 import { isSpice, useUi } from '@/state/ui'
 import type { Params, Requirement, SimCheck, SimRun } from '@/types/forge'
+import { PlacePart } from './ByHand'
 import { PartDimensions } from './PartDimensions'
 import { addTrace } from './Scope'
 import { Icon, Reading, VerdictMark, verdictText } from './ui'
@@ -54,6 +55,7 @@ function Selected() {
   const sel = useUi((s) => s.selection)
   const tab = useUi((s) => s.tab)
   const view = useStudio((s) => s.view)
+  const replaying = useStudio((s) => s.replay !== null)
   const spice = useSpiceRun()
   const mode = useUi((s) => s.circuitMode)
   const draft = useUi((s) => s.draft)
@@ -116,6 +118,7 @@ function Selected() {
         <H>{part.name}</H>
         <p className="mb-2 text-sm text-soft">{part.material ?? 'No material set'}{part.mass && <>, <Reading v={part.mass} /></>}</p>
         <PartDimensions key={part.id} part={part} />
+        {inst && !replaying && <PlacePart key={`place ${inst.id}`} instance={inst} />}
         {part.script_path && <p className="mt-2 text-sm break-all text-soft">Built by {part.script_path}</p>}
       </section>
     )

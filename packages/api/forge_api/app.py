@@ -17,7 +17,8 @@ from forge_core.errors import ForgeError, NotFound, ValidationFailed
 from forge_core.event_types import UserMessage
 from forge_core.schemas import Decision, Event, Gate, Id, Model, Project, Question
 from forge_core.store import Workspace
-from forge_core.workflow import decide, reopen
+from forge_core.units import Length
+from forge_core.workflow import decide, reopen, start_by_hand
 from forge_tools.registry import ToolContext, all_tools, call_tool, load_tools
 from forge_tools.spots import SpotIn, find_spot
 from pydantic import ValidationError
@@ -45,6 +46,11 @@ mimetypes.add_type("model/step", ".step")
 class ProjectCreateBody(Model):
     name: str
     description: str = ""
+
+
+class ByHandBody(Model):
+    kind: Literal["circuit", "mechanical"]
+    largest: Length | None = None
 
 
 class DecisionBody(Model):
@@ -165,6 +171,11 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
     def decide_gate(project_id: str, gate: Gate, body: DecisionBody) -> Decision:
         """The user's approval or rejection. The only way past a gate."""
         return decide(projects.open(project_id), gate, **body.model_dump())
+
+    @app.post("/api/projects/{project_id}/start-by-hand")
+    def begin_by_hand(project_id: str, body: ByHandBody) -> Decision:
+        """The user designs it without an agent. Pressing this is their approval of the concept."""
+        return start_by_hand(projects.open(project_id), body.kind, body.largest)
 
     @app.post("/api/projects/{project_id}/gates/{gate}/reopen")
     def reopen_gate(project_id: str, gate: Gate, body: ReopenBody | None = None) -> Decision:

@@ -31,7 +31,7 @@ export function prettyUnit(u: string): string {
 }
 
 export function isQuantity(v: unknown): v is Quantity {
-  return typeof v === 'object' && v !== null && 'value' in v && 'unit' in v
+  return typeof v === 'object' && v !== null && 'unit' in v && typeof (v as { value?: unknown }).value === 'number' // a point in space has three
 }
 
 export function fmtQuantity(q: Quantity): string {

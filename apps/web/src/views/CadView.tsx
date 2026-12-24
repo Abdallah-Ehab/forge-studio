@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Assembling, Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
+import { AddShape, StartByHand, useByHand } from '@/components/ByHand'
 import { SpotCard } from '@/components/SpotCard'
 import { addPlace, BentPart, emptySetup, StrengthPanel, type Setup, type Shown } from '@/components/StrengthTest'
 import { PreviewNote } from '@/components/VariantCard'
@@ -74,6 +75,8 @@ export default function CadView() {
   const [setup, setSetup] = useState<Setup | null>(null)
   const [tested, setTested] = useState<Shown | null>(null)
   const [bend, setBend] = useState(1)
+  const byHand = useByHand()
+  const [adding, setAdding] = useState(false)
   const showTest = useCallback((s: Shown | null) => { setTested(s); if (s) { setBend(exaggeration(s.result)); setExplode(0) } }, [])
   const closeTest = () => { setSetup(null); setTested(null); useUi.getState().set({ strengthRun: null }) }
   const groups = useRef(new Map<string, Group>())
@@ -207,7 +210,12 @@ export default function CadView() {
     return assembly.instances.filter((i) => i.part_id === part).length > 1 ? `${name} (${humanize(id).toLowerCase()})` : name
   }
 
-  if (!view.partOrder.length) return <Empty title="No parts yet">Each part will appear here as the agent makes it, after you approve a mechanism.</Empty>
+  if (!view.partOrder.length) return (
+    <div className="flex h-full"><div className="min-w-0 flex-1 overflow-y-auto"><Empty title="No parts yet">Each part will appear here as the agent makes it.
+      {!past && byHand.canStart && <StartByHand />}
+      {!past && byHand.open && !adding && <><br /><button className="btn btn-main mt-4" onClick={() => setAdding(true)}>Add a part…</button></>}</Empty></div>
+      {adding && <AddShape onClose={() => setAdding(false)} />}</div>
+  )
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
@@ -226,6 +234,7 @@ export default function CadView() {
           onClick={() => { closeTest(); setPointing(!pointing); mark(null) }}>Point and ask</button>
         <button className={`btn ${setup ? 'btn-on' : ''}`} aria-pressed={!!setup} disabled={!canPoint && !setup} title={canPoint ? 'Push on a part and see how it bends, and whether it breaks' : 'Go back to the real, live model first'}
           onClick={() => { if (setup) closeTest(); else { setPointing(false); mark(null); setSetup(emptySetup) } }}>Test strength</button>
+        {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
         <button className="btn ml-auto" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
       </div>
       <div className="flex min-h-0 flex-1">
@@ -242,7 +251,7 @@ export default function CadView() {
           ))}
         </Stage3D>
         {pointing && canPoint && !asking && <p role="status" className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded border border-beam bg-panel px-3 py-1.5 text-sm">Click the place on a part that you mean.</p>}
-        {asking && spot && canPoint && <SpotCard at={spot} onClose={() => { mark(null); setPointing(false) }} />}
+        {asking && spot && canPoint && <SpotCard at={spot} canDrill={byHand.open} onClose={() => { mark(null); setPointing(false) }} />}
         {previewed && <PreviewNote name={previewed.part.name} title={previewed.variant.title} />}
         <ul aria-label="Parts" className="absolute top-3 left-3 max-h-[70%] overflow-y-auto text-sm">
           {assembly.instances.map((i) => (
@@ -262,6 +271,7 @@ export default function CadView() {
           </div>
         )}
       </div>
+      {adding && !setup && <AddShape onClose={() => setAdding(false)} onAdded={() => setFitKey((n) => n + 1)} />}
       {setup && <StrengthPanel setup={setup} onSetup={setSetup} shown={tested} onShown={showTest} bend={bend} onBend={setBend} onClose={closeTest} />}
       </div>
     </div>

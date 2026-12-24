@@ -239,6 +239,7 @@ class GeneratorsOut(Model):
     read_only=True,
     destructive=False,
     requires_project=False,
+    recorded=False,
 )
 def cad_list_generators(ctx: ToolContext, inp: NoArgs) -> GeneratorsOut:
     """List the standard-library part generators (gears, pulleys, bearings, fasteners, motor envelopes,

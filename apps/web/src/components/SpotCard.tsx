@@ -5,10 +5,12 @@ import { api, useStudio } from '@/state/studio'
 import type { Spot } from '@/types/forge'
 import { Icon } from './ui'
 
+const number = (text: string): number | null => { const n = Number(text.trim().replace(',', '.')); return text.trim() && Number.isFinite(n) && n > 0 ? n : null }
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Ask the agent about the place that the user clicked. */
-export function SpotCard({ at, onClose }: { at: Pointer; onClose: (sent: boolean) => void }) {
+export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDrill?: boolean; onClose: (sent: boolean) => void }) {
+  const [hole, setHole] = useState({ wide: '4', deep: '' })
   const projectId = useStudio((s) => s.projectId)
   const agent = useStudio((s) => s.live.agent)
   const version = useStudio((s) => s.live.partVersion[at.partId])
@@ -35,6 +37,13 @@ export function SpotCard({ at, onClose }: { at: Pointer; onClose: (sent: boolean
     try { await api.sendMessage(projectId, text.trim(), where); onClose(true) }
     catch (e) { setBusy(false); setError(errorText(e, 'The message wasn’t sent.')) }
   }
+  const change = async (tool: string, args: object) => {
+    setBusy(true)
+    setError(null)
+    try { await api.callTool(projectId!, tool, { part_id: at.partId, ...args }); onClose(true) }
+    catch (e) { setBusy(false); setError(errorText(e, 'The part wasn’t changed.')) }
+  }
+  const [wide, deep] = [number(hole.wide), number(hole.deep)]
   return (
     <form aria-label="Ask about this place" data-testid="spot-card" className="absolute right-3 bottom-3 z-10 w-80 rounded border-2 border-beam bg-panel px-3 py-2.5 text-sm"
       onSubmit={(e) => { e.preventDefault(); void send() }} onKeyDown={(e) => { if (e.key === 'Escape') onClose(false) }}>
@@ -43,6 +52,13 @@ export function SpotCard({ at, onClose }: { at: Pointer; onClose: (sent: boolean
       <textarea key={at.point.toArray().join()} autoFocus aria-label="What should change here?" rows={3} className="field mt-2 resize-none" value={text}
         placeholder="What should change here?" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send() } }} />
+      {canDrill && spot?.kind === 'flat' && (
+        <div className="mt-2 border-t border-edge pt-2"><p className="font-semibold">Or drill a hole here</p>
+          <div className="mt-1 flex items-end gap-2"><label className="text-soft">Wide (mm)<input className="field mt-0.5 font-read text-ink" inputMode="decimal" value={hole.wide} onChange={(e) => setHole({ ...hole, wide: e.target.value })} /></label>
+            <label className="text-soft">Deep (mm)<input className="field mt-0.5 font-read text-ink" inputMode="decimal" placeholder="through" value={hole.deep} onChange={(e) => setHole({ ...hole, deep: e.target.value })} /></label>
+            <button type="button" className="btn" disabled={busy || !wide || (!!hole.deep.trim() && !deep)} onClick={() => void change('cad_drill_hole', { point: where.point, diameter: { value: wide, unit: 'mm' }, ...(deep ? { depth: { value: deep, unit: 'mm' } } : {}) })}>Drill</button></div></div>
+      )}
+      {canDrill && spot?.joint?.startsWith('by-hand-') && <button type="button" className="btn mt-2" disabled={busy} onClick={() => void change('cad_fill_hole', { hole_id: spot.joint })}>Fill this hole again</button>}
       {error && <p role="alert" className="mt-1.5 text-bad">{error}</p>}
       {agent !== 'running' && agent !== 'idle' && <p className="mt-1.5 text-soft">Your agent sees this when it reads its messages. Tell it: “Read my messages in Forge.”</p>}
       <div className="mt-2 flex gap-2">

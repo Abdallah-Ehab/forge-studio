@@ -34,6 +34,7 @@ TOOL_MODULES = (
     "cases",
     "physics",
     "guide",
+    "handmade",
     "outputs",
     "bench",
     "boards",

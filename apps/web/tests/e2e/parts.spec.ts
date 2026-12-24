@@ -154,10 +154,10 @@ test('the user points at a place, and the agent reads what is there', async ({ p
   const dot = (await marker.boundingBox())!
   expect(Math.hypot(dot.x + dot.width / 2 - box.x - middle.x, dot.y + dot.height / 2 - box.y - middle.y)).toBeLessThan(3)
   await expect(card.getByRole('button', { name: 'Send' })).toBeDisabled()
-  await card.getByRole('textbox').fill('Make this thicker')
+  await card.getByLabel('What should change here?').fill('Make this thicker')
   await page.screenshot({ path: 'test-results/point-and-ask.png' })
   const said = (await card.getByRole('status').textContent())!.replace(/\.$/, '').toLowerCase()
-  await card.getByRole('textbox').press('Enter')
+  await card.getByLabel('What should change here?').press('Enter')
   await expect(card).toHaveCount(0)
   await expect(marker).toHaveCount(0)
   const link = page.getByRole('log').getByRole('button', { name: /: (flat|hole|round|curved)/ })

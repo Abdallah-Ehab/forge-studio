@@ -71,7 +71,7 @@ export function Empty({ title, children }: { title: string; children: ReactNode 
     <div className="graticule grid h-full place-items-center p-8">
       <div className="max-w-md px-6 py-4 text-center">
         <p className="text-lg font-semibold">{title}</p>
-        <p className="mt-1 text-soft">{children}</p>
+        <div className="mt-1 text-soft">{children}</div>
       </div>
     </div>
   )

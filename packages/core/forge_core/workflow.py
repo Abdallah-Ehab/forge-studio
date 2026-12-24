@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from typing import Literal
 
 from forge_core.errors import Conflict, GateLocked, ValidationFailed
-from forge_core.event_types import GateAwaiting, StageChanged
+from forge_core.event_types import GateAwaiting, RequirementsChanged, StageChanged
 from forge_core.files import file_lock
 from forge_core.schemas import (
     Actor,
@@ -18,6 +18,7 @@ from forge_core.schemas import (
     Project,
     ProjectKind,
     Proposal,
+    ProposalOption,
     Requirement,
     SimKind,
     SimRun,
@@ -385,6 +386,51 @@ def decide(
         reason = f"{gate} {proposal.status}"
         _emit_stage(store, Stage.AWAITING_APPROVAL, project.stage, reason, project.stale_stages, "user")
         return record
+
+
+def start_by_hand(store: ProjectStore, kind: ProjectKind, largest: Quantity | None = None) -> Decision:
+    """The user designs it without an agent, so the concept is their own and only they can judge it. It goes
+    through the same gate as every concept, signed like every decision. Human REST channel only.
+
+    `largest` is how long the finished thing may be in any direction: something to measure a 3D model by."""
+    project = store.load_project()
+    if project.pending_gate is not None:
+        raise Conflict("answer the approval that is waiting first")
+    if Gate.G1 in project.approved_gates:
+        raise Conflict("the concept of this project is already approved")
+    needs = store.load_requirements()
+    if kind == "mechanical" and not any("geometry" in n.tags for n in needs):
+        if largest is None or not largest.is_compatible("mm") or largest.value <= 0:
+            raise ValidationFailed("say how large it may be at most, in mm")
+        for axis in "xyz":
+            need = Requirement(
+                id=f"SIZE-{axis.upper()}",
+                text=f"At most {largest.value:g} {largest.unit} long along {axis}",
+                category="constraint",
+                source="user",
+                tags=["geometry"],
+                comparator="le",
+                target=largest,
+            )
+            needs.append(need)
+        store.save_requirements(needs)
+        store.events.append("requirements.changed", RequirementsChanged(requirements=needs), "user")
+    proposal = Proposal(
+        id=f"prop-{uuid.uuid4().hex[:12]}",
+        gate=Gate.G1,
+        stage=Stage.CONCEPT,
+        title="Designed by hand",
+        summary="You design this yourself.",
+        options=[
+            ProposalOption(id="by-hand", title="Your own design"),
+            ProposalOption(id="agent", title="Let an agent propose something"),
+        ],
+        recommended_option_id="by-hand",
+        kind=kind,
+    )
+    create_proposal(store, proposal, "user")
+    request_approval(store, proposal.id, "user")
+    return decide(store, Gate.G1, "approve", proposal.id, "by-hand")
 
 
 def reopen(store: ProjectStore, gate: Gate, feedback: str | None = None) -> Decision:

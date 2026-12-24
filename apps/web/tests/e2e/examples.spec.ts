@@ -86,6 +86,68 @@ test('projects are renamed and put away, and nothing is lost', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Bedroom lamp' })).toBeVisible()
 })
 
+test('a person puts 3D parts together without any agent', async ({ page }) => {
+  await page.goto(BASE)
+  await page.getByLabel('Project name').fill('Shelf bracket')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await openTab(page, '3D model')
+  await page.getByLabel('Largest size').fill('150')
+  await page.screenshot({ path: 'test-results/by-hand-start.png' })
+  await page.getByRole('button', { name: 'Start by hand' }).click()
+  await page.getByRole('button', { name: 'Add a part…' }).click()
+  const form = page.getByRole('form', { name: 'Add a part' })
+  await form.getByLabel('Name').fill('Wall plate')
+  await form.getByLabel('Length').fill('80')
+  await form.getByLabel('Width').fill('40')
+  await form.getByLabel('Height').fill('6')
+  await form.getByRole('button', { name: 'Add it' }).click()
+  const parts = page.getByRole('list', { name: 'Parts' })
+  await expect(parts.getByRole('button', { name: 'Wall plate' })).toBeVisible({ timeout: 30_000 })
+
+  // Drill a hole where the user clicks.
+  await page.waitForTimeout(500)
+  await page.getByRole('button', { name: 'Point and ask' }).click()
+  const box = (await page.locator('[data-testid=cad-scene] canvas').boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  const card = page.getByTestId('spot-card')
+  await expect(card).toContainText('flat face', { ignoreCase: true })
+  await card.getByLabel('Wide (mm)').fill('12')
+  await page.screenshot({ path: 'test-results/by-hand-drill.png' })
+  await card.getByRole('button', { name: 'Drill' }).click()
+  await expect(card).toHaveCount(0, { timeout: 30_000 })
+
+  // A second part lands beside it, and is moved and turned.
+  await page.getByRole('button', { name: 'Add a part…' }).click()
+  await form.getByLabel('Shape').selectOption('shaft')
+  await form.getByRole('button', { name: 'Add it' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })
+  const place = page.getByRole('form', { name: 'Place' })
+  await place.getByLabel('Z (mm)').fill('25')
+  await place.getByLabel('Z (mm)').press('Enter')
+  await expect(place.getByLabel('Z (mm)')).toHaveValue('25')
+  await place.getByLabel('Z (mm)').press('ArrowUp')
+  await expect(place.getByLabel('Z (mm)')).toHaveValue('26')
+  await place.getByRole('button', { name: 'Y', exact: true }).click()
+  await place.getByRole('button', { name: 'Another one' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(3)
+  await page.waitForTimeout(500)
+  await page.screenshot({ path: 'test-results/by-hand.png' })
+  await place.getByRole('button', { name: 'Remove' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(2)
+  // It is a real project: the print tab knows the parts.
+  await openTab(page, 'Print')
+  await expect(page.getByRole('region', { name: 'Parts to print' })).toContainText('Wall plate', { timeout: 30_000 })
+})
+
+test('a ready-made circuit becomes the design without an agent', async ({ page }) => {
+  await page.goto(BASE)
+  await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Lamp with a knob/ }).click()
+  await page.getByRole('button', { name: 'Go on without an agent' }).click()
+  await page.getByRole('button', { name: 'Use as the design' }).click()
+  await expect(page.getByText('Your draft is now the design.')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Download files' })).toBeEnabled()
+})
+
 test.describe('live code', () => {
   test.skip(!HAS_ARDUINO, 'arduino-cli isn’t installed')
   /** What the page gets from the server: the last value of a channel. */

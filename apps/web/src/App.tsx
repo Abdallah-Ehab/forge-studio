@@ -88,14 +88,14 @@ function Workspace() {
           }}>
           {tabs.map((t) => (
             <button key={t.id} id={`tab-${t.id}`} role="tab" aria-selected={t.id === tab} aria-controls="view" tabIndex={t.id === tab ? 0 : -1} onClick={() => setTab(t.id)}
-              className={`relative px-2.5 py-2 whitespace-nowrap @5xl:px-4 ${t.id === tab ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>
+              className={`relative px-2.5 py-2 whitespace-nowrap @4xl:px-4 ${t.id === tab ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>
               {t.label}
             </button>
           ))}
         </div>
         <button aria-pressed={follow} aria-label={follow ? 'Following the agent' : 'Follow the agent'} onClick={() => setFollow(!follow)} title="Switch to whatever the agent is working on"
           className={`mr-3 ml-auto flex shrink-0 items-center gap-1.5 self-center rounded px-2 py-0.5 text-sm whitespace-nowrap ${follow ? 'text-live' : 'text-soft hover:text-ink'}`}>
-          <Icon name="eye" /><span className="hidden @5xl:inline">{follow ? 'Following the agent' : 'Follow the agent'}</span>
+          <Icon name="eye" /><span className="hidden @4xl:inline">{follow ? 'Following the agent' : 'Follow the agent'}</span>
         </button>
       </div>
       <div id="view" role="tabpanel" aria-labelledby={`tab-${tab}`} className="screen min-h-0 flex-1 overflow-hidden">

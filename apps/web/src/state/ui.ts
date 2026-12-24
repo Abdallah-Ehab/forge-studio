@@ -86,6 +86,7 @@ export const useUi = create<UiState>()((set) => ({
 
 /** The tab that shows what this event changed, if any. */
 export function tabFor(e: ForgeEvent): Tab | null {
+  if (e.actor === 'user' && (e.type === 'proposal.created' || e.type === 'requirements.changed')) return null // they know where they want to be
   if (e.type.startsWith('requirements.')) return 'requirements'
   if (e.type.startsWith('circuit.') || e.type === 'draft.changed') return 'circuit'
   if (e.type === 'board.changed') return e.actor === 'user' ? null : 'circuit'

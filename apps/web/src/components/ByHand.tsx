@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Matrix4, Quaternion, Vector3 } from 'three'
+import { errorText } from '@/lib/api'
+import { assemblyBounds, transformMatrix } from '@/lib/kinematics'
+import { humanize } from '@/lib/labels'
+import { isQuantity, prettyUnit } from '@/lib/units'
+import { api, useStudio } from '@/state/studio'
+import { useUi } from '@/state/ui'
+import type { Params, PartInstance, Scalar } from '@/types/forge'
+import { Icon } from './ui'
+
+const number = (text: string): number | null => {
+  const n = Number(text.trim().replace(',', '.'))
+  return text.trim() && Number.isFinite(n) ? n : null
+}
+
+/** Whether the user may change 3D parts now, and if not, whether they can start without an agent. */
+export function useByHand(): { open: boolean; canStart: boolean } {
+  const project = useStudio((s) => s.live.project)
+  if (!project || project.pending_gate) return { open: false, canStart: false }
+  const before = ({ mechanical: 'G1', case: 'G2', full: 'G3', circuit: null } as const)[project.kind] // the approval that opens 3D design
+  return { open: !!before && !!project.approved_gates[before] && !project.approved_gates.G4, canStart: !project.approved_gates.G1 }
+}
+
+/** The way into 3D design without an agent. Pressing the button is the user's own approval of their concept. */
+export function StartByHand() {
+  const projectId = useStudio((s) => s.projectId)
+  const [size, setSize] = useState('200')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const start = async () => {
+    setBusy(true)
+    try { await api.startByHand(projectId!, 'mechanical', number(size)!) } catch (e) { setError(errorText(e, 'That didn’t work.')); setBusy(false) }
+  }
+  return (
+    <form className="mt-5 rounded border border-edge bg-panel p-4 text-left text-sm" onSubmit={(e) => { e.preventDefault(); void start() }}>
+      <h3 className="text-base font-semibold text-ink">Or build it yourself</h3>
+      <p className="mt-1">Put parts together from ready-made shapes, move them and drill holes. This makes it a project with only 3D parts.</p>
+      <label className="mt-3 flex items-center gap-2">It may be at most <input className="field w-20 text-right font-read" inputMode="decimal" aria-label="Largest size" value={size} onChange={(e) => setSize(e.target.value)} /> mm long in any direction</label>
+      <button className="btn btn-main mt-3" disabled={busy || !((number(size) ?? 0) > 0)}>Start by hand</button>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </form>
+  )
+}
+
+interface Generator {
+  name: string; title: string; category: string; description: string; simplified: string; default_material: string
+  params: { name: string; kind: 'length' | 'angle' | 'number' | 'integer' | 'text'; default: Scalar }[]
+}
+const GROUPS: Record<string, string> = { structure: 'Shapes and brackets', motion: 'Gears, shafts, bearings', fastener: 'Screws, nuts, pins', motor: 'Motors and horns' }
+const MATERIALS = ['pla', 'petg', 'abs', 'nylon', 'aluminium', 'steel', 'stainless_steel', 'brass', 'acrylic', 'rubber']
+
+/** Adds a ready-made shape and puts it beside what is already there. */
+export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: () => void }) {
+  const projectId = useStudio((s) => s.projectId)
+  const parts = useStudio((s) => s.live.parts)
+  const assembly = useStudio((s) => s.live.assembly)
+  const [list, setList] = useState<Generator[] | null>(null)
+  const [chosen, setChosen] = useState('box')
+  const [name, setName] = useState('')
+  const [material, setMaterial] = useState('')
+  const [texts, setTexts] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { api.callTool(projectId!, 'cad_list_generators', {}).then((r) => setList((r as { generators: Generator[] }).generators), (e) => setError(errorText(e, 'The shapes can’t be shown.'))) }, [projectId])
+  const g = list?.find((x) => x.name === chosen)
+  const bad = g?.params.some((p) => p.kind !== 'text' && texts[p.name]?.trim() && number(texts[p.name]!) === null)
+  const add = async () => {
+    if (!g) return
+    setBusy(true)
+    setError(null)
+    const title = name.trim() || g.title
+    const base = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || g.name
+    const taken = new Set([...Object.keys(parts), ...(assembly?.instances.map((i) => i.id) ?? [])])
+    let id = base
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+    const parameters: Params = {}
+    for (const p of g.params) {
+      const text = texts[p.name]?.trim()
+      if (!text) continue
+      parameters[p.name] = p.kind === 'text' ? text : isQuantity(p.default) ? { value: number(text)!, unit: p.default.unit } : number(text)!
+    }
+    try {
+      const made = (await api.callTool(projectId!, 'cad_create_part', { part_id: id, name: title, generator: g.name, parameters, ...(material ? { material } : {}) })) as { part: { bounding_box: { min: { value: number[] }; max: { value: number[] } } | null } }
+      // Beside everything else, standing on the table.
+      const box = made.part.bounding_box
+      const all = assembly?.instances.length ? assemblyBounds(assembly, parts) : null
+      const x = all && box ? all.max.x * 1000 + 10 - box.min.value[0]! : 0
+      const z = box ? -box.min.value[2]! : 0
+      await api.callTool(projectId!, 'assembly_add_part', { id, part_id: id, transform: { translation: { value: [Math.round(x * 10) / 10, 0, Math.round(z * 1000) / 1000], unit: 'mm' }, rotation: [1, 0, 0, 0] } })
+      useUi.getState().select({ kind: 'instance', id })
+      onAdded?.()
+      onClose()
+    } catch (e) { setError(errorText(e, 'The part wasn’t added.')); setBusy(false) }
+  }
+  return (
+    <form aria-label="Add a part" className="flex w-80 shrink-0 flex-col overflow-y-auto border-l border-edge bg-panel px-3 py-2.5 text-sm" onSubmit={(e) => { e.preventDefault(); void add() }}>
+      <div className="flex items-center"><h2 className="text-base font-semibold">Add a part</h2><button type="button" className="btn ml-auto" aria-label="Close" onClick={onClose}><Icon name="cross" /></button></div>
+      <label className="mt-2">Shape
+        <select className="field mt-1" value={chosen} onChange={(e) => { setChosen(e.target.value); setTexts({}) }}>
+          {Object.entries(GROUPS).map(([category, title]) => <optgroup key={category} label={title}>{list?.filter((x) => x.category === category).map((x) => <option key={x.name} value={x.name}>{x.title}</option>)}</optgroup>)}
+        </select></label>
+      {g && <p className="mt-1.5 text-soft">{g.description}</p>}
+      <label className="mt-3">Name<input className="field mt-1" value={name} placeholder={g?.title} maxLength={60} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="mt-3">Material<select className="field mt-1" value={material} onChange={(e) => setMaterial(e.target.value)}><option value="">{g ? `Usual: ${humanize(g.default_material).toLowerCase()}` : ''}</option>{MATERIALS.map((m) => <option key={m} value={m}>{m === 'pla' || m === 'petg' || m === 'abs' ? m.toUpperCase() : humanize(m)}</option>)}</select></label>
+      <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2">{g?.params.map((p) => (
+        <label key={p.name} className="flex flex-col justify-end"><span>{humanize(p.name)}{isQuantity(p.default) && <span className="text-soft"> ({prettyUnit(p.default.unit)})</span>}</span>
+          <input className="field mt-1 font-read" inputMode={p.kind === 'text' ? 'text' : 'decimal'} value={texts[p.name] ?? ''} placeholder={String(isQuantity(p.default) ? p.default.value : p.default)} onChange={(e) => setTexts({ ...texts, [p.name]: e.target.value })} /></label>
+      ))}</div>
+      {error && <p role="alert" className="mt-3 text-bad">{error}</p>}
+      <button className="btn btn-main mt-4" disabled={busy || !g || bad}>{busy ? 'Making it…' : 'Add it'}</button>
+    </form>
+  )
+}
+
+const AXES = { X: new Vector3(1, 0, 0), Y: new Vector3(0, 1, 0), Z: new Vector3(0, 0, 1) }
+const STEP = 1 // mm
+
+/** Moves and turns one placed part, adds another one like it, or takes it away. */
+export function PlacePart({ instance }: { instance: PartInstance }) {
+  const projectId = useStudio((s) => s.projectId)
+  const taken = useStudio((s) => s.live.assembly?.instances)
+  const { open } = useByHand()
+  const [typed, setTyped] = useState<Record<string, string>>({})
+  const [error, setError] = useState<string | null>(null)
+  const at = useMemo(() => { const p = new Vector3().setFromMatrixPosition(plain(instance)); return [p.x, p.y, p.z] }, [instance])
+  /** Where it is going. A second key press can come before the first move has arrived. */
+  const goal = useRef({ at, rotation: instance.transform.rotation })
+  useEffect(() => { goal.current = { at, rotation: instance.transform.rotation }; setTyped({}) }, [at, instance])
+  if (!open || !projectId) return null
+  const call = async (tool: string, args: object) => { try { await api.callTool(projectId, tool, args); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
+  const move = (to: number[], rotation = goal.current.rotation) => {
+    goal.current = { at: to, rotation }
+    return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } })
+  }
+  const read = () => goal.current.at.map((v, i) => number(typed[i] ?? '') ?? v)
+  const turn = (axis: Vector3) => {
+    const [w, x, y, z] = goal.current.rotation as [number, number, number, number]
+    const q = new Quaternion().setFromAxisAngle(axis, Math.PI / 2).multiply(new Quaternion(x, y, z, w)).normalize()
+    const round = (v: number) => Math.round(v * 1e9) / 1e9
+    void move(goal.current.at, [round(q.w), round(q.x), round(q.y), round(q.z)])
+  }
+  const again = () => {
+    let id = instance.part_id
+    for (let n = 2; taken?.some((i) => i.id === id); n++) id = `${instance.part_id}-${n}`
+    void call('assembly_add_part', { id, part_id: instance.part_id, transform: { translation: { value: [at[0]! + 20, at[1]! + 20, at[2]!], unit: 'mm' }, rotation: instance.transform.rotation } }).then(() => useUi.getState().select({ kind: 'instance', id }))
+  }
+  return (
+    <form aria-label="Place" className="mt-4 text-sm" onSubmit={(e) => { e.preventDefault(); void move(read()) }}>
+      <h3 className="font-semibold">Place</h3>
+      <div className="mt-1.5 grid grid-cols-3 gap-2">{(['X', 'Y', 'Z'] as const).map((axis, i) => (
+        <label key={axis} className="text-soft">{axis} (mm)
+          <input className="field mt-0.5 text-right font-read text-ink" inputMode="decimal" value={typed[i] ?? String(Math.round(at[i]! * 100) / 100)} onChange={(e) => setTyped({ ...typed, [i]: e.target.value })}
+            onBlur={() => { if (typed[i] !== undefined && number(typed[i]!) !== null) void move(read()) }}
+            onKeyDown={(e) => {
+              const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0
+              if (!d) return
+              e.preventDefault()
+              setTyped({})
+              void move(read().map((v, k) => (k === i ? v + d * STEP * (e.shiftKey ? 10 : 1) : v)))
+            }} /></label>
+      ))}</div>
+      <p className="mt-1.5 text-soft">Arrow keys move it by 1 mm, with Shift by 10.</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">{(['X', 'Y', 'Z'] as const).map((axis) => <button key={axis} type="button" className="btn" title={`A quarter turn around ${axis}`} onClick={() => turn(AXES[axis])}><Icon name="turn" />{axis}</button>)}</div>
+      <div className="mt-2 flex flex-wrap gap-1.5"><button type="button" className="btn" onClick={again}>Another one</button>
+        <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </form>
+  )
+}
+
+/** The matrix in mm and Forge's own axes, whatever unit it was saved in. */
+function plain(i: PartInstance): Matrix4 {
+  const m = transformMatrix(i.transform) // metres, with y up
+  const p = new Vector3().setFromMatrixPosition(m)
+  return new Matrix4().makeTranslation(p.x * 1000, -p.z * 1000, p.y * 1000)
+}

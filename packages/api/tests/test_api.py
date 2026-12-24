@@ -254,3 +254,14 @@ def test_a_rebuilt_page_is_noticed(workspace: Workspace, tmp_path: Path) -> None
         assert client.get("/api/web").json() == {"outdated": False}
         page.write_text("two")
         assert client.get("/api/web").json() == {"outdated": True}
+
+
+def test_starting_by_hand_is_the_users_own_approval(client: TestClient, url: str) -> None:
+    assert client.post(f"{url}/start-by-hand", json={"kind": "full"}).status_code == 422
+    made = client.post(
+        f"{url}/start-by-hand", json={"kind": "mechanical", "largest": {"value": 200, "unit": "mm"}}
+    ).json()
+    assert (made["gate"], made["decision"], made["actor"]) == ("G1", "approve", "user")
+    project = client.get(url).json()
+    assert project["kind"] == "mechanical" and set(project["approved_gates"]) == {"G1"}
+    assert client.post(f"{url}/start-by-hand", json={"kind": "circuit"}).status_code == 409

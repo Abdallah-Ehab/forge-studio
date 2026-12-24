@@ -11,6 +11,7 @@ from forge_mechanical.snaps import snap_solid
 from forge_mechanical.spot import SurfaceSpot, surface_spot
 from pydantic import Field
 
+from forge_tools.fastenings import BY_HAND
 from forge_tools.mechanical import part_shape
 from forge_tools.registry import ToolContext, tool
 
@@ -41,6 +42,12 @@ def _joint_of(part: Part, found: SurfaceSpot) -> str | None:
     )
 
 
+def _made_by(joint: str | None) -> str:
+    if joint is None:
+        return ""
+    return ", drilled by hand" if joint.startswith(BY_HAND) else f", made for the joint {joint}"
+
+
 def find_spot(store: ProjectStore, inp: SpotIn) -> Spot:
     part = store.load_part(inp.part_id)
     if inp.instance_id is not None:
@@ -56,7 +63,7 @@ def find_spot(store: ProjectStore, inp: SpotIn) -> Spot:
         instance_id=inp.instance_id,
         part_name=part.name,
         kind=found.kind,
-        description=found.text + (f", made for the joint {joint}" if joint else ""),
+        description=found.text + _made_by(joint),
         point=mm_vector(np.round(found.point, 3) + 0.0),
         normal=[round(float(v), 4) + 0.0 for v in found.normal],
         diameter=q(round(found.diameter, 4), "mm") if found.diameter else None,
