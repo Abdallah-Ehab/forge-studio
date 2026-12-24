@@ -591,6 +591,39 @@
     - "Some boards have GND and VCC the other way round. The names are under the white cap."
     - "Unverified: the output resistance is a guess."
     - "Assumed: jumper at H, so new movement makes it stay on. The pause of 2.5 s after switching off isn't imitated."
+- id: tcrt5000-module
+  category: sensor
+  name: Line sensor module (TCRT5000)
+  description: Sees with infrared light whether the floor below it is bright or dark, for robots that follow a line. AO for analogRead, DO high over black.
+  params:
+    supply_voltage_min: !q 3.3 V
+    supply_voltage_max: !q 5 V
+    supply_current: !q 20 mA
+    pull_up: !q 10 kohm
+    white_level: 0.05
+    black_level: 0.91
+    output_resistance: !q 60 ohm
+    darkness: !q 0 percent
+    threshold: !q 50 percent
+  pins: [AO output, DO output, GND ground, VCC power_in]
+  spice:
+    kind: behavioral
+    name: forge_reflective
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND, AO, DO]
+    params: {X: $darkness, VT: $threshold, AT0: $white_level, AT1: $black_level, RPU: $pull_up, ROUT: $output_resistance, IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://www.vishay.com/docs/83760/tcrt5000.pdf
+  source_urls:
+    - https://www.tinkered.ai/components/tcrt5000-module
+    - https://shop.pimoroni.com/products/line-tracking-sensor-tcrt5000-module
+    - https://docs.sunfounder.com/projects/3in1-kit-v2/en/latest/components/component_track_module.html
+  notes:
+    - "darkness is how dark the floor is: 0 for white paper, 100 for a black line, or for no floor in reach. threshold is the small screw: DO is high while AO is above this share of the supply."
+    - "Mount it 1 to 8 mm above the floor. The sensor sees best at 2.5 mm."
+    - "Unverified: a web page gives readings of about 50 for white and 930 for black out of 1023, and the pull-ups of 10 kohm. The supply current is from a shop. Read your own floor first, and take the middle."
+    - "Some modules give LOW over black, and some have only DO. Try yours: its small lamp shows what DO does."
+    - "Assumed: greys lie on a straight line between white and black. The height, sunlight and the small hysteresis of a real one aren't imitated. output_resistance is a guess for the comparator LM393."
 - id: joystick-ky-023
   category: sensor
   name: Joystick module (KY-023)

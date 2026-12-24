@@ -32,10 +32,11 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Temperature as a voltage | `tmp36` | analog | temperature |
 | Joystick | `joystick-ky-023` | VRX and VRY analog, SW digital | x and y from 0 to 1, pressed |
 | Motion of people, PIR | `pir-hc-sr501` | OUT | active; OUT stays high for its parameter hold_time, 5 s |
+| Line sensor, TCRT5000 | `tcrt5000-module` | AO analog, DO digital, high over black | darkness of the floor in percent, threshold (its screw) |
 | Relay module | `relay-module-5v-1ch` | IN; on when LOW | none |
 
 The outputs of the 74HC595 and the PCA9685 drive LEDs, transistors and servos in the circuit simulation, and in Motion sim > Live a
-servo at a PCA9685 turns its joint. The last six are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
+servo at a PCA9685 turns its joint. The last seven are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
 Arduino. They answer only if the circuit gives them power and connects them well; the result says why if they don't. Their sensors have
 no noise, and real contacts bounce while these don't. Tell the user which numbers are ideal. The pin order of cheap modules differs
 between makers, so remind the user to compare the names.
@@ -497,6 +498,27 @@ void setup() {
   while (Wire.available()) Serial.write(Wire.read());
 }
 void loop() {}
+```
+
+## Line sensor
+
+It keeps the line under the edge of one sensor: over black it turns away, over white it turns back. Read your own floor and tape
+first, and set EDGE to the middle of the two numbers.
+
+```arduino
+const int LINE = A0, LEFT = 5, RIGHT = 6;           // LEFT and RIGHT are the speeds of the two motors
+const int EDGE = 490, SPEED = 180;                  // about 50 over white and 930 over black
+
+void setup() { pinMode(LEFT, OUTPUT); pinMode(RIGHT, OUTPUT); Serial.begin(9600); }
+
+void loop() {
+  int floorValue = analogRead(LINE);
+  bool black = floorValue > EDGE;
+  analogWrite(LEFT, black ? SPEED : 0);
+  analogWrite(RIGHT, black ? 0 : SPEED);
+  Serial.print(floorValue); Serial.println(black ? " black" : " white");
+  delay(20);
+}
 ```
 
 ## Analog sensors

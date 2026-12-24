@@ -566,6 +566,7 @@ parts:
   dht11-module-generic: {use: [header], wires: [DATA, VCC, GND], notes: &order ["Makers put these pins in different orders. Compare the names on the board with those on your module."]}
   dht22-am2302: {use: [header], wires: [VCC, DATA, NC, GND]}
   pir-hc-sr501: {use: [header], wires: [VCC, OUT, GND], notes: *order}
+  tcrt5000-module: {use: [header], wires: [AO, DO, GND, VCC], notes: *order}
   joystick-ky-023: {use: [header], wires: [GND, +5V, VRX, VRY, SW], notes: *order}
   rotary-encoder-ky-040: {use: [header], wires: [CLK, DT, SW, +5V, GND], notes: *order}
   keypad-4x4: {use: [header], wires: [R1, R2, R3, R4, C1, C2, C3, C4], notes: *order}
@@ -625,6 +626,7 @@ breadboard:
       note: The size and the order of the pins differ between makers. Go by the names printed on your module.
   beside:
     pir-hc-sr501: It has to look into the room, and its pins are below it. Connect it with wires that have a socket at one end.
+    tcrt5000-module: It has to look at the floor from a few millimetres. Connect it with wires that have a socket at one end.
     joystick-ky-023: Its pins usually point sideways, and you push its stick. Connect it with wires that have a socket at one end.
     rotary-encoder-ky-040: Its pins usually point sideways, and you turn its knob. Connect it with wires that have a socket at one end.
     tm1637-4-digit: Its pins usually point sideways or to the back, so connect it with wires that have a socket at one end.

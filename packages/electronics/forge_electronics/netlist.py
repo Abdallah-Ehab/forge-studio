@@ -775,6 +775,7 @@ def _used_models(library: str, text: str) -> str:
 
 _SI_UNITS = (
     "V", "A", "ohm", "F", "H", "s", "Hz", "W", "N*m", "V*s/rad", "N*m/A", "kg*m^2", "A/V^2", "K", "lx", "m",
+    "dimensionless",
 )  # fmt: skip
 
 

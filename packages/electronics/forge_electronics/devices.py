@@ -50,6 +50,10 @@ KNOBS: dict[str, tuple[Reading, ...]] = {
     "photoresistor-gl5528": (Reading("light", "Light", "lx", 0.1, 20_000, logarithmic=True),),
     "thermistor-ntc-10k": (Reading("temperature", "Temperature", "degC", -20, 100),),
     "tmp36": (Reading("temperature", "Temperature", "degC", -40, 125),),
+    "tcrt5000-module": (
+        Reading("darkness", "How dark the floor is", "percent", 0, 100),
+        Reading("threshold", "Screw on the board, for DO", "percent", 5, 90),
+    ),
     "joystick-ky-023": (
         Reading("x", "Left and right"),
         Reading("y", "Up and down"),

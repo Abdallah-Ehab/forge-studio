@@ -645,6 +645,15 @@ def test_analog_sensors(run: Run) -> None:
     assert later == pytest.approx([880, 60, -5], rel=0.05)
 
 
+def test_a_line_sensor(run: Run) -> None:
+    nets = {"5V": "U1.5V X1.VCC", "GND": "U1.GND X1.GND", "A": "U1.A0 X1.AO", "D": "U1.D7 X1.DO"}
+    code = sketch("Line sensor").replace("Serial.println(", "Serial.print(digitalRead(7)); Serial.println(")
+    out = run(code, {"X1": "tcrt5000-module"}, nets, length=s(0.4), moments=[at(0.2, X1__darkness=100)])
+    first, later = out["lines"][1], out["lines"][-2]
+    assert first.endswith("0 white") and int(first.split()[0][:-1]) == pytest.approx(51, abs=8)
+    assert later.endswith("1 black") and int(later.split()[0][:-1]) == pytest.approx(931, abs=8)
+
+
 def test_a_joystick_a_motion_sensor_and_a_relay(run: Run) -> None:
     parts = {
         "X1": "joystick-ky-023",

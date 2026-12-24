@@ -412,6 +412,35 @@ def test_a_motion_sensor_holds_its_output() -> None:
     assert at(0.65) > 3 and at(0.75) < 0.1  # 0.5 s after the last movement
 
 
+def line_sensor(supply: str = "5 V", **params: object) -> Circuit:
+    return build(
+        {"PS1": supply, "U1": ("tcrt5000-module", params)},
+        {"5V": "PS1.V+ U1.VCC", "A": "U1.AO", "D": "U1.DO", "GND": "PS1.V- U1.GND"},
+    )
+
+
+@pytest.mark.parametrize("volts", [3.3, 5])
+def test_a_line_sensor_sees_black_and_white(run: Run, volts: float) -> None:
+    for darkness, reading, high in ((0, 50, False), (100, 930, True), (45, 447, False), (55, 535, True)):
+        waves = run(line_sensor(f"{volts} V", darkness=q(darkness, "percent")))
+        assert last(waves, "V(A)") / volts * 1023 == pytest.approx(reading, abs=12)
+        assert last(waves, "V(D)") == pytest.approx(volts if high else 0, abs=0.05)
+        assert last(waves, "I(U1.VCC)") == pytest.approx(0.02, abs=0.0015)
+
+
+def test_a_line_sensor_has_a_slider_for_the_floor_and_one_for_its_screw() -> None:
+    c = line_sensor(darkness=q("40 percent"))
+    assert [k.id for k in controls(c, {}) if k.ref == "U1"] == ["U1.darkness", "U1.threshold"]
+    start = {("U1", "darkness"): q("40 percent"), ("U1", "threshold"): q("50 percent")}
+    with LiveCircuit(c, start, []) as live:
+        live.step(0.1, live.value_edges(0.05, "U1", "darkness", q("100 percent")))
+        assert [live.last["V(A)"], live.last["V(D)"]] == pytest.approx([4.55, 5], abs=0.05)
+        live.step(0.2, live.value_edges(0.15, "U1", "darkness", q("40 percent")))
+        assert live.last["V(D)"] < 0.05
+        live.step(0.3, live.value_edges(0.25, "U1", "threshold", q("30 percent")))
+        assert live.last["V(D)"] == pytest.approx(5, abs=0.05)
+
+
 def test_controls_of_keys_and_steps() -> None:
     c = build({"KP1": "keypad-4x4", "EN1": "rotary-encoder-ky-040", "E2": "photoresistor-gl5528"}, {})
     found = {k.id: k for k in controls(c, {})}

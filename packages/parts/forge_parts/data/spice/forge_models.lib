@@ -434,6 +434,22 @@ Bo x GN V={VH}*(0.5+0.5*tanh(200*(V(h)-0.5)))*(0.5+0.5*tanh(4*(V(VCC,GN)-3.5)))
 Ro x OUT {RO}
 Xq VCC GN forge_load IQ={IQ}
 .ends
+* Module whose analog output has a pull-up. The sensor pulls it down to a share of the supply between AT0 and AT1,
+* in a straight line with X from 0 to 1. DO comes from a comparator with an open collector and a pull-up of its own;
+* it is low while AO is below the share VT of the supply, which is set by the screw.
+.subckt forge_reflective VCC GN AO DO X=0.5 VT=0.5 AT0=0.05 AT1=0.91 RPU=10k ROUT=60 IQ=20m
+Vx x 0 {X}
+Vt t 0 {VT}
+X1 VCC GN AO DO x t forge_reflective_live AT0={AT0} AT1={AT1} RPU={RPU} ROUT={ROUT} IQ={IQ}
+.ends
+.subckt forge_reflective_live VCC GN AO DO C_X C_VT X=0.5 VT=0.5 AT0=0.05 AT1=0.91 RPU=10k ROUT=60 IQ=20m
+R1 VCC AO {RPU}
+B1 AO GN I=V(VCC,GN)*(1-{AT0}-({AT1}-{AT0})*V(C_X))/{RPU}*tanh(50*V(AO,GN))
+R2 VCC DO {RPU}
+Bc c 0 V=0.5+0.5*tanh(200*(V(C_VT)*V(VCC,GN)-V(AO,GN)))*tanh(2*V(VCC,GN))
+B2 DO GN I=V(DO,GN)*exp(ln(1e8)*(V(c)-1))/{ROUT}
+Xq VCC GN forge_load IQ={IQ}
+.ends
 * Two potentiometers and a button to ground. Pins named C_... are settings that change during the run.
 .subckt forge_joystick GN P X Y SW R=10k PX=0.5 PY=0.5 ON=0 RC=100m
 X1 GN X P forge_pot R={R} POS={PX}
