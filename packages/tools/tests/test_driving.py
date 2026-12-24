@@ -327,9 +327,8 @@ def test_a_recording_keeps_the_floor_it_was_made_on(car: Car) -> None:
     run = car.run(0.1)["run"]["id"]
     car.floor()
     [event] = [e for e in car.store.events.of_type("sim.started") if e.data["run_id"] == run]
-    assert [b["id"] for b in event.data["floor"]["floor"]["boxes"]] == ["crate"] and event.data["floor"][
-        "works"
-    ]
+    kept = event.data["floor"]
+    assert kept["works"] and [b["id"] for b in kept["floor"]["boxes"]] == ["crate"]
 
 
 def test_the_way_out_of_a_box() -> None:
