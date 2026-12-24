@@ -312,7 +312,8 @@ def call_tool(name: str, args: dict[str, Any], ctx: ToolContext) -> dict[str, An
     spec = get_tool(name)
     if spec.requires_project:
         _ = ctx.project
-    if not spec.recorded:
+    looked_up = ctx.actor == "user" and spec.read_only and not spec.requires_project  # not about the design
+    if not spec.recorded or looked_up:
         return _run(spec, args, ctx)
     call = AgentToolCall(call_id=ctx.call_id, name=name, title=spec.title, args=args)
     announced = ctx.has_project

@@ -476,7 +476,7 @@ function LiveBench({ projectId }: { projectId: string }) {
           )}
         </section>
         {code && <LiveCodePanel state={code} send={sendText} />}
-        {part && <BenchPart key={`${part.ref} ${JSON.stringify(part.value)}`} c={part} circuit={circuit} library={parts} edit={edit} />}
+        {part && <BenchPart projectId={projectId} key={`${part.ref} ${JSON.stringify(part.value)}`} c={part} circuit={circuit} library={parts} edit={edit} />}
         <div role="tablist" aria-label="Side panel" className="flex border-b border-edge text-sm">
           {(['controls', 'parts'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`relative flex-1 py-2 ${tab === t ? 'tab-lit font-semibold' : 'text-soft hover:text-ink'}`}>{t === 'controls' ? 'Controls' : 'Add parts'}</button>)}
         </div>

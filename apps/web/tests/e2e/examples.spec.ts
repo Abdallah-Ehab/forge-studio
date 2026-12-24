@@ -24,6 +24,13 @@ test('a ready-made circuit works at once, and says what to try', async ({ page }
   await expect(page.locator('[data-ref=D1], [data-testid=part-D1]').first()).toBeVisible()
   await page.waitForTimeout(2500) // the circuit draws itself
   await page.screenshot({ path: 'test-results/example-light.png' })
+  // Every part explains itself.
+  await page.locator('[data-ref=D1]').click()
+  const selected = page.getByRole('region', { name: 'Selected part D1' })
+  await selected.getByText('About this part').click()
+  await expect(selected).toContainText('Max current')
+  await expect(selected.getByRole('link', { name: 'Open the data sheet' })).toHaveAttribute('href', /^https:/)
+  await page.screenshot({ path: 'test-results/part-info.png' })
 })
 
 test('an example with code opens in the Code tab', async ({ page }) => {

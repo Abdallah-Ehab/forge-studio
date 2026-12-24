@@ -45,6 +45,7 @@ export const SchematicSymbol = memo(function SchematicSymbol({ p, selected, fres
         )}
         {failed && <rect x={box.x0 - 6} y={box.y0 - 6} width={box.x1 - box.x0 + 12} height={box.y1 - box.y0 + 12} rx={5} fill="none" stroke="#ff6b5e" strokeWidth={1.6} className="fault pointer-events-none" />}
         <rect x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} fill="transparent" />
+        {!vertical && <rect x={p.x - 20} y={side.y} width={40} height={box.y0 - side.y} fill="transparent" />}
         {operable && <rect x={box.x0 - 6} y={box.y0 - 2} width={box.x1 - box.x0 + 12} height={box.y1 - box.y0 + 8} rx={8} fill="#4cc3e6" fillOpacity={0.1} stroke="#4cc3e6" strokeOpacity={0.6} strokeWidth={1.2} />}
         <g transform={`translate(${p.x} ${p.y}) rotate(${p.rotation}) scale(${p.mirrored ? -1 : 1} 1)`} fill="none" stroke={LINE} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
           <g strokeWidth={6} opacity={0.17}><Body p={p} /></g>

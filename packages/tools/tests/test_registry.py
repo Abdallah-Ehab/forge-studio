@@ -302,3 +302,12 @@ def test_descriptions_are_light_but_complete() -> None:
         assert "title" not in spec.input_schema, spec.name
     live = [s.name for s in registry.all_tools() if s.for_app]
     assert live and all(name.startswith("firmware_live") for name in live)
+
+
+def test_what_a_person_looks_up_is_not_in_the_log(workspace: Workspace, pid: str) -> None:
+    look_up = {"part_id": "kingbright-wp7113gd"}
+    before = len(list(workspace.open(pid).events.read()))
+    call_tool("parts_get", look_up, ToolContext(workspace, pid, actor="user"))
+    assert len(list(workspace.open(pid).events.read())) == before
+    call_tool("parts_get", look_up, ToolContext(workspace, pid))
+    assert len(list(workspace.open(pid).events.read())) == before + 2

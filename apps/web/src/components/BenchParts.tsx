@@ -6,6 +6,7 @@ import { api } from '@/state/studio'
 import type { Circuit, ComponentInstance, Params } from '@/types/forge'
 import { PART_MIME } from './SchematicSurface'
 import { OwnPart } from './OwnPart'
+import { PartInfo } from './PartInfo'
 import { Icon } from './ui'
 
 export interface LibraryPart { id: string; category: string; name: string; description: string; params: Params; can_simulate: boolean; own: boolean }
@@ -77,7 +78,7 @@ export function BenchParts({ projectId, parts, onAdd, onChanged, placing }: { pr
 }
 
 /** The selected part: its value, and its connections for those who don't want to drag. */
-export function BenchPart({ c, circuit, library, edit }: { c: ComponentInstance; circuit: Circuit; library: LibraryPart[] | null; edit: (o: Operation) => void }) {
+export function BenchPart({ projectId, c, circuit, library, edit }: { projectId: string; c: ComponentInstance; circuit: Circuit; library: LibraryPart[] | null; edit: (o: Operation) => void }) {
   const known = library?.find((p) => p.id === c.component_id)
   const kind = symbolKind(c)
   const value = c.value ?? known?.params.value ?? null
@@ -121,6 +122,7 @@ export function BenchPart({ c, circuit, library, edit }: { c: ComponentInstance;
       )}
       {bad && <p className="text-bad">Write it like {{ resistor: '220 or 4.7k', capacitor: '100n or 10 uF', inductor: '33u or 1 mH' }[kind as 'resistor' | 'capacitor' | 'inductor']}.</p>}
       {c.pins.length > 6 ? <details><summary>{c.pins.length} pins</summary><div className="mt-2">{pins}</div></details> : pins}
+      <PartInfo projectId={projectId} id={c.component_id} />
     </section>
   )
 }
