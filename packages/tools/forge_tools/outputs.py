@@ -19,6 +19,7 @@ from forge_parts.library import get_part
 from pydantic import Field
 
 from forge_tools.boards import board_files, export_project, load_board
+from forge_tools.breadboards import breadboard_for, breadboard_page, load_breadboard
 from forge_tools.firmware import sketches
 from forge_tools.guide import guide_page
 from forge_tools.mechanical import part_shape
@@ -39,7 +40,7 @@ class OutputsExportIn(Model):
         description="print: one STL in mm per printable part. cad: a STEP file per part and a GLB of the "
         "assembly. circuit: a KiCad project. board: Gerber files and drawings of the circuit board. code: "
         "an Arduino sketch per microcontroller. parts_list: a CSV of everything to buy or make. guide: a "
-        "page that shows how to build it",
+        "page that shows how to build it, and the breadboard plan if there is one",
     )
     part_ids: Annotated[list[Id], Field(min_length=1)] | None = Field(
         default=None, description="For `print` only: these parts instead of every printed part"
@@ -169,6 +170,12 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
         files["parts_list.csv"] = parts_list(circuit, parts, counts, plan).encode("utf-8-sig")
     if "guide" in wanted and (circuit.components or parts):
         files["build-guide.html"] = guide_page(ctx)
+    if "guide" in wanted and load_breadboard(store):
+        if saved := breadboard_for(store, circuit):
+            page = breadboard_page(store.load_project().name, saved.plan)
+            files["breadboard.html"] = page.encode()
+        else:
+            notes.append("No breadboard plan: it belongs to a draft or to an older circuit.")
     if not files:
         raise ValidationFailed("there is nothing to export yet", {"problems": notes})
 

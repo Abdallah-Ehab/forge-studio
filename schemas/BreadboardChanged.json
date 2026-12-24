@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The breadboard plan was made again.",
+  "properties": {
+    "what": {
+      "description": "What happened, in a few words",
+      "title": "What",
+      "type": "string"
+    }
+  },
+  "required": [
+    "what"
+  ],
+  "title": "BreadboardChanged",
+  "type": "object"
+}

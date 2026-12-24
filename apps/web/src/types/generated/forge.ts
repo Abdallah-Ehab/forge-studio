@@ -87,6 +87,12 @@ export interface BoundingBox {
   max: QuantityVec3;
 }
 
+/** The breadboard plan was made again. */
+export interface BreadboardChanged {
+  /** What happened, in a few words */
+  what: string;
+}
+
 export interface CalcStep {
   title: string;
   formula: string;
@@ -754,6 +760,7 @@ export interface EventPayloads {
   "draft.changed": DraftChanged;
   "firmware.changed": FirmwareChanged;
   "board.changed": BoardChanged;
+  "breadboard.changed": BreadboardChanged;
   "sim.started": SimStarted;
   "sim.progress": SimProgress;
   "sim.frame_batch": SimFrameBatch;

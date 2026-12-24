@@ -15,6 +15,7 @@ from forge_core.schemas import Circuit, Gate, Model, Part, Ref, RelPath, content
 from forge_core.store import ProjectStore
 from forge_core.units import Quantity
 from forge_core.workflow import has_gate
+from forge_electronics.breadboard import HOLES, BreadboardPlan
 from forge_mechanical.assembly import pose
 from forge_mechanical.fastening import Fastening
 from forge_mechanical.steps import Pictures, Step, build_steps
@@ -22,9 +23,11 @@ from forge_parts import get_part
 from pydantic import Field
 
 from forge_tools.bench import shown_circuit
+from forge_tools.breadboards import breadboard_for, section
 from forge_tools.fastenings import load_fastenings
 from forge_tools.firmware import BOARDS, sketches
 from forge_tools.mechanical import assembly_parts, mechanical_design_hash, part_shape
+from forge_tools.pages import BOX, document
 from forge_tools.printing import check_prints, current_parts, is_printed, quantities
 from forge_tools.registry import ToolContext, tool
 
@@ -91,6 +94,9 @@ class Guide(Model):
     buy: list[Need]
     print: list[Need]
     wires: list[Wire]
+    breadboard: BreadboardPlan | None = Field(
+        default=None, description="Hole by hole, instead of `wires`, if a plan was made for this circuit"
+    )
     steps: list[GuideStep]
     code: list[CodeStep]
     first_test: list[str]
@@ -322,20 +328,6 @@ def _verdicts(store: ProjectStore, circuit: Circuit) -> list[Verdict]:
 
 # --- The page -------------------------------------------------------------------------------------
 
-_STYLE = """
-body{font:15px/1.5 system-ui,sans-serif;color:#16222b;max-width:820px;margin:2rem auto;padding:0 1rem}
-h1{font-size:1.7rem;margin:0}h2{font-size:1.2rem;margin:2rem 0 .5rem;border-bottom:2px solid #16222b}
-table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.3rem .5rem;border-bottom:1px
-solid #ccd5da;vertical-align:top}ul{padding-left:1.2rem}.box{display:inline-block;width:.9em;height:.9em;
-border:1.5px solid #16222b;border-radius:2px}.step{break-inside:avoid;margin:1.2rem 0}
-.step img{max-width:100%;border:1px solid #ccd5da}
-.note{background:#fff3d6;padding:.5rem .8rem;border-left:4px solid #e0a021}small{color:#526570}
-.dot{display:inline-block;width:.8em;height:.8em;border-radius:50%;border:1px solid #16222b;
-margin-right:.35em}
-@media print{body{margin:0;max-width:none}}
-"""
-_BOX = '<span class="box"></span>'
-
 
 def page(store: ProjectStore, guide: Guide) -> str:
     """Everything in one file, pictures included, without scripts."""
@@ -348,7 +340,7 @@ def page(store: ProjectStore, guide: Guide) -> str:
         if not items:
             return
         rows = "".join(
-            f"<tr><td>{_BOX}</td><td>{n.quantity} ×</td><td>{e(n.name)}"
+            f"<tr><td>{BOX}</td><td>{n.quantity} ×</td><td>{e(n.name)}"
             + (" <small>(data not confirmed)</small>" if n.unverified else "")
             + f"</td><td>{e(n.detail)}</td></tr>"
             for n in items
@@ -365,7 +357,9 @@ def page(store: ProjectStore, guide: Guide) -> str:
                 data = base64.b64encode(store.resolve(step.picture).read_bytes()).decode()
                 picture = f'<img alt="Step {n}" src="data:image/png;base64,{data}">'
             text = "".join(f"<li>{e(t)}</li>" for t in step.text)
-            out.append(f'<div class="step"><b>{_BOX} {n}. {e(step.title)}</b><ul>{text}</ul>{picture}</div>')
+            out.append(f'<div class="step"><b>{BOX} {n}. {e(step.title)}</b><ul>{text}</ul>{picture}</div>')
+    if guide.breadboard:
+        out.append(f"<h2>Build the circuit on a breadboard</h2>{section(guide.breadboard)}")
     if guide.wires:
 
         def end(w: WireEnd) -> str:
@@ -373,23 +367,28 @@ def page(store: ProjectStore, guide: Guide) -> str:
             return f"<b>{e(w.ref)}</b> pin <b>{e(w.pin)}</b>{note}<br><small>{e(w.part)}</small>"
 
         rows = "".join(
-            f'<tr><td>{_BOX}</td><td><span class="dot" style="background:{w.color}"></span>{w.color}</td>'
+            f'<tr><td>{BOX}</td><td><span class="dot" style="background:{w.color}"></span>{w.color}</td>'
             f"<td>{end(w.a)}</td><td>{end(w.b)}</td></tr>"
             for w in guide.wires
         )
         out.append(
-            "<h2>Wires</h2><p>Work with the power off. The colours are only a suggestion.</p><table><tr><th>"
-            f"</th><th>Colour</th><th>From</th><th>To</th></tr>{rows}</table>"
+            f"<h2>{'All connections as a list' if guide.breadboard else 'Wires'}</h2><p>"
+            + (
+                "These are the same connections from part to part, for example to solder them later."
+                if guide.breadboard
+                else "Work with the power off. The colours are only a suggestion."
+            )
+            + f"</p><table><tr><th></th><th>Colour</th><th>From</th><th>To</th></tr>{rows}</table>"
         )
     if guide.code:
         rows = "".join(
-            f"<li>{_BOX} {e(c.ref)}: open <code>{e(c.path)}</code> in the Arduino IDE, choose the board "
+            f"<li>{BOX} {e(c.ref)}: open <code>{e(c.path)}</code> in the Arduino IDE, choose the board "
             f"<b>{e(c.board)}</b> and upload it.</li>"
             for c in guide.code
         )
         out.append(f"<h2>Code</h2><ul>{rows}</ul>")
     if guide.first_test:
-        rows = "".join(f"<li>{_BOX} {e(t)}</li>" for t in guide.first_test)
+        rows = "".join(f"<li>{BOX} {e(t)}</li>" for t in guide.first_test)
         out.append(f"<h2>First test</h2><ul>{rows}</ul>")
     if guide.verdicts:
         words = {"passed": "passed", "failed": "NOT met", "not_checked": "not checked, test it yourself"}
@@ -398,10 +397,7 @@ def page(store: ProjectStore, guide: Guide) -> str:
             "<h2>What Forge checked</h2><p>These are calculations and simulations, not measurements of the "
             f"real thing.</p><table>{rows}</table>"
         )
-    return (
-        f'<!doctype html><html lang="en"><meta charset="utf-8"><title>{e(guide.title)}</title>'
-        f'<meta name="viewport" content="width=device-width"><style>{_STYLE}</style>{"".join(out)}</html>\n'
-    )
+    return document(guide.title, "".join(out))
 
 
 def make_guide(ctx: ToolContext) -> Guide:
@@ -411,6 +407,12 @@ def make_guide(ctx: ToolContext) -> Guide:
         raise ValidationFailed("there is nothing to build yet")
     last = next((g for g in reversed(Gate) if has_gate(store, g)), Gate.G1)
     buy, made = _needs(store, circuit, parts)
+    saved = breadboard_for(store, circuit)
+    if saved:
+        plan = saved.plan
+        name = f"Breadboard with {HOLES[plan.size]} holes"
+        buy.append(Need(name=name, quantity=plan.boards, detail="for the circuit"))
+        buy.append(Need(name="Jumper wires", quantity=len(plan.wires), detail="for the breadboard"))
     code = []
     boards = {c.ref: c.component_id for c in circuit.components}
     for ref, path in sketches(store).items():
@@ -426,6 +428,7 @@ def make_guide(ctx: ToolContext) -> Guide:
         buy=buy,
         print=made,
         wires=wires(circuit),
+        breadboard=saved.plan if saved else None,
         steps=_assembly_steps(ctx),
         code=code,
         first_test=_first_test(circuit, moving, bool(code)),
@@ -451,7 +454,8 @@ class GuideOut(Model):
 def outputs_build_guide(ctx: ToolContext, inp: NoArgs) -> GuideOut:
     """Make a guide for building the design by hand: what to buy and what to print, the assembly step by step
     with a picture each, every wire, which code goes on which board, what to do before switching on, and which
-    requirements were checked. The order follows the joints of the assembly, starting with what stands on the
+    requirements were checked. If breadboard_make made a plan for the design's circuit, the guide shows the
+    wiring hole by hole. The order follows the joints of the assembly, starting with what stands on the
     ground. Check that a person can really work in that order, and tell the user where not. The user finds the
     same guide in the Build guide tab, and as one page to print."""
     return GuideOut(guide=make_guide(ctx))

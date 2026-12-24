@@ -115,6 +115,7 @@ def build() -> dict[str, Any]:
         ev.ComponentRemoved(ref="U1"),
         ev.DraftChanged(refs=["U1"], nets=["GND"]),
         ev.BoardChanged(what="routed"),
+        ev.BreadboardChanged(what="made"),
         ev.FirmwareChanged(ref="U1", exists=True),
         ev.ProjectDescribed(name="Lamp", description="", archived=True),
         ev.SimStarted(run_id="run1", kind=s.SimKind.MUJOCO),

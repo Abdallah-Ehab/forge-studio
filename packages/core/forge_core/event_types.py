@@ -122,6 +122,12 @@ class ProjectDescribed(Model):
     archived: bool
 
 
+class BreadboardChanged(Model):
+    """The breadboard plan was made again."""
+
+    what: str = Field(description="What happened, in a few words")
+
+
 class FirmwareChanged(Model):
     """The code of a microcontroller. The user's own changes are only announced when it begins or ends."""
 
@@ -194,6 +200,7 @@ EVENT_PAYLOADS: dict[str, type[Model]] = {
     "draft.changed": DraftChanged,
     "firmware.changed": FirmwareChanged,
     "board.changed": BoardChanged,
+    "breadboard.changed": BreadboardChanged,
     "sim.started": SimStarted,
     "sim.progress": SimProgress,
     "sim.frame_batch": SimFrameBatch,

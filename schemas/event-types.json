@@ -6,6 +6,7 @@
   "agent.tool_result": "AgentToolResult",
   "assembly.changed": "Assembly",
   "board.changed": "BoardChanged",
+  "breadboard.changed": "BreadboardChanged",
   "cad.part_created": "Part",
   "cad.part_updated": "Part",
   "calc.completed": "SimRun",

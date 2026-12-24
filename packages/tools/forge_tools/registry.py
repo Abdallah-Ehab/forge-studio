@@ -38,6 +38,7 @@ TOOL_MODULES = (
     "outputs",
     "bench",
     "boards",
+    "breadboards",
     "assess",
     "dimensions",
     "variants",
