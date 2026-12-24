@@ -149,6 +149,15 @@ function listen(inputs) {
   return coming
 }
 
+/** Run instructions until this cycle, or until the circuit has to answer. Nearly all time is spent here. */
+function forward(until) {
+  while (cpu.cycles < until && !pause && total < job.max_changes) {
+    avrInstruction(cpu)
+    // The same as `cpu.tick()`, which only has something to do in these two cases.
+    if (cpu.nextInterrupt >= 0 || (cpu.nextClockEvent !== null && cpu.nextClockEvent.cycles <= cpu.cycles)) cpu.tick()
+  }
+}
+
 /** Texts still to come, in their order. */
 const texts = []
 for await (const line of lines) {
@@ -160,8 +169,7 @@ for await (const line of lines) {
   pause = false
   while (cpu.cycles < end && total < job.max_changes && !pause) {
     while (next < coming.length && cpu.cycles >= coming[next][0]) coming[next++][1]()
-    avrInstruction(cpu)
-    cpu.tick()
+    forward(Math.min(end, coming[next]?.[0] ?? end))
   }
   for (const [pin, calm] of quiet) lasting(pin, calm)
   process.stdout.write(`${JSON.stringify({ changes, serial, unheard, now: Math.min(cpu.cycles, end) / HZ, parts: buses.report() })}\n`)
