@@ -20,12 +20,13 @@ from forge_parts.library import get_part
 from pydantic import Field
 
 from forge_tools.firmware import sketches
+from forge_tools.guide import guide_page
 from forge_tools.mechanical import part_shape
 from forge_tools.printing import current_parts, is_printed, quantities
 from forge_tools.registry import ToolContext, tool
 
-Content = Literal["print", "cad", "circuit", "code", "parts_list"]
-ALL: tuple[Content, ...] = ("print", "cad", "circuit", "code", "parts_list")
+Content = Literal["print", "cad", "circuit", "code", "parts_list", "guide"]
+ALL: tuple[Content, ...] = ("print", "cad", "circuit", "code", "parts_list", "guide")
 COLUMNS = (
     "Quantity", "Name", "Get it by", "Used as", "Value or material", "Manufacturer", "Part number", "Data",
     "Link",
@@ -37,7 +38,7 @@ class OutputsExportIn(Model):
         default_factory=lambda: list(ALL),
         description="print: one STL in mm per printable part. cad: a STEP file per part and a GLB of the "
         "assembly. circuit: a KiCad project. code: an Arduino sketch per microcontroller. parts_list: a CSV "
-        "of everything to buy or make",
+        "of everything to buy or make. guide: a page that shows how to build it",
     )
     part_ids: Annotated[list[Id], Field(min_length=1)] | None = Field(
         default=None, description="For `print` only: these parts instead of every printed part"
@@ -158,6 +159,8 @@ def outputs_export(ctx: ToolContext, inp: OutputsExportIn) -> OutputsExportOut:
     if "parts_list" in wanted and (circuit.components or parts):
         # The mark at the start makes Excel read the file as UTF-8.
         files["parts_list.csv"] = parts_list(circuit, parts, counts, plan).encode("utf-8-sig")
+    if "guide" in wanted and (circuit.components or parts):
+        files["build-guide.html"] = guide_page(ctx)
     if not files:
         raise ValidationFailed("there is nothing to export yet", {"problems": notes})
 

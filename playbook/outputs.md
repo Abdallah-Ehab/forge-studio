@@ -19,8 +19,9 @@ closed: if you find a design error now, tell the user which gate has to be reope
      Then repeat `assembly_check_interference`, `fasten_check` and the simulations. `print_join_part` undoes it.
    - `print_arrange_beds` lays the printed parts out on the bed and writes one 3MF file per bed. The same button is in the **Print** tab.
 3. Read the parts list's facts with `circuit_get` and `assembly_get`. Point out every `unverified` part.
-4. Write the assembly steps in your message, in the order that a person would build: printed parts, bearings and motors,
-   wiring, first test.
+4. Make the build guide with `outputs_build_guide`: what to buy and print, each assembly step with a picture, every wire, and the first
+   test. Read it as if you had to build it. Forge takes the order from the joints, so it can't see whether a screwdriver still reaches a
+   screw, or whether a wire has to go in before a lid. Tell the user about such places. The user has the guide in the **Build guide** tab.
 
 The user doesn't need you for the files: the app's **Download files** button makes the same ZIP at any time, and the **Print**
 tab has the printed parts one by one. Tell them so.

@@ -9,6 +9,7 @@ const CONTENTS = [
   { id: 'circuit', label: 'Circuit', hint: 'A KiCad project' },
   { id: 'code', label: 'Code', hint: 'The program of each microcontroller, for the Arduino IDE' },
   { id: 'parts_list', label: 'Parts list', hint: 'What to buy and what to make, as a spreadsheet' },
+  { id: 'guide', label: 'Build guide', hint: 'How to build it step by step, as a page to print' },
 ] as const
 type Content = (typeof CONTENTS)[number]['id']
 

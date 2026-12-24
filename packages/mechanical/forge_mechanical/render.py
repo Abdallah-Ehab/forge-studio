@@ -1,6 +1,6 @@
 """Orthographic PNG views, drawn by a small software rasteriser, so no GPU or display is needed."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import cos, floor, log10, radians, sin
 from pathlib import Path
@@ -55,12 +55,16 @@ class _Scene:
     faces: np.ndarray  # unique CAD face id per triangle
 
 
-def _build(meshes: Mapping[int, Mesh], cut: tuple[int, float] | None) -> _Scene:
+def _build(
+    meshes: Mapping[int, Mesh],
+    cut: tuple[int, float] | None,
+    colors: Sequence[tuple[int, int, int]] = PALETTE,
+) -> _Scene:
     """`meshes` is keyed by body index, so a body keeps its colour when others are cut away."""
     v, n, t, c, f = [], [], [], [], []
     vertex_offset = face_offset = 0
     for index, mesh in meshes.items():
-        color = np.tile(np.array(PALETTE[index % len(PALETTE)]) / 255, (len(mesh.triangles), 1))
+        color = np.tile(np.array(colors[index % len(colors)]) / 255, (len(mesh.triangles), 1))
         if cut:
             axis, position = cut
             on_plane = np.all(np.abs(mesh.vertices[mesh.triangles][:, :, axis] - position) < 1e-4, axis=1)
@@ -123,14 +127,16 @@ def _nice(length: float) -> float:
     return max(m * base for m in (1, 2, 5) if m * base <= length)
 
 
-def _draw(scene: _Scene, view: str, title: str, size: tuple[int, int]) -> Image.Image:
-    right, up = (np.array(d, dtype=float) for d in _VIEWS[view])
+def _draw(
+    scene: _Scene, look: tuple[list[float], list[float]], title: str | None, size: tuple[int, int]
+) -> Image.Image:
+    right, up = (np.array(d, dtype=float) for d in look)
     towards = np.cross(right, up)
     basis = np.stack([right, up, towards])
     p = scene.vertices @ basis.T
     low, high = p.min(axis=0), p.max(axis=0)
     width, height = size[0] * _SCALE, size[1] * _SCALE
-    margin = 70 * _SCALE
+    margin = (70 if title is not None else 24) * _SCALE
     span = np.maximum(high - low, 1e-6)
     scale = min((width - 2 * margin) / span[0], (height - 2 * margin) / span[1])
     middle = (low + high) / 2
@@ -163,7 +169,8 @@ def _draw(scene: _Scene, view: str, title: str, size: tuple[int, int]) -> Image.
     image[edge] = (0.13, 0.15, 0.2)
 
     picture = Image.fromarray((image * 255).astype(np.uint8)).resize(size, Image.Resampling.LANCZOS)
-    _annotate(picture, basis, title, span, scale / _SCALE)
+    if title is not None:
+        _annotate(picture, basis, title, span, scale / _SCALE)
     return picture
 
 
@@ -186,6 +193,53 @@ def _annotate(picture: Image.Image, basis: np.ndarray, title: str, span: np.ndar
         if abs(dx) + abs(dy) > 2:
             draw.line([(cx, cy), (cx + dx, cy + dy)], fill=color, width=3)
             draw.text((cx + dx * 1.35, cy + dy * 1.35), name, fill=color, font=font, anchor="mm")
+
+
+def _only(scene: _Scene, keep: np.ndarray) -> _Scene:
+    """Some of the triangles. All points stay, so that a picture of them has the same frame."""
+    return _Scene(scene.vertices, scene.normals, scene.triangles[keep], scene.colors[keep], scene.faces[keep])
+
+
+def _facing(scene: _Scene, look: tuple[list[float], list[float]]) -> np.ndarray:
+    """The triangles that a viewer can see at all: those of closed bodies that don't face away."""
+    towards = np.cross(np.array(look[0]), np.array(look[1]))
+    a, b, c = (scene.vertices[scene.triangles[:, k]] for k in range(3))
+    return np.cross(b - a, c - a) @ towards > 0
+
+
+class StepScene:
+    """Closed bodies that are already in place, each in its own colour. Those from `first_new` on are new."""
+
+    def __init__(self, bodies: Sequence[tuple[Mesh, tuple[int, int, int]]], first_new: int) -> None:
+        self._scene = _build({n: mesh for n, (mesh, _) in enumerate(bodies)}, None, [c for _, c in bodies])
+        self._new = np.concatenate(
+            [np.full(len(m.triangles), n >= first_new) for n, (m, _) in enumerate(bodies)]
+        )
+        self._first = first_new
+
+    def new_seen(self, look: tuple[list[float], list[float]]) -> tuple[float, float]:
+        """How much of the picture the new bodies take, and how much they would take without the others."""
+        size = 160
+        right, up = (np.array(d, dtype=float) for d in look)
+        points = self._scene.vertices @ np.stack([right, up, np.cross(right, up)]).T
+        low, high = points.min(axis=0), points.max(axis=0)
+        points[:, :2] = (points[:, :2] - low[:2]) * (size - 1) / max(float((high - low)[:2].max()), 1e-6)
+        front = _facing(self._scene, look)
+        ids, _ = _rasterise(_only(self._scene, front), points, size, size)
+        seen = float(((ids >= 0) & self._new[front][ids]).mean())
+        alone, _ = _rasterise(_only(self._scene, front & self._new), points, size, size)
+        return seen, float((alone >= 0).mean())
+
+    def draw(self, look: tuple[list[float], list[float]], size: tuple[int, int]) -> Image.Image:
+        """Without any writing on the picture. New bodies that are mostly hidden shine through."""
+        front = _facing(self._scene, look)
+        picture = _draw(_only(self._scene, front), look, None, size)
+        seen, alone = self.new_seen(look)
+        if not self._first or seen > 0.35 * alone:
+            return picture
+        through = _draw(_only(self._scene, front & self._new), look, None, size)
+        drawn = np.abs(np.asarray(through, dtype=int) - _BACKGROUND).sum(axis=2) > 30
+        return Image.composite(Image.blend(picture, through, 0.6), picture, Image.fromarray(drawn))
 
 
 def render_views(
@@ -216,9 +270,9 @@ def render_views(
                 raise ValidationFailed(f"nothing remains behind the section plane at {at:g} mm")
             name = _SECTION_VIEW[section_axis]
             title = f"section at {section_axis}={at:g} mm, {name} view"
-            image = _draw(_build(cut, (axis, at)), name, title, size)
+            image = _draw(_build(cut, (axis, at)), _VIEWS[name], title, size)
         else:
-            image = _draw(scene, view, f"{view} view", size)
+            image = _draw(scene, _VIEWS[view], f"{view} view", size)
         image.save(path)
         out[view] = path
     return out

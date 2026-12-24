@@ -144,6 +144,7 @@ To change the kind of project later, reopen **Concept** at the top.
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions, or point at a place and ask for a change |
 | Print | the parts to 3D print, checked against your printer and material |
+| Build guide | what to buy and print, every assembly step with a picture, and every wire |
 | Motion sim | the recorded movement, the torque needed and available, and two runs side by side |
 
 To see signals move in the Circuit tab, there are three ways:
@@ -199,6 +200,12 @@ The numbers of the presets come with links to their sources, or are marked "unve
 
 When the agent needs to know something only you can decide, a card with its question appears on the left. Choose an option or answer in
 your own words. An answer never approves a stage.
+
+## Build it
+
+The **Build guide** tab shows how to make the real thing: what to buy, what to print and how to lay it, the assembly step by step with a
+picture for each step, every wire with its two ends, which code goes on which board, and what to check before you switch it on. Tick off
+what you've done. The same guide comes as one page to print. At the end it says what Forge checked and what you still have to test.
 
 ## Get your files
 

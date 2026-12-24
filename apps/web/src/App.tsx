@@ -15,6 +15,7 @@ import { MechanismView } from './views/MechanismView'
 import { RequirementsView } from './views/RequirementsView'
 
 // three.js and the code editor are most of the bundle, so they load only when they are needed.
+const BuildView = lazy(() => import('./views/BuildView'))
 const CadView = lazy(() => import('./views/CadView'))
 const CodeView = lazy(() => import('./views/CodeView'))
 const MotionView = lazy(() => import('./views/MotionView'))
@@ -47,7 +48,7 @@ export function App({ mock, initialProject }: { mock: boolean; initialProject: s
 
 const VIEWS: Record<Tab, () => React.ReactNode> = {
   requirements: () => <RequirementsView />, circuit: () => <CircuitView />, code: () => <CodeView />,
-  mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />, print: () => <PrintView />,
+  mechanism: () => <MechanismView />, cad: () => <CadView />, motion: () => <MotionView />, print: () => <PrintView />, build: () => <BuildView />,
 }
 
 function Workspace() {

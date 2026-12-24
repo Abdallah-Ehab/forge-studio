@@ -12,6 +12,7 @@ export const TABS = [
   { id: 'cad', label: '3D model' },
   { id: 'motion', label: 'Motion sim' },
   { id: 'print', label: 'Print' },
+  { id: 'build', label: 'Build guide' },
 ] as const
 /** A circuit project has no 3D tabs and a mechanical one no circuit tabs, unless there is such work from before. */
 export const tabsOf = (s: StudioState) => {

@@ -33,6 +33,7 @@ TOOL_MODULES = (
     "fastenings",
     "cases",
     "physics",
+    "guide",
     "outputs",
     "bench",
     "assess",
