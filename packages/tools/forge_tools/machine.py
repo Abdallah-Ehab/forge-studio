@@ -66,6 +66,7 @@ from forge_tools.livecode import (
     waves_of,
 )
 from forge_tools.mechanical import assembly_parts
+from forge_tools.physics import PLAYBACK_RATE
 from forge_tools.registry import ToolContext, tool
 
 FILE = ("mechanical", "machine.json")
@@ -878,13 +879,17 @@ def _limits(engine: MachineEngine, samples: Any) -> list[SimCheck]:
 
 
 def _frames(run_id: str, names: list[str], rows: Any) -> Iterator[SimFrameBatch]:
+    """For the page, which plays them at 60 a second."""
+    axis = np.arange(len(rows)) * SAMPLE_S
+    times = np.arange(int(axis[-1] * PLAYBACK_RATE) + 1) / PLAYBACK_RATE
+    rows = np.stack([np.interp(times, axis, column) for column in rows.T], axis=1)
     size = _BATCH_BYTES // (4 * len(names))
     for first in range(0, len(rows), size):
         yield SimFrameBatch(
             run_id=run_id,
             kind=SimKind.COSIM,
-            t0=first * SAMPLE_S,
-            dt=SAMPLE_S,
+            t0=first / PLAYBACK_RATE,
+            dt=1 / PLAYBACK_RATE,
             channels=names,
             frames=base64.b64encode(rows[first : first + size].astype("<f4").tobytes()).decode(),
         )

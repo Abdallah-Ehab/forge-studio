@@ -116,6 +116,7 @@ class LiveCircuit:
         clock = "v_forge_clock forge_clock 0 dc 0 external\nr_forge_clock forge_clock 0 1k"
         run = f"\n{clock}\n.save {saved}\n.tran {SAMPLE_S} {MAX_S} 0 {SAMPLE_S}\n"
         text = re.sub(r"\n\.tran .*\n", lambda _: run, exact)
+        told = [shaft_job(self._builder, m) for m in motors]
         self.t = 0.0
         self._folder = tempfile.TemporaryDirectory(prefix="forge-live-")
         self._process = subprocess.Popen(
@@ -132,13 +133,16 @@ class LiveCircuit:
         self.shafts = ShaftState()
         job = {"netlist": text, "vectors": self._vectors, "sources": sources, "dt": SAMPLE_S}
         if frozen is not None:
-            told = [shaft_job(self._builder, m) for m in motors]
             job["shafts"] = {"x": list(positions), "motors": told, "frozen": _finite(frozen)}
         self._tell(job)
         self.changing = {k for k in changing if self._setting(k[0]) in sources}
         """The parameters that really can change. A sensor's reading means nothing to the circuit."""
-        self.last = self._go(0.0, [])[1]
-        """The value of every channel now."""
+        try:
+            self.last = self._go(0.0, [])[1]
+            """The value of every channel now."""
+        except BaseException:
+            self.close()
+            raise
 
     def __enter__(self) -> "LiveCircuit":
         return self
@@ -208,11 +212,11 @@ class LiveCircuit:
             line = self._answers.get(timeout=_ANSWER_S)
         except Empty:
             raise SimFailed("the circuit took too long to calculate") from None
-        said = json.loads(line) if line else {"error": "ngspice crashed"}
+        said: dict[str, Any] = json.loads(line) if line else {"error": "ngspice crashed"}
         if "error" in said:
             raise SimFailed(f"ngspice reported: {said['error']}")
         if "shafts" in said:
-            self.shafts = ShaftState(**dict(said["shafts"]))
+            self.shafts = ShaftState(**said["shafts"])
         found = np.frombuffer(base64.b64decode(said["samples"]), "<f4").reshape(-1, len(self._vectors))
         column = {v: n for n, v in enumerate(self._vectors)}
         rows = np.zeros((len(found), len(self.channels)), dtype="<f4")

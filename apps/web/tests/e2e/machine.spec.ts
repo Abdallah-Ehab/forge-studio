@@ -44,13 +44,14 @@ test('pins by hand move the gate against its end stop, and a link is made in the
   await expect(box).toHaveAttribute('data-running', 'no')
 
   await page.getByRole('button', { name: 'Remove the link of SW2' }).click()
+  await expect(page.getByTestId('link-SW2')).toHaveCount(0)
   await page.getByRole('button', { name: 'Link a switch or sensor' }).click()
   const form = page.getByRole('form', { name: 'New link' })
   await form.getByLabel('Part').selectOption('SW2')
   await form.getByLabel('Joint').selectOption('slide')
-  await form.getByLabel('Position').fill('114.5')
+  await form.getByLabel('Position').fill('115')
   await form.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByTestId('link-SW2')).toContainText('pressed when slide is above 114.5 mm')
+  await expect(page.getByTestId('link-SW2')).toContainText('pressed when slide is above 115 mm')
 })
 
 test('the button opens the gate, and its end switch stops it', async ({ page }) => {
@@ -73,4 +74,18 @@ test('the button opens the gate, and its end switch stops it', async ({ page }) 
   await openTab(page, '3D model') // leaving the tab ends the run
   await openTab(page, 'Motion sim')
   await expect(page.getByTestId('machine')).toHaveAttribute('data-running', 'no')
+})
+
+test('a run that the agent made is replayed under Recordings', async ({ page }) => {
+  const pin = (name: string, level: string) => ({ control: `U1.${name}`, value: { level } })
+  const body = { use_code: false, length: { value: 0.8, unit: 's' }, before: [pin('D9', 'high'), pin('D10', 'low')], title: 'Full speed' }
+  const answer = await fetch(`${BASE}/api/projects/sliding-gate/tools/machine_run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  expect(answer.status).toBe(200)
+  await page.goto(`${BASE}/?project=sliding-gate`)
+  await openTab(page, 'Motion sim')
+  await expect(page.getByTestId('gauge-gate-motor')).toContainText('Applied')
+  await expect(page.getByRole('combobox', { name: 'Run' })).toContainText('Full speed (your draft)')
+  await expect(page.getByText('1 s here is 1.0 s')).toBeVisible()
+  await page.waitForTimeout(1000)
+  await page.screenshot({ path: 'test-results/machine-recording.png' })
 })
