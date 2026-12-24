@@ -1,8 +1,8 @@
 import { Line, OrbitControls } from '@react-three/drei'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { useEffect, useMemo, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef, type ReactNode, type RefObject } from 'react'
 import {
-  AdditiveBlending, Box3, CanvasTexture, Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, type BufferGeometry, Mesh, MeshStandardMaterial, Plane, PMREMGenerator, Sprite, Vector3, type PerspectiveCamera,
+  AdditiveBlending, Box3, CanvasTexture, Color, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, LineSegments, Matrix4, type BufferGeometry, Mesh, MeshStandardMaterial, Plane, PMREMGenerator, type ShaderMaterial, Sprite, Vector3, type PerspectiveCamera,
 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { clamp01, easeOut, useEffects } from '@/lib/effects'
@@ -20,7 +20,9 @@ type Controls = ComponentRef<typeof OrbitControls>
 export interface SharedView { position: Vector3; target: Vector3; owner: object | null; listeners: Set<() => void> }
 export const makeSharedView = (): SharedView => ({ position: new Vector3(), target: new Vector3(), owner: null, listeners: new Set() })
 
-export function Stage3D({ children, bounds, view, fitKey, onMiss, label }: {
+export function Stage3D({ children, bounds, view, fitKey, onMiss, label, snug = false }: {
+  /** Comes as near as the corners of `bounds` allow. Good for something flat and wide, such as a room. */
+  snug?: boolean
   children: ReactNode; bounds: Box3; view?: SharedView; fitKey: number; onMiss?: () => void; label: string
 }) {
   return (
@@ -30,7 +32,7 @@ export function Stage3D({ children, bounds, view, fitKey, onMiss, label }: {
       <Camera />
       <Lights />
       <Table bounds={bounds} />
-      <Rig bounds={bounds} view={view} fitKey={fitKey} />
+      <Rig bounds={bounds} view={view} fitKey={fitKey} snug={snug} />
       {children}
     </Canvas>
   )
@@ -66,12 +68,19 @@ function Table({ bounds }: { bounds: Box3 }) {
   const c = empty ? new Vector3() : bounds.getCenter(new Vector3())
   const radius = empty ? 0.3 : Math.max(0.12, bounds.getSize(new Vector3()).length() * 1.3)
   const uniforms = useMemo(() => ({ centre: { value: new Vector3() }, radius: { value: 1 } }), [])
-  uniforms.centre.value.copy(c)
-  uniforms.radius.value = radius
+  // The material may keep a copy of the uniforms, so they are set there.
+  const material = useRef<ShaderMaterial>(null)
+  const invalidate = useThree((state) => state.invalidate)
+  useLayoutEffect(() => {
+    const now = material.current!.uniforms as typeof uniforms
+    now.centre.value.set(c.x, c.y, c.z)
+    now.radius.value = radius
+    invalidate()
+  }, [c.x, c.y, c.z, radius, invalidate])
   return (
     <mesh position={[c.x, empty ? 0 : bounds.min.y - 0.0005, c.z]} rotation={[-Math.PI / 2, 0, 0]} scale={radius * 2} raycast={() => null}>
       <planeGeometry />
-      <shaderMaterial transparent depthWrite={false} side={DoubleSide} uniforms={uniforms}
+      <shaderMaterial ref={material} transparent depthWrite={false} side={DoubleSide} uniforms={uniforms}
         vertexShader="varying vec3 at; void main() { vec4 w = modelMatrix * vec4(position, 1.0); at = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }"
         fragmentShader={`varying vec3 at; uniform vec3 centre; uniform float radius;
           float grid(float cell) { vec2 p = at.xz / cell; vec2 w = fwidth(p); vec2 d = abs(fract(p - 0.5) - 0.5) / max(w, vec2(1e-5));
@@ -109,7 +118,21 @@ function Lights() {
   return <><directionalLight position={[0.6, 1, 0.8]} intensity={1.5} /><directionalLight position={[-0.8, 0.3, -0.5]} intensity={0.5} /></>
 }
 
-function Rig({ bounds, view, fitKey }: { bounds: Box3; view?: SharedView; fitKey: number }) {
+/** How far from the middle of a box a camera has to be, looking from `way`, to see all of its corners. */
+export function snugDistance(bounds: Box3, way: Vector3, fov: number, aspect: number): number {
+  const right = new Vector3(0, 1, 0).cross(way).normalize()
+  const up = way.clone().cross(right)
+  const c = bounds.getCenter(new Vector3())
+  const high = Math.tan((fov * Math.PI) / 360)
+  let far = 0
+  for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+    const v = new Vector3(x, y, z).sub(c)
+    far = Math.max(far, v.dot(way) + Math.max(Math.abs(v.dot(right)) / (high * aspect), Math.abs(v.dot(up)) / high))
+  }
+  return far
+}
+
+function Rig({ bounds, view, fitKey, snug }: { bounds: Box3; view?: SharedView; fitKey: number; snug: boolean }) {
   const controls = useRef<Controls>(null)
   const { camera, invalidate, size } = useThree()
   const last = useRef({ key: -1, radius: 0, aspect: 0, touched: false })
@@ -124,11 +147,12 @@ function Rig({ bounds, view, fitKey }: { bounds: Box3; view?: SharedView; fitKey
     const c = bounds.getCenter(new Vector3())
     const cam = camera as PerspectiveCamera
     const half = Math.tan((cam.fov * Math.PI) / 360) * aspect
-    cam.position.copy(c).add(new Vector3(0.85, 0.55, 1).normalize().multiplyScalar((r / half) * 1.15))
+    const way = new Vector3(0.85, snug ? 0.85 : 0.55, 1).normalize()
+    cam.position.copy(c).add(way.multiplyScalar(snug ? snugDistance(bounds, way, cam.fov, size.width / size.height) * 1.08 : (r / half) * 1.15))
     controls.current.target.copy(c)
     controls.current.update()
     invalidate()
-  }, [bounds, fitKey, camera, invalidate, size])
+  }, [bounds, fitKey, camera, invalidate, size, snug])
   useEffect(() => {
     if (!view) return
     const sync = () => {

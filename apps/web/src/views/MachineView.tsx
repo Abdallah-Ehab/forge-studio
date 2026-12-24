@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { FloorScene, FollowCamera, Sight, Track, type Places } from '@/components/FloorScene'
 import { ControlRow } from '@/components/Controls'
 import { LiveCodePanel } from '@/components/LiveCodePanel'
 import { Divider, GraphStack, usePaneSize } from '@/components/Panes'
@@ -8,7 +9,8 @@ import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
 import type { ControlValue } from '@/lib/bench'
 import type { RunFrames } from '@/lib/frames'
-import { assemblyBounds, jointPositions, Kinematics } from '@/lib/kinematics'
+import { atStart, floorBounds, Odometer, placed, RESTART, speedAt, type FloorOut } from '@/lib/floor'
+import { assemblyBounds, Kinematics } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { LiveMachine, linkText, type Link, type Machine, type MachineJoint, type MachineState } from '@/lib/machine'
 import { si, sig, toBase } from '@/lib/units'
@@ -113,6 +115,16 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
   const [shared] = useState<SharedView>(makeSharedView)
   const [fitKey, setFitKey] = useState(0)
   const [byHand, setByHand] = useState(false)
+  const [follow, setFollow] = useState(false)
+  const [places, setPlaces] = useState<Places>({})
+  const floor = machine?.floor?.works ? machine.floor : null
+  useEffect(() => { setPlaces({}) }, [machine?.floor]) // a new floor, or the boxes go back where they belong
+  const moveBox = useCallback((id: string, x: number, y: number) => {
+    const at = (v: number) => Math.min(MOST_FAR, Math.max(-MOST_FAR, v))
+    setPlaces((old) => ({ ...old, [id]: [at(x), at(y)] }))
+    operate(`floor:${id}.x`, at(x) * 1000)
+    operate(`floor:${id}.y`, at(y) * 1000)
+  }, [operate])
   const width = usePaneSize('machine')
   const on = running !== 'no'
   const works = machine?.motors.some((m) => m.works) ?? false
@@ -126,16 +138,18 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
           {modes}
           {machine?.code && !on && <Segmented label="Who sets the pins" value={byHand ? 'hand' : 'code'} onChange={(v) => setByHand(v === 'hand')}
             options={[{ value: 'code', label: `Code of ${machine.code}` }, { value: 'hand', label: 'Pins by hand' }]} />}
-          <button className={`btn ${on ? 'btn-on' : 'btn-main'}`} disabled={!on && !works} onClick={() => (on ? stop() : start(!byHand))}
+          <button className={`btn ${on ? 'btn-on' : 'btn-main'}`} disabled={!on && !works} onClick={() => { if (on) stop(); else { setPlaces({}); start(!byHand) } }}
             title={coded ? 'Runs the code, the circuit and the motors together' : 'Runs the circuit and the motors together'}>
             <Icon name={on ? 'cross' : 'play'} />{on ? 'Stop' : 'Start'}</button>
           {running === 'starting' && <span role="status" className="text-soft">{coded ? 'Compiling the code and starting…' : 'Starting…'}</span>}
           {running === 'yes' && state && <Clock speed={state.code.speed} />}
+          {floor && running === 'yes' && <button className="btn" onClick={() => operate(RESTART, true)}>Put it back at the start</button>}
+          {floor && frames && <button className={`btn ${follow ? 'btn-on' : ''}`} aria-pressed={follow} onClick={() => { if (follow) setFitKey(fitKey + 1); setFollow(!follow) }}>Follow it</button>}
           <button className="btn ml-auto" onClick={() => setFitKey(fitKey + 1)}><Icon name="fit" />Fit</button>
         </div>
         {error && <p role="alert" className="border-b border-edge px-3 py-1.5 text-sm text-bad">{error}</p>}
         {note && <p role="status" className="border-b border-edge px-3 py-1.5 text-sm text-soft">{note}</p>}
-        <div className="relative min-h-0 flex-1"><Scene assembly={assembly} frames={frames?.motion ?? null} view={shared} fitKey={fitKey} />
+        <div className="relative min-h-0 flex-1"><Scene assembly={assembly} frames={frames?.motion ?? null} view={shared} fitKey={fitKey} floor={floor} machine={machine} places={places} move={running === 'yes' ? moveBox : null} follow={follow} sees={on ? (state?.pressed ?? none) : none} />
           {!!state?.notes.length && on && <p role="status" className="absolute bottom-3 left-3 max-w-72 rounded bg-warn px-3 py-1.5 text-sm font-semibold text-screen">{state.notes[0]}</p>}
         </div>
         {frames && shown && <Graphs machine={shown} motion={frames.motion} circuit={frames.circuit} version={version} on={on} speed={state?.code.speed ?? 1} />}
@@ -153,6 +167,7 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
             {shown.controls.length ? shown.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
           </section>
         )}
+        {floor && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} />}
         {shown && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
           <h3 className="font-semibold">Joints</h3>
           {shown.joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} push={running === 'yes' ? operate : null} />)}
@@ -189,17 +204,60 @@ function Clock({ speed }: { speed: number }) {
   )
 }
 
-function Scene({ assembly, frames, view, fitKey }: { assembly: Assembly; frames: RunFrames | null; view: SharedView; fitKey: number }) {
+const MOST_FAR = 10 // m, where the floor ends
+
+/** How fast a machine on wheels is, and how far it has driven. */
+function Drive({ floor, frames, on }: { floor: FloorOut; frames: RunFrames | null; on: boolean }) {
+  const speed = useRef<HTMLSpanElement>(null)
+  const far = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const show = (v: number, d: number) => {
+      if (speed.current) speed.current.textContent = `${Math.round(v * 100)} cm/s`
+      if (far.current) far.current.textContent = d < 1 ? `${Math.round(d * 100)} cm` : `${d.toFixed(2)} m`
+    }
+    show(0, 0)
+    if (!frames) return
+    const meter = new Odometer(frames)
+    return machinePlayback.onReadout((t) => show(speedAt(frames, t), meter.until(t)))
+  }, [frames])
+  return (
+    <section aria-label="Driving" className="grid gap-1 border-b border-edge p-3">
+      <h3 className="font-semibold">Driving</h3>
+      <p className="flex justify-between gap-2"><span className="text-soft">Speed</span><span ref={speed} className="font-read text-xs" /></p>
+      <p className="flex justify-between gap-2"><span className="text-soft">Driven</span><span ref={far} className="font-read text-xs" data-testid="driven" /></p>
+      {!!floor.floor.boxes.length && <p className="text-soft">{on ? 'Drag a box to put it in the way.' : 'While it runs, you can drag the boxes.'}</p>}
+    </section>
+  )
+}
+
+function Scene({ assembly, frames, view, fitKey, floor, machine, places, move, follow, sees }: {
+  assembly: Assembly; frames: RunFrames | null; view: SharedView; fitKey: number; floor: FloorOut | null; machine: Machine | null
+  places: Places; move: ((id: string, x: number, y: number) => void) | null; follow: boolean; sees: Record<string, boolean | number>
+}) {
   const parts = useStudio((s) => s.live.parts)
   const versions = useStudio((s) => s.live.partVersion)
   const groups = useRef(new Map<string, Group>())
   const kin = useMemo(() => new Kinematics(assembly), [assembly])
-  const bounds = useMemo(() => assemblyBounds(assembly, parts), [assembly, parts])
-  const place = useCallback((id: string) => (frames && kin.pose(jointPositions(assembly, frames, machinePlayback.t)).get(id)) || kin.home.get(id)!, [kin, assembly, frames])
+  const bounds = useMemo(() => {
+    const still = assemblyBounds(assembly, parts)
+    return floor ? floorBounds(floor.floor, toBase(floor.level), still) : still
+  }, [assembly, parts, floor])
+  const poses = useCallback(() => {
+    if (frames?.count) return placed(kin, assembly, frames, machinePlayback.t)
+    if (!floor) return kin.home
+    const at = atStart(floor.floor)
+    return new Map([...kin.home].map(([id, m]) => [id, at.clone().multiply(m)]))
+  }, [kin, assembly, frames, floor])
+  const place = useCallback((id: string) => poses().get(id) ?? kin.home.get(id)!, [poses, kin])
   return (
-    <Stage3D bounds={bounds} view={view} fitKey={fitKey} label="The machine, live">
+    <Stage3D bounds={bounds} view={view} fitKey={fitKey} snug={!!floor} label="The machine, live">
       <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={noTones} clip={null} fresh={none} place={place} />
       {frames && <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} playback={machinePlayback} />}
+      {floor && <FloorScene out={floor} places={places} move={move} />}
+      {floor && frames && <Track frames={frames} playback={machinePlayback} level={toBase(floor.level)} />}
+      {floor && frames && follow && <FollowCamera frames={frames} playback={machinePlayback} out={floor} />}
+      {floor && machine?.links.map((l) => l.kind === 'sight' && typeof sees[l.ref] === 'number'
+        && <Sight key={l.ref} link={l} far={(sees[l.ref] as number) / 100} pose={() => poses().get(l.instance_id)} playback={machinePlayback} />)}
     </Stage3D>
   )
 }
@@ -270,9 +328,11 @@ function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Mac
   const joint = machine.joints.find((j) => j.lower && j.upper) ?? machine.joints.find((j) => moved.some((m) => m.joint_id === j.joint_id)) ?? machine.joints[0]!
   const currents = moved.map((m, slot) => ({ channel: currentOf(m.ref!, circuit), slot }))
   const shared = { version, playback: machinePlayback, follow: on ? Math.max(1, speed * 8) : undefined }
+  const wheels = machine.floor?.works ? machine.floor.wheels.filter((w) => motion.index.has(`qd(${w.joint_id})`)) : []
   return (
     <GraphStack id="machine-graphs">
-      <Scope title={humanize(joint.joint_id)} unit={joint.turns ? '°' : 'mm'} scale={joint.turns ? 180 / Math.PI : 1000} run={motion} traces={[{ channel: `q(${joint.joint_id})`, slot: 3 }]} {...shared} />
+      {wheels.length ? <Scope title="Speed of the wheels" unit="rpm" scale={30 / Math.PI} run={motion} traces={wheels.map((w, slot) => ({ channel: `qd(${w.joint_id})`, slot }))} {...shared} />
+        : <Scope title={humanize(joint.joint_id)} unit={joint.turns ? '°' : 'mm'} scale={joint.turns ? 180 / Math.PI : 1000} run={motion} traces={[{ channel: `q(${joint.joint_id})`, slot: 3 }]} {...shared} />}
       <Scope title="Current" unit="A" run={circuit} traces={currents} {...shared} />
     </GraphStack>
   )

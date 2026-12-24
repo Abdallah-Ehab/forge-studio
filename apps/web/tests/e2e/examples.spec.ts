@@ -453,6 +453,41 @@ test.describe('live code', () => {
     expect(await at('turn')).toBeLessThan(-12)
   })
 
+  test('a robot car drives by itself, goes round boxes and can be put back', async ({ page }) => {
+    test.setTimeout(170_000)
+    await drive(page, /Robot car/)
+    const driven = async () => { const text = await page.getByTestId('driven').innerText(); return parseFloat(text) / (text.endsWith(' cm') ? 100 : 1) }
+    const press = page.getByRole('switch', { name: /SW1/ })
+    expect(await driven()).toBeLessThan(0.02) // it waits for its button
+    await page.setViewportSize({ width: 1600, height: 950 })
+    await page.waitForTimeout(800)
+    await page.screenshot({ path: 'test-results/example-car-before.png' })
+    // Drag the nearer box in front of the car, which then stops at once.
+    await page.mouse.move(680, 490)
+    await page.mouse.down()
+    for (let n = 1; n <= 10; n++) await page.mouse.move(680 - 8.5 * n, 490 - 4.5 * n)
+    await page.mouse.up()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: 'test-results/example-car-dragged.png' })
+    await press.click()
+    await expect(page.getByTestId('live-serial')).toContainText('go', { timeout: 30_000 })
+    await press.click()
+    await expect(page.getByTestId('live-serial')).toContainText(/go\s+1\d cm, turn away/, { timeout: 40_000 }) // it saw the box where it was dragged to
+    await page.screenshot({ path: 'test-results/example-car.png' })
+    await page.getByRole('button', { name: 'Follow it' }).click()
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: 'test-results/example-car-follow.png' })
+    await page.getByRole('button', { name: 'Follow it' }).click()
+    await expect.poll(driven, { timeout: 60_000 }).toBeGreaterThan(0.4)
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: 'test-results/example-car-small.png' })
+    await page.getByRole('button', { name: 'Put it back at the start' }).click()
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: 'test-results/example-car-back.png' })
+    await expect(page.getByTestId('link-U3')).toContainText('sees walls and boxes from sensor')
+  })
+
   test('a joystick turns a camera, and its button centres it', async ({ page }) => {
     test.setTimeout(150_000)
     const at = await drive(page, /Camera head/)

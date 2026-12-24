@@ -846,7 +846,7 @@
   summary: A whole machine on wheels. Two motors drive it over the floor, and it turns away from what its distance sensor sees.
   tips:
     - Press Start in the Motion sim tab, and then SW1. The car drives until something is near, backs off and turns until the way is free.
-    - Drag a box in front of it while it drives. Put the car back brings it to its start again.
+    - Drag a box in front of it while it drives. Put it back at the start brings the car home again.
     - Change TOO_NEAR in the Code tab to 5. Now it sees the walls too late and bumps into them.
     - One battery is for the motors and one for the Arduino. Their minus sides are connected, or the signals wouldn't work.
     - The wheels slip a little at each start, because the motors get their full power at once. analogWrite can start them softly.

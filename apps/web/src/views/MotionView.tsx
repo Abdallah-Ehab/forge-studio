@@ -7,7 +7,9 @@ import { Scope, useZoom } from '@/components/Scope'
 import { Transport } from '@/components/Transport'
 import { Empty, Icon, Segmented, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
-import { assemblyBounds, jointPositions, Kinematics, metres, toScene } from '@/lib/kinematics'
+import { Track } from '@/components/FloorScene'
+import { pathBounds, placed } from '@/lib/floor'
+import { assemblyBounds, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { shownFrom } from '@/lib/markers'
 import { si } from '@/lib/units'
@@ -186,8 +188,10 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
   const versions = useStudio((s) => s.view.partVersion)
   const groups = useRef(new Map<string, Group>())
   const kin = useMemo(() => new Kinematics(assembly), [assembly])
-  const bounds = useMemo(() => assemblyBounds(assembly, parts), [assembly, parts])
-  const place = useCallback((id: string) => kin.pose(jointPositions(assembly, frames, motionPlayback.t)).get(id) ?? kin.home.get(id)!, [kin, assembly, frames])
+  const still = useMemo(() => assemblyBounds(assembly, parts), [assembly, parts])
+  const { count } = frames
+  const bounds = useMemo(() => pathBounds(frames, still), [frames, still, count]) // eslint-disable-line
+  const place = useCallback((id: string) => placed(kin, assembly, frames, motionPlayback.t).get(id) ?? kin.home.get(id)!, [kin, assembly, frames])
   const tones = useMemo(() => {
     const m = new Map<string, Tone>()
     for (const k of r.run.markers) {
@@ -201,6 +205,7 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
     <Stage3D bounds={bounds} view={view} fitKey={fitKey} label={`Motion replay, ${r.run.title}`}>
       <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={tones} clip={null} fresh={none} place={place} />
       <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} />
+      {frames.index.has('floor(x)') && <Track frames={frames} playback={motionPlayback} level={still.isEmpty() ? 0 : still.min.y} />}
     </Stage3D>
   )
 }
@@ -238,7 +243,7 @@ export function Driver({ kin, assembly, frames, groups, playback = motionPlaybac
   }, [assembly])
   useEffect(() => () => arrows.forEach((a) => a.arrow.children.forEach((m) => { if (m instanceof Mesh) { m.geometry.dispose(); (m.material as MeshBasicMaterial).dispose() } })), [arrows])
   useEffect(() => playback.onTick((t) => {
-    const pose = kin.pose(jointPositions(assembly, frames, Math.min(t, frames.duration)))
+    const pose = placed(kin, assembly, frames, Math.min(t, frames.duration))
     for (const [id, g] of groups.current) { const m = pose.get(id); if (m) { g.matrix.copy(m); g.matrixWorldNeedsUpdate = true } }
     for (const a of arrows) { const m = pose.get(a.id); if (m) a.arrow.position.copy(a.point).applyMatrix4(m) }
     invalidate()

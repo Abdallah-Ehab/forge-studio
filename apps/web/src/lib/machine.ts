@@ -2,13 +2,15 @@ import { addChange, type Change, type Control, type ControlValue } from './bench
 import type { Display } from './displays'
 import { RunFrames } from './frames'
 import type { CodeState } from './livecode'
-import type { Quantity } from '@/types/forge'
+import type { FloorOut } from './floor'
+import type { Quantity, QuantityVec3 } from '@/types/forge'
 
 export type Link =
   | { kind: 'switch'; ref: string; joint_id: string; pressed: 'above' | 'below'; at: Quantity }
   | { kind: 'knob'; ref: string; joint_id: string; at_zero: Quantity; at_full: Quantity }
   | { kind: 'angle'; ref: string; joint_id: string; at_home: Quantity; turns: number }
   | { kind: 'distance'; ref: string; joint_id: string; at_zero: Quantity; grows: 'above' | 'below' }
+  | { kind: 'sight'; ref: string; instance_id: string; point: QuantityVec3; direction: [number, number, number] }
   | { kind: 'servo'; ref: string; centre: Quantity; at_centre: Quantity; per_degree: Quantity }
 export interface MachineJoint { joint_id: string; turns: boolean; start: Quantity; lower: Quantity | null; upper: Quantity | null; by_hand: string | null }
 export interface MachineMotor { actuator_id: string; ref: string | null; joint_id: string; works: boolean; message: string }
@@ -17,6 +19,8 @@ export interface Machine {
   motors: MachineMotor[]; joints: MachineJoint[]; links: Link[]; says: string[]
   linkable: { ref: string; kind: Link['kind']; name: string }[]
   lights: { ref: string; name: string; color: string; bright: number }[]
+  /** What a machine on wheels drives over. */
+  floor: FloorOut | null
   code: string | null; controls: Control[]; problems: string[]; assumptions: string[]
 }
 interface Started { session_id: string; channels: string[]; motion: string[]; dt: number; displays: Display[]; unfinished: string[]; machine: Machine }
@@ -125,6 +129,7 @@ export function linkText(link: Link): string {
   if (link.kind === 'switch') return `pressed when ${link.joint_id} is ${link.pressed} ${at(link.at)}`
   if (link.kind === 'knob') return `turned by ${link.joint_id}, from ${at(link.at_zero)} to ${at(link.at_full)}`
   if (link.kind === 'distance') return `measures how far ${link.joint_id} is from ${at(link.at_zero)}`
+  if (link.kind === 'sight') return `sees walls and boxes from ${link.instance_id}`
   if (link.kind === 'angle') return `measures the angle of ${link.joint_id}`
   return `at ${at(link.at_centre)} with pulses of ${at(link.centre)}`
 }
