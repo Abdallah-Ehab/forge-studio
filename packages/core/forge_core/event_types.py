@@ -140,6 +140,9 @@ class SimStarted(Model):
     kind: SimKind
     title: str = ""
     circuit: Circuit | None = Field(default=None, description="What is simulated, if it isn't the design")
+    floor: dict[str, Any] | None = Field(
+        default=None, description="What a machine on wheels drives over, as machine_get gives it"
+    )
 
 
 class SimProgress(Model):

@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from forge_core.errors import ValidationFailed
+from forge_core.errors import Conflict, ValidationFailed
 from forge_core.schemas import BoundingBox, Circuit, Inertia, Part, PinRef
 from forge_core.store import Workspace
 from forge_core.units import QuantityVec3, q
@@ -14,7 +14,7 @@ from forge_electronics.circuit import add_component
 from forge_electronics.reference import wire
 from forge_parts import get_part
 from forge_tools import ToolContext, call_tool, livecode
-from forge_tools.driving import CONE, Floor, Ground, Slab, _from_corner, _from_slab, ground_of, hull
+from forge_tools.driving import CONE, Floor, Ground, Slab, _from_corner, _from_slab, course, ground_of, hull
 
 RADIUS, HALF = 30.0, 60.0  # mm
 
@@ -291,6 +291,45 @@ def test_a_line_sensor_needs_a_floor_right_below_it(car: Car) -> None:
     assert not made["problems"]
     names = [c["id"] for c in made["controls"]]
     assert "U4.darkness" not in names and "U4.threshold" in names
+
+
+def test_a_smooth_line_goes_through_its_places() -> None:
+    square = [(0.0, 0.0), (0.1, 0.0), (0.1, 0.1), (0.0, 0.1)]
+    assert course(square, False, False) == square
+    assert course(square, False, True) == [*square, square[0]]
+    ring = course(square, True, True)
+    # Each side is 100 mm, so it gets 5 steps. The same numbers are in the page's track.test.ts.
+    assert len(ring) == 21 and ring[0] == ring[-1] == (0, 0)
+    assert ring[5] == pytest.approx((0.1, 0)) and ring[10] == pytest.approx((0.1, 0.1))
+    assert ring[1] == pytest.approx((0.0152, -0.008)) and ring[2] == pytest.approx((0.0376, -0.012))
+    bow = course(square[:3], True, False)
+    assert (
+        len(bow) == 11 and bow[-1] == pytest.approx((0.1, 0.1)) and bow[1] == pytest.approx((0.0152, -0.0016))
+    )
+
+
+def test_nobody_loses_the_floor_of_somebody_else(car: Car) -> None:
+    empty = car("machine_get")
+    assert empty["floor_revision"] == "none" and empty["floor"] is None
+    first = car.floor()
+    with pytest.raises(Conflict, match="has changed"):
+        car("machine_floor", floor=first["floor"]["floor"], revision="none")
+    moved = first["floor"]["floor"] | {"room": {"width": mm(900), "depth": mm(800)}}
+    second = car("machine_floor", floor=moved, revision=first["floor_revision"])
+    assert second["floor_revision"] != first["floor_revision"]
+    with pytest.raises(Conflict):
+        car("machine_floor", floor=None, revision=first["floor_revision"])
+    assert car("machine_get")["floor"]["floor"]["room"]["width"] == mm(900)
+
+
+def test_a_recording_keeps_the_floor_it_was_made_on(car: Car) -> None:
+    car.floor(boxes=[{"id": "crate", "x": mm(300), "y": mm(0), "width": mm(100), "depth": mm(200)}])
+    run = car.run(0.1)["run"]["id"]
+    car.floor()
+    [event] = [e for e in car.store.events.of_type("sim.started") if e.data["run_id"] == run]
+    assert [b["id"] for b in event.data["floor"]["floor"]["boxes"]] == ["crate"] and event.data["floor"][
+        "works"
+    ]
 
 
 def test_the_way_out_of_a_box() -> None:

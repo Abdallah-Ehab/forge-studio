@@ -18,7 +18,7 @@ from math import degrees, isfinite, pi, radians
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from forge_core.errors import ForgeError, NotFound, ValidationFailed
+from forge_core.errors import Conflict, ForgeError, NotFound, ValidationFailed
 from forge_core.event_types import SimFrameBatch, SimStarted
 from forge_core.files import write_text_atomic
 from forge_core.schemas import (
@@ -529,12 +529,16 @@ def machine_of(
             eyes[link.ref] = eye_of(assembly, link.ref, link.instance_id, link.point, link.direction)
             continue
         works.remove(link)
-        problems.append(f"{link.ref} has nothing to look at; give the machine a floor with machine_floor")
+        problems.append(
+            f"{link.ref} has nothing to look at until the machine stands on a floor (machine_floor)"
+        )
     spots = dict[Ref, Eye]()
     for link in [x for x in works if isinstance(x, LineLink)]:
         if ground is None:
             works.remove(link)
-            problems.append(f"{link.ref} has nothing to look at; give the machine a floor with machine_floor")
+            problems.append(
+                f"{link.ref} has nothing to look at until the machine stands on a floor (machine_floor)"
+            )
             continue
         spots[link.ref] = spot = spot_of(assembly, link.ref, link.instance_id, link.point)
         high = ground.above(spot) * 1000
@@ -836,6 +840,7 @@ class Linkable(Model):
     ref: Ref
     kind: Kind
     name: str
+    component_id: Id
 
 
 class Light(Model):
@@ -880,6 +885,13 @@ class MachineOut(Model):
     problems: list[str] = Field(description="What isn't simulated, by name and with the reason")
     assumptions: list[str]
     floor: FloorOut | None = Field(default=None, description="For a machine on wheels")
+    floor_revision: str = Field(
+        description="Of the floor in the project. Give it to machine_floor, so that nobody else's change is lost"
+    )
+
+
+def _floor_revision(floor: Floor | None) -> str:
+    return content_hash([floor])[:16] if floor else "none"
 
 
 def _floor_out(floor: Floor | None, ground: Ground | None) -> FloorOut | None:
@@ -960,7 +972,7 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
         links=machine.links,
         says=[_link_words(link) for link in machine.links],
         linkable=[
-            Linkable(ref=c.ref, kind=kind, name=part.name)
+            Linkable(ref=c.ref, kind=kind, name=part.name, component_id=c.component_id)
             for c in machine.circuit.components
             for part in [get_part(c.component_id)]
             if (kind := _linkable(part))
@@ -980,7 +992,8 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
         ],
         problems=machine.problems,
         assumptions=machine.assumptions,
-        floor=_floor_out(load_links(store).floor, machine.ground),
+        floor=_floor_out(floor := load_links(store).floor, machine.ground),
+        floor_revision=_floor_revision(floor),
     )  # fmt: skip
 
 
@@ -1019,6 +1032,11 @@ def machine_link(ctx: ToolContext, inp: LinkIn) -> MachineOut:
 
 class FloorIn(Model):
     floor: Floor | None = Field(description="In place of the floor before. null takes the floor away")
+    revision: str | None = Field(
+        default=None,
+        description="The floor_revision of machine_get that this is based on. Then it is refused if somebody "
+        "has changed the floor since",
+    )
 
 
 @tool(name="machine_floor", title="Put the machine on a floor", read_only=True, destructive=False)
@@ -1032,6 +1050,9 @@ def machine_floor(ctx: ToolContext, inp: FloorIn) -> MachineOut:
     store, bench = ctx.project, current_bench(ctx.project)
     with store.lock("machine"):
         kept = load_links(store)
+        now = _floor_revision(kept.floor)
+        if inp.revision is not None and inp.revision != now:
+            raise Conflict("the floor has changed since it was read", {"revision": now})
         if inp.floor:
             assembly = store.load_assembly()
             parts = assembly_parts(store, assembly)
@@ -1399,7 +1420,11 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     np.savez_compressed(path, time=axis, names=[*engine.names, *channels], values=kept.T)
     run.results_ref = store.relative(path)
     store.save_run(run)
-    ctx.emit("sim.started", SimStarted(run_id=run.id, kind=run.kind, title=run.title, circuit=bench.circuit))
+    stands = _floor_out(machine.ground.floor, machine.ground) if machine.ground else None
+    ctx.emit("sim.started", SimStarted(
+        run_id=run.id, kind=run.kind, title=run.title, circuit=bench.circuit,
+        floor=stands.model_dump(mode="json") if stands else None,
+    ))  # fmt: skip
     for batch in _frames(run.id, [*engine.names, *channels], kept):
         ctx.emit("sim.frame_batch", batch)
     ctx.emit("sim.completed", run)

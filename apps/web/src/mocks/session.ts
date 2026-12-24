@@ -116,7 +116,7 @@ function spice(s: Script, id: string, title: string, cap: number): boolean {
   const sim = simulateCircuit(id, cap)
   const railOk = sim.minRail >= 4.75
   s.tool('spice_run', 'Run circuit simulation', { analysis: 'transient', stop: Q(200, 'ms') }, (x) => {
-    x.push('sim.started', { run_id: id, kind: 'spice_tran', title, circuit: null }, 200)
+    x.push('sim.started', { run_id: id, kind: 'spice_tran', title, circuit: null, floor: null }, 200)
     sim.batches.forEach((b, i) => {
       x.push('sim.frame_batch', b, 160)
       x.push('sim.progress', { run_id: id, call_id: null, fraction: (i + 1) / sim.batches.length, message: 'Transient analysis' }, 20)
@@ -174,7 +174,7 @@ function motion(s: Script, id: string, title: string, ratio: number): void {
   const ok = sim.stallAt === null
   const deg = Number(((sim.maxTilt * 180) / Math.PI).toFixed(1))
   s.tool('mjsim_run_scenario', 'Run motion simulation', { scenario: 'Full pan and tilt sweep' }, (x) => {
-    x.push('sim.started', { run_id: id, kind: 'mujoco', title, circuit: null }, 200)
+    x.push('sim.started', { run_id: id, kind: 'mujoco', title, circuit: null, floor: null }, 200)
     sim.batches.forEach((b, i) => {
       x.push('sim.frame_batch', b, 200)
       x.push('sim.progress', { run_id: id, call_id: null, fraction: (i + 1) / sim.batches.length, message: 'Rigid-body simulation' }, 20)

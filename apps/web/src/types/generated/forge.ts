@@ -701,6 +701,8 @@ export interface SimStarted {
   title: string;
   /** What is simulated, if it isn't the design */
   circuit: Circuit | null;
+  /** What a machine on wheels drives over, as machine_get gives it */
+  floor: Record<string, unknown> | null;
 }
 
 export interface SpiceModel {
