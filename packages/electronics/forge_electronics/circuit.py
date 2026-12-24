@@ -32,11 +32,24 @@ _PREFIX = {
     ComponentCategory.CONNECTOR: "J",
     ComponentCategory.PASSIVE: "R",
 }
+# Parts whose usual letters are not those of their category.
+_USUAL = {
+    "battery-": "BT",
+    "buzzer-": "BZ",
+    "relay-": "K",
+    "photoresistor-": "R",
+    "thermistor-": "R",
+    "kingbright-wp154a4": "D",
+    "led-strip-": "D",
+}
 _GROUND_NAME = re.compile(r"(?:[ADP]?GND|VSS|0)", re.IGNORECASE)
 
 
 def ref_prefix(part: Component) -> str:
     """Customary designator letter(s) for a part."""
+    for name, letters in _USUAL.items():
+        if part.id.startswith(name):
+            return letters
     if part.spice and part.spice.kind == "primitive":
         return part.spice.name[0]
     if part.category is ComponentCategory.POWER and "regulator_type" in part.params:

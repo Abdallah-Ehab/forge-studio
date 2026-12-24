@@ -51,3 +51,15 @@ def test_disconnect_and_remove_clean_up() -> None:
     assert "IN" not in {n.name for n in c.nets}
     assert c.rails == []
     Circuit.model_validate(c.model_dump())
+
+
+@pytest.mark.parametrize(
+    ("part_id", "ref"),
+    [
+        ("buzzer-passive-cem-1203", "BZ1"), ("relay-songle-srd-05vdc", "K1"), ("battery-9v-block", "BT1"),
+        ("photoresistor-gl5528", "R1"), ("kingbright-wp154a4", "D1"), ("lcd-1602-i2c", "DS1"),
+        ("kingbright-wp7113id", "D1"), ("ams1117-5.0", "U1"),
+    ],
+)  # fmt: skip
+def test_new_parts_get_the_letters_that_people_know(part_id: str, ref: str) -> None:
+    assert add_component(Circuit(), part_id).ref == ref
