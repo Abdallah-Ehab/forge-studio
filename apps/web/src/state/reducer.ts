@@ -10,6 +10,7 @@ export type FeedItem = { key: string; seq: number; ts: string } & (
       kind: 'tool'; callId: string; name: string; title: string; args: Record<string, unknown>
       status: 'running' | 'ok' | 'error'; by: 'agent' | 'user' | 'system'
       seconds?: number; error?: ErrorInfo; progress?: number; note?: string
+      waited?: boolean // it waited for the user, and nothing came
     }
   | { kind: 'stage'; from: Stage; to: Stage; reason: string }
   | { kind: 'gate'; gate: Gate; proposalId: string; title: string }
@@ -78,6 +79,12 @@ const placeholderRun = (d: EventPayloads['sim.started'], ts: string): SimRun => 
   created_at: ts, completed_at: null,
 })
 
+/** Whether a call only waited for the user, and they did nothing yet. */
+function nothingYet(name: string, result: unknown): boolean {
+  const r = (result ?? {}) as { waiting?: boolean; messages?: unknown[] }
+  return name === 'message_list' ? r.messages?.length === 0 : (name === 'decision_wait' || name === 'question_wait') && r.waiting === true
+}
+
 /** Overlaps in the output of `assembly_check_interference`, or null when it holds none we can read. */
 export function readInterference(result: unknown): Interference[] | null {
   const list = (result as { report?: { interferences?: unknown } } | null)?.report?.interferences
@@ -133,15 +140,20 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       }
       case 'agent.thinking_summary': s.feed.push({ ...base, kind: 'thinking', text: e.data.text }); break
       case 'agent.status': s.agent = e.data.state; break
-      case 'agent.tool_call':
+      case 'agent.tool_call': {
+        // An agent that waits for the user asks again and again. That stays one line, without the earlier tries.
+        const last = s.feed.at(-1)
+        if (last?.kind === 'tool' && last.waited && last.name === e.data.name && last.by === e.actor) s.feed.pop()
         s.feed.push({
           ...base, kind: 'tool', callId: e.data.call_id, name: e.data.name, title: e.data.title || e.data.name,
           args: e.data.args, status: 'running', by: e.actor,
         })
         break
+      }
       case 'agent.tool_result': {
         patchTool(e.data.call_id, {
           status: e.data.ok ? 'ok' : 'error', seconds: e.data.duration_s, error: e.data.error ?? undefined,
+          waited: e.data.ok && nothingYet(e.data.name, e.data.result),
         })
         if (e.data.ok && e.data.name === 'assembly_check_interference') {
           s.interference = readInterference(e.data.result) ?? []

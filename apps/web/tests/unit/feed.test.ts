@@ -18,3 +18,17 @@ it('does so for a simulation too, whose card is already below the call', () => {
 it('leaves a call that has already finished above the heading', () => {
   expect(kinds([call(1, 'a'), result(2, 'a'), stage(3)])).toEqual(['tool ok', 'stage'])
 })
+
+const wait = (seq: number, result: object, args = {}) => [
+  event(seq, 'agent.tool_call', { call_id: `w${seq}`, name: 'decision_wait', title: 'Wait for decision', args }),
+  event(seq + 1, 'agent.tool_result', { call_id: `w${seq}`, name: 'decision_wait', ok: true, duration_s: 50, result, truncated: false }),
+]
+it('shows an agent that keeps waiting as one line', () => {
+  const again = [...wait(1, { waiting: true }), ...wait(3, { waiting: true }), wait(5, {})[0]!]
+  expect(kinds(again)).toEqual(['tool running'])
+  expect(kinds([...again.slice(0, 4), ...wait(5, { waiting: false })])).toEqual(['tool ok'])
+})
+it('keeps waits apart when something happened in between', () => {
+  expect(kinds([...wait(1, { waiting: true }), event(3, 'user.message', { text: 'Hello' }), ...wait(4, { waiting: true })])).toEqual(['tool ok', 'user', 'tool ok'])
+  expect(kinds([...wait(1, { waiting: false }), ...wait(3, { waiting: true })])).toEqual(['tool ok', 'tool ok'])
+})
