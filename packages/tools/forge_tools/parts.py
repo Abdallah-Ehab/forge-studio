@@ -2,8 +2,8 @@
 
 from typing import Annotated, Literal, Self
 
-from forge_core.errors import ValidationFailed
-from forge_core.schemas import Component, ComponentCategory, Id, Model, Params, Pin, PinId
+from forge_core.errors import Conflict, ValidationFailed
+from forge_core.schemas import Component, ComponentCategory, Gate, Id, Model, Params, Pin, PinId
 from forge_core.units import Current, Voltage
 from forge_parts import ParamConstraint, get_part, other_words, search_parts
 from forge_parts.own import is_own, like, module, remove_own, save_own
@@ -107,6 +107,21 @@ class OwnModule(Model):
     description: str = Field(default="", max_length=300)
 
 
+def _not_approved(ctx: ToolContext, part_id: str) -> None:
+    """Refuse to change a part under an approved circuit, because the user approved it with these numbers."""
+    used = []
+    for project in ctx.workspace.list():
+        if Gate.G2 in project.approved_gates:
+            circuit = ctx.workspace.open(project.id).load_circuit()
+            if any(c.component_id == part_id for c in circuit.components):
+                used.append(project.name)
+    if used:
+        raise Conflict(
+            f"this part is in the approved circuit of {', '.join(used)}. Save it under another name, or let "
+            "the user reopen that circuit first"
+        )
+
+
 class SaveOwnIn(Model):
     name: Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[^\n\r]+$")]
     like: Id | None = Field(default=None, description="A part of the library that works the same way")
@@ -170,6 +185,8 @@ def parts_save_own(ctx: ToolContext, inp: SaveOwnIn) -> PartsGetOut:
     part.source_urls = [s for s in inp.sources if s.startswith(("http://", "https://"))]
     told = [s for s in inp.sources if s not in part.source_urls]
     part.notes.append(f"Its numbers come from: {'; '.join(told + part.source_urls) or 'nobody said where'}.")
+    if inp.replace:
+        _not_approved(ctx, part.id)
     return PartsGetOut(part=save_own(part, inp.replace))
 
 
@@ -191,5 +208,6 @@ class RemoveOwnOut(Model):
 def parts_remove_own(ctx: ToolContext, inp: RemoveOwnIn) -> RemoveOwnOut:
     """Remove one of the user's own parts. Circuits that use it can't be simulated any more until it is added
     again under the same name, so ask first. Library parts can't be removed."""
+    _not_approved(ctx, inp.part_id)
     remove_own(inp.part_id)
     return RemoveOwnOut(removed=inp.part_id)

@@ -15,6 +15,7 @@ from forge_core.schemas import Circuit, Gate, Model, Part, Ref, RelPath, content
 from forge_core.store import ProjectStore
 from forge_core.units import Quantity
 from forge_core.workflow import has_gate
+from forge_electronics.bench import keep_controls
 from forge_electronics.breadboard import HOLES, BreadboardPlan
 from forge_mechanical.assembly import pose
 from forge_mechanical.fastening import Fastening
@@ -24,6 +25,7 @@ from pydantic import Field
 
 from forge_tools.bench import shown_circuit
 from forge_tools.breadboards import breadboard_for, section
+from forge_tools.electronics import is_current
 from forge_tools.fastenings import load_fastenings
 from forge_tools.firmware import BOARDS, sketches
 from forge_tools.mechanical import assembly_parts, mechanical_design_hash, part_shape
@@ -308,8 +310,12 @@ def _first_test(circuit: Circuit, moving: bool, code: bool) -> list[str]:
 
 def _verdicts(store: ProjectStore, circuit: Circuit) -> list[Verdict]:
     """What Forge found out about the design as it is now. Older results don't count."""
-    current = {circuit.design_hash(), mechanical_design_hash(store)}
-    runs = [r for r in store.list_runs() if r.status == "completed" and r.design_hash in current]
+    moving = mechanical_design_hash(store)
+    runs = [
+        r
+        for r in store.list_runs()
+        if r.status == "completed" and (r.design_hash == moving or is_current(r, circuit))
+    ]
     found: dict[str, bool] = {}
     for run in sorted(runs, key=lambda r: r.created_at):
         by_need: dict[str, bool] = {}
@@ -402,6 +408,9 @@ def page(store: ProjectStore, guide: Guide) -> str:
 def make_guide(ctx: ToolContext, circuit: Circuit) -> Guide:
     store = ctx.project
     project, parts = store.load_project(), current_parts(store)
+    # Where somebody left the switches and knobs of the draft doesn't make it another design.
+    design, settled = store.load_circuit(), circuit.model_copy(deep=True)
+    keep_controls(settled, design)
     if not circuit.components and not parts:
         raise ValidationFailed("there is nothing to build yet")
     last = next((g for g in reversed(Gate) if has_gate(store, g)), Gate.G1)
@@ -423,7 +432,7 @@ def make_guide(ctx: ToolContext, circuit: Circuit) -> Guide:
     return Guide(
         title=project.name,
         description=project.description.split("\n\nTry this:")[0],
-        final=last in project.approved_gates and circuit.design_hash() == store.load_circuit().design_hash(),
+        final=last in project.approved_gates and settled.design_hash() == design.design_hash(),
         buy=buy,
         print=made,
         wires=wires(circuit),
@@ -431,7 +440,7 @@ def make_guide(ctx: ToolContext, circuit: Circuit) -> Guide:
         steps=_assembly_steps(ctx, bool(circuit.components)),
         code=code,
         first_test=_first_test(circuit, moving, bool(code)),
-        verdicts=_verdicts(store, circuit),
+        verdicts=_verdicts(store, settled),
         file=store.relative(target),
     )
 

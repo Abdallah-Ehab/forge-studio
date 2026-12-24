@@ -49,6 +49,7 @@ from forge_electronics.simulation import (
 )
 from forge_electronics.validation import CircuitIssue, ValidationReport, validate_circuit
 from forge_parts import get_part
+from forge_parts.own import is_own
 from pydantic import Field
 
 from forge_tools.boards import export_project
@@ -305,6 +306,10 @@ def _describe(analysis: Analysis) -> Params:
     return settings
 
 
+OWN_PARTS = "own_parts"
+"""Where a run records the state of the user's own parts."""
+
+
 def requirement_key(id: str) -> str:
     """Where a run records the requirement it checked. Shared with the G4 evidence."""
     return f"requirement({id})"
@@ -314,6 +319,20 @@ def requirement_hash(r: Requirement) -> str:
     """Changes with anything that affects what counts as meeting the requirement. The text is included because
     it is all that defines a requirement without a numeric target."""
     return content_hash([r.text, r.metric, r.comparator, r.target, r.tolerance, r.priority])
+
+
+def own_parts_hash(circuit: Circuit) -> str | None:
+    """Changes with the user's own parts in the circuit, whose numbers can change while the circuit stays the
+    same. None if there are none."""
+    own = sorted({c.component_id for c in circuit.components if is_own(c.component_id)})
+    return content_hash([get_part(i) for i in own]) if own else None
+
+
+def is_current(run: SimRun, circuit: Circuit) -> bool:
+    """Whether a run shows what this circuit does now, with the parts as they are now."""
+    return run.design_hash == circuit.design_hash() and run.parameters.get(OWN_PARTS) == own_parts_hash(
+        circuit
+    )
 
 
 def structural_problems(issues: list[CircuitIssue]) -> list[str]:
@@ -348,7 +367,7 @@ def spice_run(ctx: ToolContext, inp: SpiceRunIn) -> SpiceRunOut:
         title=inp.title,
         inputs_hash=content_hash([netlist.text, analysis, inp.measurements, requirements]),
         design_hash=circuit.design_hash(),
-        parameters=_describe(analysis),
+        parameters=_describe(analysis) | ({OWN_PARTS: own} if (own := own_parts_hash(circuit)) else {}),
         status="running",
         assumptions=[*netlist.assumptions, *check_assumptions(analysis)],
     )
@@ -441,7 +460,7 @@ def spice_get_results(ctx: ToolContext, inp: SpiceResultsIn) -> SpiceResultsOut:
     run = store.load_run(inp.run_id)
     if run.kind not in _SPICE:
         raise ValidationFailed(f"{run.id} is a {run.kind} run, not a circuit simulation")
-    stale = run.design_hash != store.load_circuit().design_hash()
+    stale = not is_current(run, store.load_circuit())
     if run.results_ref is None:
         return SpiceResultsOut(run=run, stale=stale, statistics=[], traces=[])
     axis, channels = load_waveforms(store.resolve(run.results_ref))
@@ -531,11 +550,12 @@ def circuit_evidence(store: ProjectStore, proposal: Proposal, runs: list[SimRun]
     if not circuit.components:
         return ["the circuit is empty"]
     problems = [i.message for i in validate_circuit(circuit).issues if i.severity == "error"]
-    design = circuit.design_hash()
     spice = [r for r in runs if r.kind in _SPICE]
-    current = [r for r in spice if r.design_hash == design]
-    if stale := [r.id for r in spice if r.design_hash != design]:
-        problems.append(f"the circuit has changed since {', '.join(stale)}; simulate it again")
+    current = [r for r in spice if is_current(r, circuit)]
+    if stale := [r.id for r in spice if r not in current]:
+        problems.append(
+            f"the circuit or one of its parts has changed since {', '.join(stale)}; simulate it again"
+        )
     if current and all(r.kind is SimKind.SPICE_AC for r in current):
         problems.append("a frequency sweep checks no ratings; add an operating point or transient run")
     for requirement in store.load_requirements():
