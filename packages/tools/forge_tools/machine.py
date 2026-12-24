@@ -342,6 +342,12 @@ def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link],
             "in the library. Without pulses for 0.1 s it lets go "
             "and turns freely, where a real one still has some friction"
         )
+        if param(instance, part, "resting_current") is None:
+            notes.append(
+                f"{instance.ref}: the library has no current at rest, so it always draws its running current"
+            )
+        else:
+            notes.append(f"{instance.ref}: its current rises evenly with its speed and with its torque")
     elif kind.startswith("stepper"):
         notes.append(
             f"{instance.ref}: steps, lost steps and the current in its windings are simulated. Friction and "
@@ -945,6 +951,13 @@ def _joint_facts(engine: MachineEngine, motion: Any, marks: Any) -> list[JointFa
     return out
 
 
+def _current_of(drive: Drive, names: list[str]) -> str:
+    """The channel with the current that a motor takes. For a stepper, that of its first winding."""
+    pin = {"hobby_servo": "VCC", "stepper_bipolar": "A+", "stepper_unipolar": "A"}.get(drive.kind)
+    channel = f"I({drive.motor.ref}.{pin})"
+    return channel if channel in names else f"I({drive.motor.ref})"
+
+
 def _motor_facts(engine: MachineEngine, motion: Any, samples: Any) -> list[MotorFacts]:
     out = []
     joints, state = engine.machine.joints, engine.live.shafts
@@ -953,8 +966,7 @@ def _motor_facts(engine: MachineEngine, motion: Any, samples: Any) -> list[Motor
     for n, d in enumerate(engine.machine.drives):
         ref = d.motor.ref
         part = get_part(find_component(engine.circuit, ref).component_id)
-        pin = {"hobby_servo": "VCC", "stepper_bipolar": "A+", "stepper_unipolar": "A"}.get(d.kind)
-        channel = f"I({ref}.{pin})" if f"I({ref}.{pin})" in names else f"I({ref})"
+        channel = _current_of(d, names)
         amps = np.abs(samples[:rows, names.index(channel)])
         joint = engine.where[d.actuator.joint_id]
         speed = np.abs(motion[:rows, len(joints.joints) + joint]) * d.motor.ratio
@@ -1107,7 +1119,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
         *machine.assumptions,
         *engine.live.netlist.assumptions,
     ]
-    channels = [f"I({d.motor.ref})" for d in machine.drives]
+    channels = [_current_of(d, engine.live.channels) for d in machine.drives]
     wide = min(len(motion), len(samples))
     kept = np.column_stack(
         [motion[:wide], *(samples[:wide, engine.live.channels.index(c)] for c in channels)]

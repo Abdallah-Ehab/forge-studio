@@ -273,7 +273,10 @@ def shaft_job(builder: Builder, motor: ShaftMotor) -> dict[str, Any]:
         measured = quantity(instance, part, "torque_voltage", "V") or number("rated_voltage")
         if not turning:
             raise ValidationFailed(f"{ref} ({part.id}) has no speed in the library")
+        run, most = number("running_current"), number("stall_current")
+        rest = quantity(instance, part, "resting_current", "A")
         return job | {
+            "rest": (rest - run) / (most - run) if rest is not None and most > run else 0.0,
             "kind": "servo", "stall": number("stall_torque"), "speed": turning, "volts": measured,
             "pulses": motor.pulses, "angles": motor.angles, "signal": node("SIG"), "plus": node("VCC"),
             "minus": node("GND"), "load": builder.driven[ref][0],

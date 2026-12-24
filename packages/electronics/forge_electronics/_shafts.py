@@ -136,6 +136,9 @@ class Servo:
         self.signal, self.plus, self.minus = job["signal"], job["plus"], job["minus"]
         self.feels = [self.signal, self.plus, self.minus]
         self.level: str = job["load"]  # the source that tells the circuit how hard it works
+        self.rest: float = job.get("rest", 0.0)
+        """What the source says at rest without a load. The model takes the running current at 0 and the stall
+        current at 1, so this is below 0."""
         self.high_since: float | None = None
         self.heard: float | None = None
         self.width: float | None = None
@@ -143,7 +146,9 @@ class Servo:
         self.electric = 0.0
 
     def emf(self, source: int, angle: float, speed: float) -> float:
-        return min(1.0, abs(self.torque) / self.stall)
+        share = min(1.0, abs(self.torque) / self.stall)
+        turning = min(1.0, abs(speed) * self.ratio / self.fastest)
+        return share + (1 - share) * (1 - turning) * self.rest
 
     def longest(self, inverse: float, speed: float) -> float:
         return _LONGEST_S

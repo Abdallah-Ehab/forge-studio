@@ -378,6 +378,20 @@ def test_a_servo_goes_where_its_pulses_say_as_fast_as_it_can(
     assert any("pulses of 1472 us" in a for a in out["assumptions"])
 
 
+@pytest.mark.parametrize("part_id", ["towerpro-mg996r", "towerpro-sg90"])
+def test_a_servo_that_only_holds_its_place_takes_little(bench: Bench, part_id: str) -> None:
+    c = servo_circuit()
+    next(x for x in c.components if x.ref == "M1").component_id = part_id
+    bench.circuit(c)
+    arm(bench, "hobby_servo", part_id, 0)
+    turn = [{"at": qty(0.3, "s"), "changes": [change("U1.D9", pulses(1472 + 45 * 10.31))]}]
+    out = bench("machine_run", length=qty(1, "s"), before=[change("U1.D9", pulses(1472))], moments=turn)
+    amps = np.abs(kept(bench, out, "I(M1.VCC)"))
+    assert amps[-20:].mean() == pytest.approx(0.010, abs=0.003)
+    assert amps.max() > 0.1  # while it turns
+    assert any("its current rises evenly" in a for a in out["assumptions"])
+
+
 @needs_compiler
 def test_a_servo_driver_turns_a_joint(bench: Bench) -> None:
     c = servo_circuit()

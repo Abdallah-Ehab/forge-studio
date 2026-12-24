@@ -170,6 +170,7 @@
     supply_voltage_max: !q 7.2 V
     rated_voltage: !q 6 V
     torque_voltage: !q 4.8 V
+    resting_current: !q 10 mA
     running_current: !q 0.9 A
     stall_current: !q 2.5 A
     stall_torque: !q 9.4 kgf*cm
@@ -187,9 +188,12 @@
   verification: verified
   source_urls:
     - https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2017/kmv48_rp625/kmv48_rp625/kmv48_rp625/MG996RTowerPro.pdf
+    - https://www.thingbits.in/products/mg996r-standard-metal-gear-servo-motor
+    - https://seengreat.com/wiki/111/sg-mg-996r
   notes:
     - "Read in a university-hosted copy of the datasheet. Torque and speed (0.17 s per 60 degrees) are at 4.8 V; currents are at 6 V. Clones vary."
     - "Travel is 120 degrees (+/-60), not 180."
+    - "resting_current is from two sellers, not from the maker: ThingBits lists 10 mA and Seengreat 3 to 5 mA. It holds without a load; only runs of the whole machine use it."
     - "load_fraction sets the simulated current: 0 is running unloaded, 1 (the default) is stalled, the worst case."
     - "Assumed: the servo is a current load proportional to supply voltage; its position loop isn't simulated."
 
@@ -206,6 +210,7 @@
     speed: !q 600 deg/s
     travel: !q 180 deg
     mass: !q 9 g
+    resting_current: !q 10 mA
     running_current: !q 0.25 A
     stall_current: !q 0.75 A
     load_fraction: 1.0
@@ -220,6 +225,7 @@
   notes:
     - "Unverified: the maker gives no currents, and sold servos differ a lot. Forge uses the high end: 0.25 A moving (Proto Supplies measured 0.1 to 0.25 A) and 0.75 A stalled (York University quotes 0.5 to 0.75 A from a data sheet of a generic SG90; Proto Supplies measured 0.36 A). Set running_current and stall_current on the instance if you measured yours."
     - "Sources disagree on torque: some list 1.2 kg*cm. Travel is from the second source."
+    - "resting_current is from Proto Supplies, which lists about 10 mA. It holds without a load; only runs of the whole machine use it."
     - "load_fraction sets the simulated current: 0 is running unloaded, 1 (the default) is stalled, the worst case."
     - "Assumed: the servo is a current load proportional to supply voltage; its position loop isn't simulated."
 
