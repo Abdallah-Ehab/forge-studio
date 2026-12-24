@@ -11,8 +11,9 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from forge_core.errors import SimFailed
 from forge_core.schemas import Circuit, Component, ComponentInstance, Model, Pin
@@ -44,7 +45,7 @@ class ErcReport(Model):
     violations: list[ErcViolation] = Field(default_factory=list)
 
 
-def _quote(text: str) -> str:
+def quoted(text: str) -> str:
     text = " ".join(text.split()).replace("\\", "\\\\").replace('"', '\\"')
     return f'"{text}"'
 
@@ -58,7 +59,7 @@ def _xy(x: float, y: float) -> str:
     return f"{_n(x * _MM)} {_n(y * _MM)}"
 
 
-def _pads(pins: list[Pin]) -> dict[str, str]:
+def pad_numbers(pins: list[Pin]) -> dict[str, str]:
     """Pin numbers: footprint pads if every pin has its own, else pin ids."""
     pads = [p.footprint_pad for p in pins]
     if all(pads) and len(set(pads)) == len(pads):
@@ -114,7 +115,7 @@ def _library_symbol(c: ComponentInstance, part: Component, qualified: bool) -> s
     s, name = symbol(c), _symbol_name(c)
     flip = -1 if name.endswith("-mirrored") else 1
     shapes, start = _body(s.kind, s)
-    pads = _pads(c.pins)
+    pads = pad_numbers(c.pins)
     pins = []
     for pin in c.pins:
         x, y = s.pins[pin.id]
@@ -123,24 +124,24 @@ def _library_symbol(c: ComponentInstance, part: Component, qualified: bool) -> s
         kind = _PIN_TYPES.get(pin.kind, pin.kind)
         pins.append(
             f"(pin {kind} line (at {_xy(abs(x) * side, -y)} {180 if side > 0 else 0}) (length {length})"
-            f" (name {_quote(pin.id)} {_FONT})) (number {_quote(pads[pin.id])} {_FONT})))"
+            f" (name {quoted(pin.id)} {_FONT})) (number {quoted(pads[pin.id])} {_FONT})))"
         )
     small = s.kind != "chip"
     hide = " (hide yes)" if small else ""
     full = f"{_LIBRARY}:{name}" if qualified else name
     return "\n".join(
         [
-            f"(symbol {_quote(full)} (pin_numbers (hide yes))"
+            f"(symbol {quoted(full)} (pin_numbers (hide yes))"
             f" (pin_names (offset 0.5){hide})"
             " (exclude_from_sim no) (in_bom yes) (on_board yes)",
-            f'(property "Reference" {_quote(_prefix(c.ref))}'
+            f'(property "Reference" {quoted(_prefix(c.ref))}'
             f" (at 0 {_n((s.height / 2 + 1) * _MM)} 0) {_FONT}))",
-            f'(property "Value" {_quote(part.name)} (at 0 {_n(-(s.height / 2 + 1) * _MM)} 0) {_FONT}))',
+            f'(property "Value" {quoted(part.name)} (at 0 {_n(-(s.height / 2 + 1) * _MM)} 0) {_FONT}))',
             f'(property "Footprint" "" (at 0 0 0) {_FONT} (hide yes)))',
-            f'(property "Datasheet" {_quote(part.datasheet_url or "")} (at 0 0 0) {_FONT} (hide yes)))',
-            f'(property "Description" {_quote(part.description)} (at 0 0 0) {_FONT} (hide yes)))',
-            f"(symbol {_quote(name + '_0_1')} {' '.join(shapes)})",
-            f"(symbol {_quote(name + '_1_1')}",
+            f'(property "Datasheet" {quoted(part.datasheet_url or "")} (at 0 0 0) {_FONT} (hide yes)))',
+            f'(property "Description" {quoted(part.description)} (at 0 0 0) {_FONT} (hide yes)))',
+            f"(symbol {quoted(name + '_0_1')} {' '.join(shapes)})",
+            f"(symbol {quoted(name + '_1_1')}",
             *pins,
             ") (embedded_fonts no))",
         ]
@@ -150,7 +151,7 @@ def _library_symbol(c: ComponentInstance, part: Component, qualified: bool) -> s
 def _flag_symbol(qualified: bool) -> str:
     name = f"{_LIBRARY}:PWR_FLAG" if qualified else "PWR_FLAG"
     return (
-        f"(symbol {_quote(name)} (power) (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes))"
+        f"(symbol {quoted(name)} (power) (pin_numbers (hide yes)) (pin_names (offset 0) (hide yes))"
         " (exclude_from_sim no) (in_bom no) (on_board yes)\n"
         f'(property "Reference" "#FLG" (at 0 2.54 0) {_FONT} (hide yes)))\n'
         f'(property "Value" "PWR_FLAG" (at 0 3.81 0) {_FONT}))\n'
@@ -167,7 +168,18 @@ def _prefix(ref: str) -> str:
     return ref.rstrip("0123456789") or "U"
 
 
-def _value(c: ComponentInstance, part: Component) -> str:
+def part_fields(part: Component) -> dict[str, str]:
+    """What KiCad should know about a part, the same in the schematic and on the board."""
+    return {
+        "Datasheet": part.datasheet_url or "",
+        "Description": part.description,
+        "Manufacturer": part.manufacturer or "",
+        "MPN": part.mpn or "",
+        "Forge part": part.id,
+    }
+
+
+def value_text(c: ComponentInstance, part: Component) -> str:
     value = c.value if c.value is not None else part.params.get("value")
     return str(value) if isinstance(value, Quantity | str | int | float) else part.name
 
@@ -175,8 +187,14 @@ def _value(c: ComponentInstance, part: Component) -> str:
 # --- Schematic ------------------------------------------------------------------------------------
 
 
+def stable_id(name: str, *key: str) -> str:
+    """The same circuit always gives the same file, and the board can point at the schematic's symbols."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "/".join(["forge-kicad", name, *key])))
+
+
 class _Sheet:
-    def __init__(self, circuit: Circuit, name: str) -> None:
+    def __init__(self, circuit: Circuit, name: str, footprints: Mapping[str, str]) -> None:
+        self.footprints = footprints
         self.circuit = circuit.model_copy(deep=True)
         arrange(self.circuit)
         for c in self.circuit.components:  # labels need more room than the web app's wires
@@ -195,8 +213,7 @@ class _Sheet:
         self.bottom = max((b.y1 for b in boxes), default=0) + self.dy
 
     def id(self, *key: str) -> str:
-        """The same circuit always gives the same file."""
-        return str(uuid.uuid5(uuid.NAMESPACE_URL, "/".join(["forge-kicad", self.name, *key])))
+        return stable_id(self.name, *key)
 
     def draw(self) -> None:
         nets = {(p.ref, p.pin): n for n in self.circuit.nets for p in n.pins}
@@ -213,7 +230,7 @@ class _Sheet:
                     self.label(net.name, x, y, self.outward(c, pin.id), f"{c.ref}.{pin.id}")
                 elif part.category == "mcu" or pin.kind not in ("input", "power_in", "ground"):
                     self.items.append(
-                        f"(no_connect (at {_xy(x, y)}) (uuid {_quote(self.id('nc', c.ref, pin.id))}))"
+                        f"(no_connect (at {_xy(x, y)}) (uuid {quoted(self.id('nc', c.ref, pin.id))}))"
                     )
         self.flags()
 
@@ -236,9 +253,9 @@ class _Sheet:
         }[out]
         self.items += [
             f"(wire (pts (xy {_xy(x, y)}) (xy {_xy(*end)})) (stroke (width 0) (type default))"
-            f" (uuid {_quote(self.id('wire', key))}))",
-            f"(label {_quote(net)} (at {_xy(*end)} {angle}) {_FONT} (justify {side} bottom))"
-            f" (uuid {_quote(self.id('label', key))}))",
+            f" (uuid {quoted(self.id('wire', key))}))",
+            f"(label {quoted(net)} (at {_xy(*end)} {angle}) {_FONT} (justify {side} bottom))"
+            f" (uuid {quoted(self.id('label', key))}))",
         ]
 
     def symbol_block(self, lib: str, ref: str, value: str, at: tuple[float, float, int], **more: str) -> str:
@@ -252,25 +269,25 @@ class _Sheet:
         turn = angle if angle in (90, 270) else 0  # text turns with its symbol, so turn it back
         justify = " (justify right)" if beside else ""  # upside down, so right means left
         text = [
-            f'(property "Reference" {_quote(ref)} (at {_xy(rx, ry)} {turn}) {_FONT}{justify}'
+            f'(property "Reference" {quoted(ref)} (at {_xy(rx, ry)} {turn}) {_FONT}{justify}'
             f"{hidden if ref.startswith('#') else ''}))",
-            f'(property "Value" {_quote(value)} (at {_xy(vx, vy)} {turn}) {_FONT}{justify}))',
+            f'(property "Value" {quoted(value)} (at {_xy(vx, vy)} {turn}) {_FONT}{justify}))',
         ]
         text += [
-            f"(property {_quote(k.replace('_', ' '))} {_quote(v)} (at {_xy(x, y)} 0) {_FONT}{hidden}))"
+            f"(property {quoted(k.replace('_', ' '))} {quoted(v)} (at {_xy(x, y)} 0) {_FONT}{hidden}))"
             for k, v in more.items()
         ]
-        pins = [f"(pin {_quote(p)} (uuid {_quote(self.id('pin', ref, p))}))" for p in pads]
+        pins = [f"(pin {quoted(p)} (uuid {quoted(self.id('pin', ref, p))}))" for p in pads]
         return "\n".join(
             [
-                f"(symbol (lib_id {_quote(f'{_LIBRARY}:{lib}')}) (at {_xy(x, y)} {angle}) (unit 1)"
+                f"(symbol (lib_id {quoted(f'{_LIBRARY}:{lib}')}) (at {_xy(x, y)} {angle}) (unit 1)"
                 " (exclude_from_sim no)"
                 f" (in_bom {'no' if ref.startswith('#') else 'yes'}) (on_board yes) (dnp no)"
-                f" (uuid {_quote(self.id('symbol', ref))})",
+                f" (uuid {quoted(self.id('symbol', ref))})",
                 *text,
                 *pins,
-                f"(instances (project {_quote(self.name)} (path {_quote('/' + self.root)}"
-                f" (reference {_quote(ref)}) (unit 1)))))",
+                f"(instances (project {quoted(self.name)} (path {quoted('/' + self.root)}"
+                f" (reference {quoted(ref)}) (unit 1)))))",
             ]
         )
 
@@ -284,17 +301,13 @@ class _Sheet:
             self.symbol_block(
                 _symbol_name(c),
                 c.ref,
-                _value(c, part),
+                value_text(c, part),
                 at,
                 beside="yes" if upright else "",
                 up=str((box.y1 - box.y0) / 2),
-                pads="\n".join(_pads(c.pins).values()),
-                Footprint=part.footprint or "",
-                Datasheet=part.datasheet_url or "",
-                Description=part.description,
-                Manufacturer=part.manufacturer or "",
-                MPN=part.mpn or "",
-                Forge_part=part.id,
+                pads="\n".join(pad_numbers(c.pins).values()),
+                Footprint=self.footprints.get(c.ref) or part.footprint or "",
+                **part_fields(part),
             )
         )
 
@@ -322,7 +335,7 @@ class _Sheet:
         width, height = (self.right + 8) * _MM, (self.bottom + 16) * _MM  # the title block is at the bottom
         for name, (w, h) in _PAPERS.items():
             if width <= w and height <= h:
-                return _quote(name)
+                return quoted(name)
         return f'"User" {_n(width)} {_n(height)}'
 
     def text(self) -> str:
@@ -330,8 +343,8 @@ class _Sheet:
         return "\n".join(
             [
                 f'(kicad_sch (version {_VERSION}) (generator "forge") (generator_version "9.0")',
-                f"(uuid {_quote(self.root)}) (paper {self.paper()})",
-                f'(title_block (title {_quote(self.name)}) (comment 1 "Generated by Forge"))',
+                f"(uuid {quoted(self.root)}) (paper {self.paper()})",
+                f'(title_block (title {quoted(self.name)}) (comment 1 "Generated by Forge"))',
                 "(lib_symbols",
                 *(self.symbols[k][0] for k in sorted(self.symbols)),
                 ")",
@@ -347,17 +360,26 @@ class _Sheet:
         return "\n".join([head, *(self.symbols[k][1] for k in sorted(self.symbols)), ")", ""])
 
 
-def export_kicad(circuit: Circuit, folder: Path, name: str) -> list[Path]:
-    """Write a KiCad project: schematic, project file and symbol library. The schematic comes first."""
+def export_kicad(
+    circuit: Circuit,
+    folder: Path,
+    name: str,
+    footprints: Mapping[str, str] | None = None,
+    settings: Mapping[str, Any] | None = None,
+) -> list[Path]:
+    """Write a KiCad project: schematic, project file and symbol library. The schematic comes first.
+    `footprints` (by ref) and `settings` of the project file belong to a board."""
     folder.mkdir(parents=True, exist_ok=True)
-    sheet = _Sheet(circuit, name)
+    sheet = _Sheet(circuit, name, footprints or {})
     table = (
         f'(sym_lib_table (version 7) (lib (name "{_LIBRARY}") (type "KiCad")'
         f' (uri "${{KIPRJMOD}}/{_LIBRARY}.kicad_sym") (options "") (descr "Symbols drawn by Forge")))\n'
     )
     files = {
         f"{name}.kicad_sch": sheet.text(),
-        f"{name}.kicad_pro": json.dumps({"meta": {"filename": f"{name}.kicad_pro", "version": 3}}, indent=2)
+        f"{name}.kicad_pro": json.dumps(
+            {"meta": {"filename": f"{name}.kicad_pro", "version": 3}, **(settings or {})}, indent=2
+        )
         + "\n",
         f"{_LIBRARY}.kicad_sym": sheet.library(),
         "sym-lib-table": table,
