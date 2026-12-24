@@ -167,6 +167,120 @@ def test_what_does_not_fit_stays_beside() -> None:
     assert "SOIC-8" in why("as5600").how
 
 
+OUT = {"VCC": "U1.VCC", "GND": "U1.GND"}
+KIT = {  # each part: how it looks, its wires, and words that its step must have
+    "photoresistor-gl5528": ("photocell", {"VCC": "U1.1", "A": "U1.2 R1.2"}, "either way round"),
+    "thermistor-ntc-10k": ("thermistor", {"VCC": "U1.1", "A": "U1.2 R1.2"}, "either way round"),
+    "tilt-switch-generic": ("tilt", {"A": "U1.1 R1.2", "GND": "U1.2"}, "either way round"),
+    "buzzer-passive-cem-1203": ("buzzer", {"A": "R1.2 U1.+", "GND": "U1.-"}, "with plus (+) in"),
+    "buzzer-active-tmb12a05": ("buzzer", {"A": "R1.2 U1.+", "GND": "U1.-"}, "with plus (+) in"),
+    "kingbright-wp154a4": ("rgb_led", {"A": "R1.2 U1.R", "GND": "U1.K"}, "longest leg is K"),
+    "ir-receiver-tsop38238": (
+        "ir_receiver", {"VCC": "U1.VS", "GND": "U1.GND", "A": "U1.OUT R1.2"}, "round lens points to row",
+    ),
+    "slide-switch-generic": (
+        "slide_switch", {"VCC": "U1.NO", "GND": "U1.NC", "A": "U1.COM R1.2"}, "COM is the one in the middle",
+    ),
+    "seven-segment-sc56-11ewa": ("digit", {"A": "R1.2 U1.A", "GND": "U1.CC"}, "dot at the lower right"),
+    "at24c32": ("chip", {**OUT, "A": "U1.SCL R1.2"}, "notch on the"),
+    "tmp36": ("transistor", {"VCC": "U1.VS", "GND": "U1.GND", "A": "U1.OUT R1.2"}, "flat side twice"),
+    "ds18b20": ("transistor", {"VCC": "U1.VDD", "GND": "U1.GND", "A": "U1.DQ R1.2"}, "flat side points to"),
+    "pn2222a": ("transistor", {"A": "R1.2 U1.B", "GND": "U1.E"}, "flat side points to"),
+    "irlb8721": ("power_transistor", {"A": "R1.2 U1.G", "GND": "U1.S"}, "metal back points to"),
+    "hc-sr04": ("upright", {**OUT, "A": "U1.TRIG R1.2"}, "round eyes look away"),
+    "dht22-am2302": ("upright", {**OUT, "A": "U1.DATA R1.2"}, "slots looks away"),
+    "dht11-module-generic": ("upright", {**OUT, "A": "U1.DATA R1.2"}, "differ between makers"),
+    "mpu6050-gy-521": ("row_module", {**OUT, "A": "U1.SCL R1.2"}, "soldered on first"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("part_id", list(KIT))
+def test_parts_of_starter_kits_push_in(part_id: str) -> None:
+    form, nets, words = KIT[part_id]
+    circuit = single(part_id, {k: v for k, v in nets.items() if k != "VCC"})
+    if "VCC" in nets:
+        wire(circuit, {"VCC": nets["VCC"]})
+    plan = make_plan(circuit)
+    right(plan, circuit)
+    part = next(p for p in plan.parts if p.ref == "U1")
+    assert part.form == form and part.component_id == part_id
+    step = next(s for s in plan.steps if s.refs == ["U1"] and s.kind == "part")
+    assert words in " ".join(step.text)
+    assert 'data-ref="U1"' in draw(plan)
+
+    # With any two of its legs swapped, the check must complain, except for parts without a direction.
+    if form in ("photocell", "thermistor", "tilt"):
+        return
+    legs = [leg for leg in part.legs if leg.net]
+    one, two = next((a, b) for a in legs for b in legs if a.net != b.net)
+    one.hole, two.hole = two.hole, one.hole
+    assert not compare(plan, circuit).ok
+
+
+def places(part_id: str) -> dict[str, tuple[int, int]]:
+    """Column and line of each leg, from its leftmost one."""
+    form, nets, _ = KIT[part_id]
+    circuit = single(part_id, {k: v for k, v in nets.items() if k != "VCC"})
+    part = next(p for p in make_plan(circuit).parts if p.ref == "U1")
+    at = {leg.pad: (int(leg.hole.name[1:]), "abcdefghij".index(leg.hole.name[0])) for leg in part.legs}
+    left = min(x for x, _ in at.values())
+    return {pad: (x - left, y) for pad, (x, y) in at.items()}
+
+
+def test_a_digit_can_be_read() -> None:
+    at = places("seven-segment-sc56-11ewa")
+    # Pin 1 is at the lower left and pin 10 above it, as in its data sheet.
+    assert [at[str(n)][0] for n in range(1, 11)] == [0, 1, 2, 3, 4, 4, 3, 2, 1, 0]
+    assert at["1"][1] <= 4 and at["10"][1] >= 5
+
+
+def test_a_buzzer_leaves_holes_free() -> None:
+    at = places("buzzer-passive-cem-1203")
+    assert {y for _, y in at.values()} == {4, 5} and at["1"][0] == at["2"][0]
+
+
+@pytest.mark.parametrize(
+    ("part_id", "pins"),
+    [
+        ("hc-sr04", ["GND", "ECHO", "TRIG", "VCC"]),
+        ("dht22-am2302", ["GND", "NC", "DATA", "VCC"]),
+        ("mpu6050-gy-521", ["VCC", "GND", "SCL", "SDA", "XDA", "XCL", "AD0", "INT"]),
+    ],
+)
+def test_a_module_with_one_row_of_pins(part_id: str, pins: list[str]) -> None:
+    """A standing sensor looks away over row j, so from above its pins come from right to left."""
+    circuit = single(part_id, {"GND": "U1.GND"})
+    part = next(p for p in make_plan(circuit).parts if p.ref == "U1")
+    legs = sorted(part.legs, key=lambda leg: int(leg.hole.name[1:]))
+    assert [leg.pin for leg in legs] == pins and {leg.hole.name[0] for leg in legs} == {"j"}
+    # It never hangs over the ends, where the cables come in.
+    assert part.body[0] >= -0.71 and part.body[2] <= COLUMNS["half"] + 1.71
+
+
+def test_the_check_finds_a_wire_below_a_sensor() -> None:
+    circuit = single("hc-sr04", {"GND": "U1.GND"})
+    plan = make_plan(circuit)
+    sensor = next(p for p in plan.parts if p.ref == "U1")
+    column = min(int(leg.hole.name[1:]) for leg in sensor.legs) - 3
+    end = next(end for w in plan.wires for end in (w.a, w.b) if end.hole)
+    end.hole = HoleAt(name=f"j{column}")
+    assert any("U1 covers j" in m for m in compare(plan, circuit).mistakes)
+
+
+def test_parts_that_stay_beside_say_why() -> None:
+    words = {
+        "relay-songle-srd-05vdc": "too thick", "relay-module-5v-1ch": "screw terminals",
+        "pir-hc-sr501": "look into the room", "joystick-ky-023": "sideways",
+        "rotary-encoder-ky-040": "sideways", "tm1637-4-digit": "sideways", "lcd-1602-i2c": "sideways",
+        "keypad-4x4": "flat cable",
+        "ws2812b-ring-12": "flat contacts", "led-strip-12v-5050-white": "flat contacts",
+        "battery-9v-block": "power supply", "reed-switch-generic": "glass",
+    }  # fmt: skip
+    for part_id, word in words.items():
+        found = shape_for(add_component(Circuit(), part_id))
+        assert isinstance(found, PartBeside) and word in found.why, part_id
+
+
 def test_adapters_are_named_in_the_warnings() -> None:
     circuit = single("as5600", {"VCC": "U1.VDD5V", "GND": "U1.GND", "OUT": "U1.OUT R1.2"})
     plan = make_plan(circuit)
@@ -273,9 +387,9 @@ def test_the_check_finds_shorts() -> None:
     a, k = led.legs[1].hole.name, led.legs[0].hole.name
     extra = _wire(plan, "GND").model_copy(deep=True)
     assert extra.a.hole and extra.b.hole
-    free = [r for r in "abde" if f"{r}{a[1:]}" not in used_holes(plan)]
+    free = [r for r in "ae" if f"{r}{a[1:]}" not in used_holes(plan)]
     extra.a.hole = HoleAt(name=f"{free[0]}{a[1:]}")
-    extra.b.hole = HoleAt(name=f"{[r for r in 'bde' if f'{r}{k[1:]}' not in used_holes(plan)][0]}{k[1:]}")
+    extra.b.hole = HoleAt(name=f"{[r for r in 'ae' if f'{r}{k[1:]}' not in used_holes(plan)][0]}{k[1:]}")
     plan.wires.append(extra)
     report = compare(plan, circuit)
     assert not report.ok and any("D1" in s for s in report.shorts)

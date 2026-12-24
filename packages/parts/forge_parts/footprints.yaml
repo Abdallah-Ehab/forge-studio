@@ -575,7 +575,9 @@ parts:
 
 # What a solderless breadboard needs to know besides the footprints.
 # `modules`: small boards with one row of pins, that push straight into the holes: their size in mm, and at which
-# edge the pins are when you look at them from above with the first pin of `wires` on the left.
+# edge the pins are when you look at them from above with the first pin of `wires` on the left. `stands` is for one
+# that stands upright on its pins, with its front at the far side: its size is then the width and the thickness.
+# `behind` is how far it reaches past its pins on the other side; 2.54 mm if it isn't given.
 # `beside`: parts that stay next to the breadboard although their pins would fit, and why.
 breadboard:
   modules:
@@ -592,5 +594,44 @@ breadboard:
       pins_at: top
       sources: []
       note: The size and the order of the pins differ between makers. Go by the names printed on your module.
+    mpu6050-gy-521:
+      size: [20.26, 15.56]
+      pins_at: bottom
+      behind: 1.5
+      sources:
+        - https://components101.com/sensors/mpu6050-module
+        - https://protosupplies.com/product/mpu-6050-gy-521-3-axis-accel-gryo-sensor-module/
+    hc-sr04:
+      size: [45, 15]
+      pins_at: top
+      stands: true
+      behind: 2  # assumed from the photo in the data sheet, which gives only the size
+      sources: [https://cdn.sparkfun.com/datasheets/Sensors/Proximity/HCSR04.pdf]
+    dht22-am2302:
+      size: [15.4, 7.8]
+      pins_at: top
+      stands: true
+      behind: 2.5
+      sources:
+        - https://cdn.sparkfun.com/assets/f/7/d/9/c/DHT22.pdf
+        - https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Sensor.pretty/ASAIR_AM2302_P2.54mm_Vertical.kicad_mod
+    dht11-module-generic:
+      size: [16, 8]
+      pins_at: top
+      stands: true
+      sources: []
+      note: The size and the order of the pins differ between makers. Go by the names printed on your module.
   beside:
+    pir-hc-sr501: It has to look into the room, and its pins are below it. Connect it with wires that have a socket at one end.
+    joystick-ky-023: Its pins usually point sideways, and you push its stick. Connect it with wires that have a socket at one end.
+    rotary-encoder-ky-040: Its pins usually point sideways, and you turn its knob. Connect it with wires that have a socket at one end.
+    tm1637-4-digit: Its pins usually point sideways or to the back, so connect it with wires that have a socket at one end.
+    lcd-1602-i2c: The pins of its I2C board usually point sideways, so connect it with wires that have a socket at one end.
+    keypad-4x4: It has a flat cable that ends in a row of sockets. Push ordinary jumper wires into them.
+    ws2812b-strip-8: It has flat contacts instead of pins. Solder stiff wires to them, or buy it with wires.
+    ws2812b-ring-12: It has flat contacts instead of pins. Solder stiff wires to them, or buy it with wires.
+    led-strip-12v-5050-white: It has flat contacts instead of pins. Solder stiff wires to them, or buy it with wires.
+    relay-module-5v-1ch: It has screw terminals for what it switches. Connect its small pins with wires that have a socket at one end.
+    reed-switch-generic: It belongs next to the magnet, and its glass breaks easily when you bend the legs. Connect it with longer wires.
+    omron-ss-5gl: It has flat contacts for solder instead of thin legs. Solder wires to them.
     led-matrix-max7219-8x8-generic: Its pins point sideways, so connect it with wires that have a socket at one end.

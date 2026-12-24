@@ -9,10 +9,13 @@ from forge_parts.footprints import row_module
 from forge_electronics.board import SAFE_VOLTS as DEADLY_VOLTS
 from forge_electronics.board import Board, NetNeed, motor_amps, net_needs, nets_of
 from forge_electronics.breadboard import (
+    BOARD_STEP,
     HOLES,
     MOST_AMPS,
+    RAIL_Y,
     SAFE_AMPS,
     SAFE_VOLTS,
+    TILT_SOURCE,
     BoardSize,
     BreadboardPlan,
     BuildStep,
@@ -35,7 +38,10 @@ from forge_electronics.kicad import value_text
 SIGNAL_COLORS: tuple[WireColor, ...] = ("yellow", "green", "blue", "white", "purple", "grey", "brown")
 _FIRST = ("module", "chip", "row_module")
 _FLAT = ("resistor", "diode")
-_BY_HEIGHT = ("disc", "button", "transistor", "trimmer", "led", "can", "power_transistor")
+_BY_HEIGHT = (
+    "thermistor", "disc", "photocell", "button", "slide_switch", "transistor", "ir_receiver", "digit",
+    "trimmer", "led", "rgb_led", "buzzer", "can", "tilt", "power_transistor", "upright",
+)  # fmt: skip
 GENERAL = [
     "Work with the power off, and pull the USB plug too.",
     "In the middle, the five holes a to e with the same number are connected, and so are f to j. Nothing "
@@ -88,6 +94,14 @@ def _parts(circuit: Circuit, layout: Layout) -> list[PartOnBreadboard]:
     return out
 
 
+def part_sources(plan: BreadboardPlan) -> list[str]:
+    """Where the sizes and the pin orders of its small modules come from."""
+    found = [url for p in plan.parts if (m := row_module(p.component_id)) for url in m.sources]
+    if any(p.form == "tilt" for p in plan.parts):
+        found.append(TILT_SOURCE)
+    return list(dict.fromkeys(found))
+
+
 # --- Steps ----------------------------------------------------------------------------------------
 
 
@@ -121,10 +135,61 @@ def _part_text(p: PartOnBreadboard) -> list[str]:
                 "Never the other way round: it can burst. Check that the voltage printed on it is higher "
                 "than that of your supply.",
             ]
-        case "disc":
+        case "disc" | "thermistor" | "photocell":
             return [
                 f"One leg in {p.legs[0].hole.text}, the other in {p.legs[1].hole.text}, either way round."
             ]
+        case "tilt":
+            return [
+                f"One leg in {p.legs[0].hole.text}, the other in {p.legs[1].hole.text}, either way round.",
+                "It stands upright. Tilt the whole breadboard to try it.",
+            ]
+        case "buzzer":
+            return [
+                f"Put it over the gap, with plus (+) in {_leg(p, '+')} and minus (-) in {_leg(p, '-')}.",
+                "Look for the + printed on it. The plus leg is often the longer one.",
+                "Its legs may be a little closer together than the holes. Bend them apart carefully.",
+            ]
+        case "rgb_led":
+            return [
+                f"The longest leg is K (minus), in {_leg(p, 'K')}. The single leg next to it is R, in "
+                f"{_leg(p, 'R')}. On its other side come B in {_leg(p, 'B')} and G in {_leg(p, 'G')}.",
+                "Spread the four legs a little. If green and blue are the wrong way round later, yours has "
+                "them swapped: swap their two wires.",
+            ]
+        case "ir_receiver":
+            return [
+                f"The round lens points to {side[p.turned]}. Then its legs are: {', '.join(at)}.",
+                "Others that look the same can have their legs in another order. Compare them with the data "
+                "sheet of yours.",
+            ]
+        case "slide_switch":
+            return [
+                f"Its legs: {', '.join(at)}. COM is the one in the middle.",
+                "If it switches the wrong way round, turn it around. If its legs don't fit the holes, yours "
+                "has another distance between them: solder short wires to it.",
+            ]
+        case "digit":
+            first = next(leg for leg in p.legs if leg.pad == "1")
+            return [
+                f"Put it over the gap so that you can read it, with the dot at the lower right. Pin 1 "
+                f"({first.pin}) is at the lower left and goes in {first.hole.text}.",
+                f"The lower legs: {', '.join(at[:5])}. The upper legs: {', '.join(at[5:][::-1])}.",
+            ]
+        case "upright":
+            module = row_module(p.component_id)
+            front = (
+                "The two round eyes look" if p.component_id == "hc-sr04" else "The side with the slots looks"
+            )
+            text = [
+                f"It stands on its pins in row j, seen from left to right: {', '.join(at)}.",
+                f"{front} away from the breadboard, over its edge.",
+            ]
+            if module and not module.sources:
+                text.append(module.note)
+            if p.body[3] - RAIL_Y["+j"] > -(p.legs[0].hole.board - 1) * BOARD_STEP:
+                text.append("It hides holes of the rails in front of it, so the plan doesn't use those.")
+            return text
         case "button":
             legs = ", ".join(leg.hole.text for leg in p.legs)
             return [
@@ -133,7 +198,10 @@ def _part_text(p: PartOnBreadboard) -> list[str]:
                 "connects the left pair with the right pair.",
             ]
         case "transistor":
-            return [f"The flat side points to {side[p.turned]}. Then its legs are: {', '.join(at)}."]
+            text = [f"The flat side points to {side[p.turned]}. Then its legs are: {', '.join(at)}."]
+            if get_part(p.component_id).category == "sensor":
+                text.append("Check the flat side twice. The wrong way round it gets hot and can break.")
+            return text
         case "power_transistor":
             return [
                 f"The metal back points to {side[not p.turned]}. Then its legs are: {', '.join(at)}.",
@@ -148,6 +216,10 @@ def _part_text(p: PartOnBreadboard) -> list[str]:
             ]
             if module and not module.sources:
                 text.append(module.note)
+            if p.component_id == "mpu6050-gy-521":
+                text.append(
+                    "Its row of pins usually has to be soldered on first, with the chip on the upper side."
+                )
             text.append("It hides holes of the rails below it, so the plan doesn't use those.")
             return text
         case "chip":
@@ -307,7 +379,7 @@ def _notes(circuit: Circuit, plan: BreadboardPlan) -> list[str]:
             )
     if plan.boards > 1:
         out.append("You need two breadboards, one above the other. The lower one is board 2.")
-    loose = [b for b in plan.beside if b.component_id.startswith(("esp32", "led-matrix"))]
+    loose = [b for b in plan.beside if b.pins and "a socket at one end" in b.why + b.how]
     if loose:
         out.append(
             f"For {', '.join(b.ref for b in loose)} you need jumper wires with a socket at one end and a pin "

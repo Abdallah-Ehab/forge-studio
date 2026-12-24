@@ -25,7 +25,7 @@ from forge_electronics.breadboard import (
 from forge_electronics.breadboard_check import BreadboardReport, compare
 from forge_electronics.breadboard_draw import draw
 from forge_electronics.breadboard_place import NoRoom
-from forge_electronics.breadboard_steps import board_name, make_plan, too_dangerous
+from forge_electronics.breadboard_steps import board_name, make_plan, part_sources, too_dangerous
 from forge_electronics.sketch import differences
 from pydantic import Field
 
@@ -107,6 +107,7 @@ def _describe(store: ProjectStore, saved: Saved | None, drawing: bool) -> Breadb
         board=board_name(saved.plan),
         plan=saved.plan,
         check=compare(saved.plan, saved.circuit),
+        sources=[*SOURCES, *part_sources(saved.plan)],
         drawing=draw(saved.plan) if drawing else None,
     )
 

@@ -55,7 +55,8 @@ WireColor = Literal[
 ]  # fmt: skip
 Form = Literal[
     "chip", "module", "row_module", "resistor", "diode", "disc", "can", "led", "button", "transistor",
-    "power_transistor", "trimmer",
+    "power_transistor", "trimmer", "thermistor", "photocell", "buzzer", "tilt", "rgb_led", "ir_receiver",
+    "slide_switch", "digit", "upright",
 ]  # fmt: skip
 
 
@@ -263,7 +264,8 @@ def _columns(size: BoardSize, boards: int, limit: int) -> Iterator[tuple[int, in
 
 class _Rigid(Shape):
     """Pins at fixed places: chips, modules, transistors, buttons and trimmers. `rows` are the rows in which
-    its lowest pins may be. It can stand as on its drawing after a quarter turn, or turned around."""
+    its lowest pins may be. It can stand as on its drawing after a quarter turn, or turned around, except
+    for digits, which must be readable."""
 
     def __init__(
         self, item: ComponentInstance, form: Form, footprint: Footprint, rows: str, quarter: bool
@@ -271,7 +273,7 @@ class _Rigid(Shape):
         super().__init__(item, form, footprint)
         self.ways: list[tuple[list[tuple[str, str | None, float, float]], Box, bool]] = []
         usb = next((t for t in footprint.labels if t.text.startswith("USB")), None)
-        for turned in (False, True):
+        for turned in (False, True) if form != "digit" else (False,):
             sign = -1 if turned else 1
 
             def move(x: float, y: float, sign: int = sign) -> tuple[float, float]:
@@ -283,6 +285,8 @@ class _Rigid(Shape):
                 continue  # the cable has to come in from the left
             at = [(p.number, p.pin, *move(p.x, p.y)) for p in footprint.pads]
             x0, y0 = min(p[2] for p in at), min(p[3] for p in at)
+            # Legs that are a little closer together than the holes are bent apart around the middle.
+            x0 -= sum(round(p[2] - x0) - (p[2] - x0) for p in at) / len(at)
             one, two = move(*footprint.body[:2]), move(*footprint.body[2:])
             body = (
                 min(one[0], two[0]) - x0, min(one[1], two[1]) - y0,
@@ -318,17 +322,19 @@ class _Rigid(Shape):
 
 
 class _RowModule(Shape):
-    """A small board with its pins in row j. The rest of it hangs over the edge of the breadboard."""
+    """A small board with its pins in row j. The rest of it hangs over the edge of the breadboard. One that
+    stands upright looks away from the breadboard."""
 
     def __init__(self, item: ComponentInstance) -> None:
-        super().__init__(item, "row_module", None)
         found = row_module(item.component_id)
         assert found is not None
+        super().__init__(item, "upright" if found.stands else "row_module", None)
         self.turned = found.pins_at == "top"
         self.pins = [(str(n + 1), pin) for n, pin in enumerate(found.pins)]
         if self.turned:
             self.pins.reverse()
         self.width, self.depth = found.size[0] / PITCH, found.size[1] / PITCH
+        self.behind = found.behind / PITCH
 
     def seats(self, size: BoardSize, boards: int, limit: int) -> Iterator[Seat]:
         count = len(self.pins)
@@ -337,12 +343,11 @@ class _RowModule(Shape):
                 continue
             legs = tuple((n, pin, Hole(board, "j", column + i)) for i, (n, pin) in enumerate(self.pins))
             x, y = position(legs[0][2], size)
-            middle = x + (count - 1) / 2
-            yield Seat(
-                legs,
-                (middle - self.width / 2, y - 1, middle + self.width / 2, y - 1 + self.depth),
-                self.turned,
-            )
+            left = x + (count - 1) / 2 - self.width / 2
+            back = y - self.behind
+            # Beside the board there are the cables.
+            over = max(0.0, -0.7 - left) + max(0.0, left + self.width - COLUMNS[size] - 1.7)
+            yield Seat(legs, (left, back, left + self.width, back + self.depth), self.turned, odd=4 * over)
 
 
 @dataclass(frozen=True)
@@ -365,6 +370,15 @@ _BENDABLE = {
     "can-8": _Reach("can", (1, 2), 8.0, 8.0, rails=True),
     "can-10": _Reach("can", (2, 1), 10.0, 10.0, rails=True),
     "led-5": _Reach("led", (1,), 5.8, 5.8),
+    "photocell-5": _Reach("photocell", (1, 2), 5.16, 4.2),
+    "buzzer-12-6.5": _Reach("buzzer", (), 12.0, 12.0, across=True),
+    "buzzer-12-7.6": _Reach("buzzer", (), 12.0, 12.0, across=True),
+}
+# Parts that look different from others with the same footprint, or have none of their own.
+TILT_SOURCE = "https://learn.adafruit.com/tilt-sensor?view=all"
+_SPECIAL = {
+    "thermistor-ntc-10k": _Reach("thermistor", (2, 1, 3), 5.0, 2.5, rail=True),
+    "tilt-switch-generic": _Reach("tilt", (1, 2), 4.0, 4.0),  # its size is from TILT_SOURCE
 }
 
 
@@ -398,7 +412,9 @@ class _TwoLegs(Shape):
         leads = min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)
         # The name of a part over the gap stands to its right, in the gap, and that of a lying one above it.
         label = None
-        if a.column == b.column and not b.is_rail:
+        if self.form == "buzzer":
+            pass  # on its top
+        elif a.column == b.column and not b.is_rail:
             label = cx, cy - 0.6, cx + 2.2, cy + 0.6
         elif self.reach.across and not b.is_rail:
             label = cx - 1.2, cy + 0.5, cx + 1.2, cy + 1.2
@@ -406,13 +422,14 @@ class _TwoLegs(Shape):
 
     def _pairs(self, board: int, column: int, size: BoardSize) -> Iterator[tuple[Hole, Hole]]:
         r = self.reach
-        rows = "cdbeahgifj" if r.form != "led" and r.form != "can" else "cdbhgi"
+        rows = "cdbeahgifj" if r.form not in ("led", "can", "photocell", "tilt") else "cdbhgi"
         for span in r.spans:
             if column + span <= COLUMNS[size]:
                 for row in rows:
                     yield Hole(board, row, column), Hole(board, row, column + span)
         if r.across:
-            for low, high in ("ef", "df", "eg", "dg"):
+            # A buzzer in the middle leaves the outer rows free. Elsewhere it would hide whole strips.
+            for low, high in ("ef",) if r.form == "buzzer" else ("ef", "df", "eg", "dg"):
                 yield Hole(board, high, column), Hole(board, low, column)
         if column in rail_columns(size):
             if r.rail:
@@ -475,6 +492,8 @@ def shape_for(item: ComponentInstance) -> Shape | PartBeside:
         return beside("Its pins don't fit the holes.", "Ordinary jumper wires fit into its sockets.")
     footprint_id = default_footprint(item)
     footprint = get_footprint(part.id, footprint_id) if footprint_id else None
+    if footprint and part.id in _SPECIAL:
+        return _TwoLegs(item, footprint, _SPECIAL[part.id])
     if footprint is None or footprint.for_wires:
         return beside("It doesn't fit the holes.", "Connect wires to its contacts.")
     if all(p.drill == 0 for p in footprint.pads):
@@ -497,6 +516,14 @@ def shape_for(item: ComponentInstance) -> Shape | PartBeside:
         return _Rigid(item, "transistor", footprint, "cdbhgi", False)
     if footprint.id == "to-220":
         return _Rigid(item, "power_transistor", footprint, "cbdhgi", False)
+    if footprint.id == "led-5-rgb":
+        return _Rigid(item, "rgb_led", footprint, "cdbhgi", False)
+    if footprint.id == "ir-receiver":
+        return _Rigid(item, "ir_receiver", footprint, "cdbhgi", False)
+    if footprint.id == "slide-switch-2.54":
+        return _Rigid(item, "slide_switch", footprint, "cdbhgi", False)
+    if footprint.id == "digit-0.56in":
+        return _Rigid(item, "digit", footprint, _free_sides(15.24), False)
     if footprint.id == "trimmer-3296w":
         return _Rigid(item, "trimmer", footprint, "cdbhgi", False)
     if footprint.id == "button-6":
@@ -523,6 +550,7 @@ def is_thick(item: ComponentInstance) -> bool:
     footprint = get_footprint(item.component_id, footprint_id) if footprint_id else None
     return (
         footprint is not None
+        and not footprint.for_wires
         and not footprint.id.startswith("module")
         and footprint.id != "button-6"
         and max(p.drill for p in footprint.pads) > THICK

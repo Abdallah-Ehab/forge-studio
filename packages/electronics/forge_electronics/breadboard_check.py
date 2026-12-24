@@ -11,7 +11,7 @@ from forge_core.schemas import Circuit, Model
 from forge_parts.footprints import footprint_choices, get_footprint, row_module
 from pydantic import Field
 
-from forge_electronics.breadboard import BreadboardPlan, HoleAt, PartOnBreadboard
+from forge_electronics.breadboard import BOARD_STEP, BreadboardPlan, HoleAt, PartOnBreadboard
 
 _NAME = re.compile(r"([a-j])([1-9]\d?)")
 # Its own table of the holes, so that a mistake in the planner's doesn't go unseen.
@@ -19,7 +19,17 @@ _COLUMNS = {"half": 30, "full": 63}
 _LINES = {row: y for row, y in zip("abcdefghij", (0, 1, 2, 3, 4, 7, 8, 9, 10, 11), strict=True)}
 _RAIL_LINES = {("-", "a"): -2.6, ("+", "a"): -3.6, ("+", "j"): 13.6, ("-", "j"): 14.6}
 _STEP = 2.54
-_SOFT = {"resistor": (7, 13), "diode": (7, 13), "disc": (2, 8), "can": (2, 6), "led": (2, 3)}  # mm
+_SOFT = {
+    "resistor": (7, 13),
+    "diode": (7, 13),
+    "disc": (2, 8),
+    "can": (2, 6),
+    "led": (2, 3),
+    "thermistor": (2, 13),
+    "photocell": (2, 6),
+    "buzzer": (6, 8.5),
+    "tilt": (2, 6),
+}  # mm
 
 
 class BreadboardReport(Model):
@@ -72,6 +82,8 @@ def _shape_mistake(part: PartOnBreadboard, size: str) -> str | None:
         pins = module.pins if module.pins_at == "bottom" else module.pins[::-1]
         order = [leg.pin for leg in sorted(part.legs, key=lambda leg: known[leg.pad])]
         xs = sorted(x for x, _ in known.values())
+        if {leg.hole.name[0] for leg in part.legs} != {"j"}:
+            return f"{part.ref} covers the holes beside its pins"
         straight = len({y for _, y in known.values()}) == 1 and xs[-1] - xs[0] == len(xs) - 1
         return None if order == pins and straight else f"the pins of {part.ref} aren't in their order"
     shapes = [get_footprint(part.component_id, f) for f in footprint_choices(part.component_id)]
@@ -88,6 +100,20 @@ def _shape_mistake(part: PartOnBreadboard, size: str) -> str | None:
         if all(a[0] == b[0] and math.dist(a[1:], b[1:]) < 0.45 for a, b in zip(now, real, strict=True)):
             return None
     return f"{part.ref} doesn't fit in its holes"
+
+
+def _hidden(plan: BreadboardPlan, users: dict[str, HoleAt]) -> list[str]:
+    """Used holes below the body of another part. Nobody could get a wire in there."""
+    out = []
+    for part in plan.parts:
+        x0, y0, x1, y1 = part.body
+        own = {leg.hole.key for leg in part.legs}
+        for key, hole in users.items():
+            x, y = _place(hole, plan.size) or (math.inf, 0)
+            y -= (hole.board - 1) * BOARD_STEP
+            if key not in own and x0 + 0.1 < x < x1 - 0.1 and y0 + 0.1 < y < y1 - 0.1:
+                out.append(f"{part.ref} covers {hole.name}, which is used")
+    return out
 
 
 def _touching(plan: BreadboardPlan, users: dict[str, HoleAt]) -> list[str]:
@@ -180,7 +206,8 @@ def compare(plan: BreadboardPlan, circuit: Circuit) -> BreadboardReport:
                 out.mistakes.append(f"{part.ref} is another part in the circuit")
             elif problem := _shape_mistake(part, plan.size):
                 out.mistakes.append(problem)
-        out.mistakes += _touching(plan, {hole.key: hole for _, hole in holes})
+        at = {hole.key: hole for _, hole in holes}
+        out.mistakes += _touching(plan, at) + _hidden(plan, at)
     if out.mistakes:
         return out
 

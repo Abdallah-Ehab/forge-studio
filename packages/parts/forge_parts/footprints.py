@@ -69,6 +69,8 @@ class RowModule(Model):
     pins: list[str] = Field(description="From left to right, seen from above with the row at `pins_at`")
     size: tuple[float, float] = Field(description="Width along the row and depth, in mm")
     pins_at: Literal["top", "bottom"]
+    stands: bool = Field(default=False, description="Upright on its pins, with its front away from `pins_at`")
+    behind: float = Field(default=2.54, description="How far it reaches past its pins at `pins_at`, in mm")
     sources: list[str]
     note: str = ""
 

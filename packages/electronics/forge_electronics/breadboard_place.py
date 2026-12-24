@@ -40,7 +40,7 @@ FIRST = 4  # column from which parts go on
 _SIZES: tuple[tuple[BoardSize, int], ...] = (("half", 1), ("full", 1), ("full", 2))
 
 
-_SMALL = ("resistor", "diode", "disc", "can", "led")
+_SMALL = ("resistor", "diode", "disc", "can", "led", "thermistor", "photocell", "buzzer", "tilt")
 
 
 class NoRoom(Exception):
@@ -523,9 +523,9 @@ def _wire_up(table: _Table, beside: list[PartBeside]) -> list[Joint]:
 
 def _orders(circuit: Circuit, shapes: dict[str, Shape], rails: RailNets) -> Iterator[list[str]]:
     """Chips and modules first, then in different orders. Most are along the wires, like reading a circuit."""
-    big = [r for r in shapes if shapes[r].form in ("module", "chip", "row_module")]
+    big = [r for r in shapes if shapes[r].form in ("module", "chip", "row_module", "upright")]
     category = {c.ref: c.category for c in circuit.components}
-    big.sort(key=lambda r: (shapes[r].form == "row_module", category[r] != "mcu"))
+    big.sort(key=lambda r: (shapes[r].form in ("row_module", "upright"), category[r] != "mcu"))
     small = [r for r in shapes if r not in big]
     links: dict[str, set[str]] = {r: set() for r in category}
     for net in circuit.nets:
