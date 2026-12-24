@@ -407,3 +407,21 @@ def test_what_is_only_to_print(tmp_path: Path, example: str) -> None:
     assert store.load_project().kind == "mechanical"
     started.call("assembly_repeat_part", instance_id=store.load_assembly().instances[0].id,
                  row={"count": 2, "step": {"value": [300, 0, 0], "unit": "mm"}})  # fmt: skip
+
+
+def test_the_phone_stand_follows_its_sizes(tmp_path: Path) -> None:
+    started = Started(tmp_path, "phone-stand")
+    start_by_hand(started.workspace.open(started.project["id"]), "mechanical")
+    for angle, thick, cable in ((45, 12, 14), (80, 8, 0), (65, 20, 30)):
+        sizes = {
+            "phone_thickness": {"value": thick, "unit": "mm"},
+            "cable_width": {"value": cable, "unit": "mm"},
+        }
+        sizes["angle"] = {"value": angle, "unit": "deg"}
+        out = started.call("cad_update_part", part_id="stand", parameters=sizes)
+        assert out["report"]["solid_count"] == 1 and out["report"]["is_valid"]
+        low, high = (out["part"]["bounding_box"][end]["value"] for end in ("min", "max"))
+        weight = out["part"]["center_of_mass"]["value"][1]
+        assert low[1] + 10 < weight < high[1] - 10  # it stands, also when it is empty
+    with pytest.raises(ForgeError, match="40 to 80"):
+        started.call("cad_update_part", part_id="stand", parameters={"angle": {"value": 20, "unit": "deg"}})

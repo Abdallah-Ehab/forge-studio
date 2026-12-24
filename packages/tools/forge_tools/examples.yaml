@@ -1015,3 +1015,14 @@
     - Want it wider? Change the Diameter of the jar and of the lid to the same number. The same goes for Pitch, Wall, Neck height and Clearance.
     - Both print without support, the lid on its top. Printers differ. If the lid turns hard, make only the lid again with more Clearance and see what fits yours.
   machine_from: jar.yaml
+
+- id: phone-stand
+  title: Phone stand
+  level: 1
+  summary: A stand that fits your phone, with a gap for the cable.
+  tips:
+    - Measure how thick your phone is, with its cover. Press “Go on without an agent” above the model, click the stand and type it into Phone thickness, with 1 or 2 mm to spare.
+    - Change Angle and watch. The foot gets longer when the phone leans back more, so that it doesn't tip over.
+    - Click “Test strength” and push on the back. A thicker Wall bends less, but takes longer to print.
+    - Print it lying on its side. Then nothing hangs in the air, and the layers run along the bend, where it's strong.
+  machine_from: phone_stand.yaml

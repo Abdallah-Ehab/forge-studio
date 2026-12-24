@@ -1,0 +1,41 @@
+# One outline, seen from the side, that is as wide as the stand. The phone leans to +y.
+- requirements_set:
+    requirements:
+      - {id: SIZE-Z, text: At most 150 mm high, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 150, unit: mm}}
+- cad_create_part:
+    part_id: stand
+    name: Stand
+    material: petg
+    parameters:
+      angle: {value: 65, unit: deg}
+      phone_thickness: {value: 12, unit: mm}
+      width: {value: 60, unit: mm}
+      back_length: {value: 90, unit: mm}
+      wall: {value: 5, unit: mm}
+      cable_width: {value: 14, unit: mm}
+    script: |
+      from math import cos, radians, sin
+      from build123d import Box, Plane, Polygon, Pos, Rot, extrude
+
+      def build(angle: float, phone_thickness: float, width: float, back_length: float, wall: float, cable_width: float):
+          if not 40 <= angle <= 80:
+              raise ValueError("the angle goes from 40 to 80 degrees")
+          if not 0 <= cable_width <= width - 4 * wall:
+              raise ValueError("the gap for the cable is too wide for this stand")
+          a = radians(angle)
+          seat = wall + phone_thickness / sin(a)  # where the back begins, at the top of the foot
+          along, up = back_length * cos(a), back_length * sin(a)
+          thick = wall / sin(a)  # of the back, measured level
+          low = seat - wall / sin(a) * cos(a)  # the same line, down on the table
+          foot = max(seat + along, seat + thick + 20)  # it reaches as far back as the phone does
+
+          def outline(*points):
+              return extrude(Plane.YZ * Polygon(*points, align=None), amount=width / 2, both=True)
+
+          body = outline((0, 0), (foot, 0), (foot, wall), (0, wall))
+          body += outline((0, 0), (wall, 0), (wall, wall + 10), (0, wall + 10))
+          body += outline((low, 0), (low + thick, 0), (low + thick + along * (1 + wall / up), up + wall), (seat + along, up + wall))
+          if cable_width:
+              body -= Pos(0, seat / 2 - 1, 0) * Box(cable_width, seat, 4 * wall + 40)
+          return body
+- assembly_add_part: {id: stand, part_id: stand}
