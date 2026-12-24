@@ -529,12 +529,12 @@ def machine_of(
             eyes[link.ref] = eye_of(assembly, link.ref, link.instance_id, link.point, link.direction)
             continue
         works.remove(link)
-        problems.append(f"{link.ref} has nothing to look at until the machine stands on a floor")
+        problems.append(f"{link.ref} has nothing to look at without a floor (machine_floor)")
     spots = dict[Ref, Eye]()
     for link in [x for x in works if isinstance(x, LineLink)]:
         if ground is None:
             works.remove(link)
-            problems.append(f"{link.ref} has nothing to look at until the machine stands on a floor")
+            problems.append(f"{link.ref} has nothing to look at without a floor (machine_floor)")
             continue
         spots[link.ref] = spot = spot_of(assembly, link.ref, link.instance_id, link.point)
         high = ground.above(spot) * 1000
