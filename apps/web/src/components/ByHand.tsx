@@ -88,8 +88,9 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
       const all = assembly?.instances.length ? assemblyBounds(assembly, parts) : null
       const x = all && box ? all.max.x * 1000 + 10 - box.min.value[0]! : 0
       const z = box ? -box.min.value[2]! : 0
-      await api.callTool(projectId!, 'assembly_add_part', { id, part_id: id, transform: { translation: { value: [Math.round(x * 10) / 10, 0, Math.round(z * 1000) / 1000], unit: 'mm' }, rotation: [1, 0, 0, 0] } })
-      remember(`Add ${title}`, [['assembly_remove', { kind: 'instance', id }]])
+      const add = { id, part_id: id, transform: { translation: { value: [Math.round(x * 10) / 10, 0, Math.round(z * 1000) / 1000], unit: 'mm' }, rotation: [1, 0, 0, 0] } }
+      await api.callTool(projectId!, 'assembly_add_part', add)
+      remember(`Add ${title}`, [['assembly_remove', { kind: 'instance', id }]], [['assembly_add_part', add]])
       useUi.getState().select({ kind: 'instance', id })
       onAdded?.()
       onClose()
@@ -136,7 +137,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
     setTyped((old) => Object.fromEntries(Object.entries(old).filter(([i, text]) => Math.abs((number(text) ?? NaN) - at[Number(i)]!) >= 0.001 || number(text) === null)))
   }, [at, instance])
   if (!open || !projectId) return null
-  const call = async (tool: string, args: object, label: string, back: Call[]) => { try { await api.callTool(projectId, tool, args); remember(label, back); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
+  const call = async (tool: string, args: object, label: string, back: Call[]) => { try { await api.callTool(projectId, tool, args); remember(label, back, [[tool, args]]); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
   const move = (to: number[], rotation = goal.current.rotation) => {
     goal.current = { at: to, rotation }
     return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } }, `Move ${name}`, [['assembly_move_part', { instance_id: instance.id, transform: instance.transform }]])

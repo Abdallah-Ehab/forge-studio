@@ -46,9 +46,10 @@ export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDr
     setError(null)
     try {
       const undoing = tool === 'cad_fill_hole' ? back(undefined as never) : null // the hole is gone afterwards
-      const out = await api.callTool(projectId!, tool, { ...(part ? { part_id: at.partId } : {}), ...args })
+      const all = { ...(part ? { part_id: at.partId } : {}), ...args }
+      const out = (await api.callTool(projectId!, tool, all)) as { hole_id?: string; fastening?: { id: string } }
       const way = undoing ?? back(out as never)
-      if (way) remember(label, [way])
+      if (way) remember(label, [way], [[tool, all]], out.fastening?.id ?? out.hole_id)
       onClose(true)
     }
     catch (e) { changing.current = false; setBusy(false); setError(errorText(e, 'The part wasn’t changed.')) }

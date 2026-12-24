@@ -15,7 +15,7 @@ import { fmtQuantity, sig, toBase } from '@/lib/units'
 import { usePreviewed } from '@/lib/variants'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
-import { undo, useUndo } from '@/state/undo'
+import { redo, undo, useUndo } from '@/state/undo'
 import { readInterference } from '@/state/reducer'
 import type { Assembly, Interference, Part, Quantity } from '@/types/forge'
 
@@ -24,22 +24,28 @@ type Axis = 'off' | 'x' | 'y' | 'z'
 const AXES = { x: new Vector3(1, 0, 0), y: new Vector3(0, 0, -1), z: new Vector3(0, 1, 0) }
 
 const takeBack = () => { const id = useStudio.getState().projectId; if (id) void undo((tool, args) => api.callTool(id, tool, args)) }
+const doAgain = () => { const id = useStudio.getState().projectId; if (id) void redo((tool, args) => api.callTool(id, tool, args)) }
 
-/** Takes back what the user changed by hand, also with Ctrl+Z. */
+/** Takes back what the user changed by hand, and does it again: also with Ctrl+Z and Ctrl+Y. */
 function UndoButton() {
-  const { steps, busy, error } = useUndo()
+  const { steps, undone, busy, error } = useUndo()
   const last = steps.at(-1)
+  const next = undone.at(-1)
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select')
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); takeBack() }
+      if (!(e.ctrlKey || e.metaKey) || typing) return
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) { e.preventDefault(); takeBack() }
+      if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); doAgain() }
     }
     window.addEventListener('keydown', press)
     return () => window.removeEventListener('keydown', press)
   }, [])
-  if (!last && !error) return null
+  if (!last && !next && !error) return null
   return <>
     <button className="btn" disabled={!last || busy} title={last ? `Undo: ${last.label} (Ctrl+Z)` : undefined} onClick={takeBack}><Icon name="undo" />Undo</button>
+    <button className="btn" disabled={!next || busy} title={next ? `Redo: ${next.label} (Ctrl+Y)` : undefined} onClick={doAgain}><Icon name="redo" />Redo</button>
     {error && <span role="alert" className="text-sm text-bad">{error}</span>}
   </>
 }

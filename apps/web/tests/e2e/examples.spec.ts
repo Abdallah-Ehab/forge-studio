@@ -178,6 +178,11 @@ test('a person puts 3D parts together without any agent', async ({ page }) => {
   await expect(back).toBeEnabled()
   await page.locator('body').press('Control+z')
   await expect(parts.getByRole('button', { name: 'Shaft or rod' })).toBeVisible()
+  await page.getByRole('button', { name: 'Redo' }).click()
+  await expect(parts.getByRole('listitem')).toHaveCount(1)
+  await expect(back).toBeEnabled()
+  await back.click()
+  await expect(parts.getByRole('button', { name: 'Shaft or rod' })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await page.screenshot({ path: 'test-results/by-hand-undo.png' })
   // It is a real project: the print tab knows the parts.

@@ -43,7 +43,7 @@ export function PartDimensions({ part }: { part: Part }) {
     try {
       newest.current++ // an answer that is still on its way would be older
       setInfo((await api.callTool(projectId, 'cad_set_dimensions', { part_id: part.id, values: changes })) as Dimensions)
-      remember(`Change ${part.name}`, [['cad_set_dimensions', { part_id: part.id, values: Object.fromEntries(Object.keys(changes).map((k) => [k, values[k]!])) }]])
+      remember(`Change ${part.name}`, [['cad_set_dimensions', { part_id: part.id, values: Object.fromEntries(Object.keys(changes).map((k) => [k, values[k]!])) }]], [['cad_set_dimensions', { part_id: part.id, values: changes }]])
       return null
     } catch (e) {
       if (e instanceof ApiError && e.code === 'GateLocked') void load() // the reason takes the form's place
