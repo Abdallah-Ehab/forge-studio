@@ -590,8 +590,10 @@ def plan(
     length: float,
     start: float = 0.0,
     settled: bool = True,
+    check_all: bool = False,
 ) -> Play | None:
-    """None if there is nothing to simulate yet."""
+    """None if there is nothing to simulate yet. Checks look at the time after the last change has settled, or
+    with `check_all` at everything: code changes its pins all the time, so its last change means nothing."""
     circuit, notes = runnable(bench.circuit)
     if not circuit.nets:
         return None
@@ -610,6 +612,8 @@ def plan(
     settle = (
         max(start, last + (length - last) * CHECK_FROM) if len(times) > 1 or start else length * CHECK_FROM
     )
+    if check_all:
+        settle = start
     shown = Analysis(
         stop_time=Quantity(value=length - start, unit="s"),
         settle_time=Quantity(value=settle - start, unit="s"),

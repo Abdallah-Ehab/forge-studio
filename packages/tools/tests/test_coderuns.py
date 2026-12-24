@@ -165,3 +165,20 @@ def test_a_pull_up_set_by_hand(store: ProjectStore) -> None:
         out = call_tool("bench_simulate", {"changes": changes}, ctx)
         level = next(x for x in out["levels"] if x["channel"] == "V(BTN)")
         assert out["error"] is None and level["final"]["value"] == pytest.approx(5, abs=0.05)
+
+
+def test_checks_look_at_the_whole_run(store: ProjectStore, run: Call) -> None:
+    def current(out: dict[str, Any]) -> dict[str, Any]:
+        return next(c for c in out["run"]["checks"] if c["name"] == "U1.D9 current sourced")
+
+    on, dim = (
+        current(run(f"void setup() {{ analogWrite(9, {v}); }} void loop() {{}}", length=s(0.1)))
+        for v in (255, 26)
+    )
+    assert dim["actual"]["value"] == pytest.approx(on["actual"]["value"] * (26 / 255) ** 0.5, rel=0.05)
+    with store.edit_circuit() as circuit:
+        next(c for c in circuit.components if c.ref == "R1").value = q("33 ohm")
+    # Too much at first, and nothing at the end.
+    code = "digitalWrite(9, 1); pinMode(9, OUTPUT); delay(50); digitalWrite(9, 0);"
+    out = run(f"void setup() {{ {code} }} void loop() {{}}", length=s(0.2))
+    assert not current(out)["passed"]

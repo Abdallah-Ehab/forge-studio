@@ -481,7 +481,7 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     def circuit(ran: Emulated, length: float):
         copy = bench.model_copy(deep=True)
         used = [m for m in moments if m[0] < length - MIN_GAP_S]
-        play = plan(copy, *_timeline(copy, board, ran, used, length), length)
+        play = plan(copy, *_timeline(copy, board, ran, used, length), length, check_all=True)
         if play is None:
             raise ValidationFailed("nothing is connected yet, so there is nothing to run")
         return copy, play, *simulate_play(ctx, play)
