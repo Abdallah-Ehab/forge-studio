@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The project got another name, or was put away or taken out again.",
+  "properties": {
+    "archived": {
+      "title": "Archived",
+      "type": "boolean"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "description",
+    "archived"
+  ],
+  "title": "ProjectDescribed",
+  "type": "object"
+}

@@ -19,6 +19,7 @@
   "gate.decided": "Decision",
   "print.changed": "PrintPlan",
   "project.created": "Project",
+  "project.described": "ProjectDescribed",
   "proposal.created": "Proposal",
   "question.answered": "Question",
   "question.asked": "Question",

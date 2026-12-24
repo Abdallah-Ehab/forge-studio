@@ -114,6 +114,14 @@ class BoardChanged(Model):
     what: str = Field(description="What happened, in a few words")
 
 
+class ProjectDescribed(Model):
+    """The project got another name, or was put away or taken out again."""
+
+    name: str
+    description: str
+    archived: bool
+
+
 class FirmwareChanged(Model):
     """The code of a microcontroller. The user's own changes are only announced when it begins or ends."""
 
@@ -165,6 +173,7 @@ class SimFrameBatch(Model):
 
 EVENT_PAYLOADS: dict[str, type[Model]] = {
     "project.created": Project,
+    "project.described": ProjectDescribed,
     "requirements.changed": RequirementsChanged,
     "user.message": UserMessage,
     "agent.message": AgentMessage,

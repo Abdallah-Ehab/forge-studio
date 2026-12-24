@@ -277,3 +277,18 @@ def test_no_tool_passes_a_gate(workspace: Workspace, pid: str, monkeypatch: pyte
     assert not [
         s.name for s in all_tools() if any(w in s.name for w in ("approve", "decide", "reopen", "answer"))
     ]
+
+
+def test_a_project_is_renamed_and_put_away(workspace: Workspace, pid: str) -> None:
+    renamed = _call(workspace, pid, "project_describe", name="Lamp", description="Shines")["project"]
+    assert (renamed["id"], renamed["name"], renamed["description"]) == (pid, "Lamp", "Shines")
+    with pytest.raises(ValidationFailed, match="only the user"):
+        _call(workspace, pid, "project_describe", archived=True)
+    user = ToolContext(workspace, pid, actor="user")
+    call_tool("project_describe", {"archived": True}, user)
+    assert _call(workspace, None, "project_list")["projects"] == []
+    assert workspace.open(pid).load_project().archived and len(workspace.list()) == 1
+    event = [e for e in workspace.open(pid).events.read() if e.type == "project.described"][-1]
+    assert event.data == {"name": "Lamp", "description": "Shines", "archived": True}
+    with pytest.raises(ValidationFailed, match="something"):
+        _call(workspace, pid, "project_describe")

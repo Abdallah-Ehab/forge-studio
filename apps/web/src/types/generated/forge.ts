@@ -475,6 +475,15 @@ export interface Project {
   approved_gates: Partial<Record<Gate, string>>;
   /** Stages whose artifacts predate a reopened gate */
   stale_stages: Stage[];
+  /** Put away by the user. Nothing is deleted */
+  archived: boolean;
+}
+
+/** The project got another name, or was put away or taken out again. */
+export interface ProjectDescribed {
+  name: string;
+  description: string;
+  archived: boolean;
 }
 
 export interface Proposal {
@@ -724,6 +733,7 @@ export interface UserMessage {
 /** Payload type of each event type. */
 export interface EventPayloads {
   "project.created": Project;
+  "project.described": ProjectDescribed;
   "requirements.changed": RequirementsChanged;
   "user.message": UserMessage;
   "agent.message": AgentMessage;

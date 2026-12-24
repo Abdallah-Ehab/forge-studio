@@ -120,6 +120,7 @@ class Project(Model):
     stale_stages: list[Stage] = Field(
         default_factory=list, description="Stages whose artifacts predate a reopened gate"
     )
+    archived: bool = Field(default=False, description="Put away by the user. Nothing is deleted")
 
 
 class Requirement(Model):

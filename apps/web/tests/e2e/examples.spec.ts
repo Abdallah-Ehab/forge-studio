@@ -63,6 +63,29 @@ test('a part that Forge lacks is added by hand and used', async ({ page }) => {
   await expect(page.locator('[data-pin="U1.TRIG"]')).toHaveCount(1)
 })
 
+test('projects are renamed and put away, and nothing is lost', async ({ page }) => {
+  await page.goto(BASE)
+  await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Light that fades out/ }).click()
+  await expect(page.getByTestId('about')).toBeVisible()
+  await page.goto(BASE)
+  const list = page.getByRole('list', { name: 'Projects' })
+  await list.getByLabel('Options for Light that fades out').click()
+  await list.getByRole('button', { name: 'Rename' }).click()
+  await list.getByLabel('New name').fill('Bedroom lamp')
+  await list.getByRole('button', { name: 'Save' }).click()
+  await expect(list.getByRole('button', { name: /^Bedroom lamp/ })).toBeVisible()
+  await list.getByLabel('Options for Bedroom lamp').click()
+  await page.screenshot({ path: 'test-results/project-menu.png' })
+  await list.getByRole('button', { name: 'Put away' }).click()
+  await expect(list.getByRole('button', { name: /^Bedroom lamp/ })).toHaveCount(0)
+  await page.getByRole('button', { name: /Projects that you put away \(1\)/ }).click()
+  await list.getByLabel('Options for Bedroom lamp').click()
+  await list.getByRole('button', { name: 'Take it out again' }).click()
+  await expect(page.getByRole('button', { name: /put away/ })).toHaveCount(0)
+  await list.getByRole('button', { name: /^Bedroom lamp/ }).click()
+  await expect(page.getByRole('heading', { name: 'Bedroom lamp' })).toBeVisible()
+})
+
 test.describe('live code', () => {
   test.skip(!HAS_ARDUINO, 'arduino-cli isn’t installed')
   /** What the page gets from the server: the last value of a channel. */

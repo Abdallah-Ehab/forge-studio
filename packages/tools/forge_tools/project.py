@@ -5,6 +5,7 @@ import uuid
 from typing import Annotated
 
 from forge_core.errors import ValidationFailed
+from forge_core.event_types import ProjectDescribed
 from forge_core.schemas import (
     Decision,
     Gate,
@@ -67,6 +68,41 @@ def project_create(ctx: ToolContext, inp: ProjectCreateIn) -> ProjectOut:
     return ProjectOut(project=store.load_project())
 
 
+class DescribeIn(Model):
+    name: Annotated[str, Field(min_length=1, max_length=100)] | None = Field(
+        default=None, description="Left out: unchanged"
+    )
+    description: Annotated[str, Field(max_length=4000)] | None = Field(
+        default=None, description="What it is about, for the user to read. Left out: unchanged"
+    )
+    archived: bool | None = Field(
+        default=None, description="Only the user can put a project away or take it out again"
+    )
+
+
+@tool(
+    name="project_describe",
+    title="Rename or describe the project",
+    read_only=False,
+    destructive=False,
+    any_stage=True,
+)
+def project_describe(ctx: ToolContext, inp: DescribeIn) -> ProjectOut:
+    """Change the name or the description of the project. The user reads the description beside their work, so
+    use it to say what the project is and what they can try. Its id and folder stay the same."""
+    if inp.archived is not None and ctx.actor != "user":
+        raise ValidationFailed("only the user can put a project away, in the Forge UI")
+    if inp.name is None and inp.description is None and inp.archived is None:
+        raise ValidationFailed("give something to change")
+    with ctx.project.edit_project() as project:
+        project.name = project.name if inp.name is None else inp.name.strip() or project.name
+        project.description = project.description if inp.description is None else inp.description
+        project.archived = project.archived if inp.archived is None else inp.archived
+        fields = {name: getattr(project, name) for name in ProjectDescribed.model_fields}
+    ctx.emit("project.described", ProjectDescribed(**fields))
+    return ProjectOut(project=ctx.project.load_project())
+
+
 class ProjectSummary(Model):
     id: Id
     name: str
@@ -82,9 +118,9 @@ class ProjectListOut(Model):
 @tool(name="project_list", title="List projects", read_only=True, destructive=False, requires_project=False)
 def project_list(ctx: ToolContext, inp: Empty) -> ProjectListOut:
     """List the projects in this workspace, newest first, with the id that other tools need, the current
-    stage and the time of the last change."""
+    stage and the time of the last change. Those that the user has put away are left out."""
     fields = set(ProjectSummary.model_fields)
-    found = [ProjectSummary(**p.model_dump(include=fields)) for p in ctx.workspace.list()]
+    found = [ProjectSummary(**p.model_dump(include=fields)) for p in ctx.workspace.list() if not p.archived]
     return ProjectListOut(projects=found)
 
 

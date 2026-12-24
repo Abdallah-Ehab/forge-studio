@@ -129,6 +129,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
     const base = { key: `e${e.seq}`, seq: e.seq, ts: e.ts }
     switch (e.type) {
       case 'project.created': s.project = e.data; break
+      case 'project.described': if (s.project) s.project = { ...s.project, ...e.data }; break
       case 'requirements.changed': s.requirements = e.data.requirements; break
       case 'user.message': s.feed.push({ ...base, kind: 'user', text: e.data.text, spot: e.data.spot ?? null }); break
       case 'agent.message': {

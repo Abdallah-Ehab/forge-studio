@@ -42,6 +42,12 @@
       "title": "Approved Gates",
       "type": "object"
     },
+    "archived": {
+      "default": false,
+      "description": "Put away by the user. Nothing is deleted",
+      "title": "Archived",
+      "type": "boolean"
+    },
     "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -154,7 +160,8 @@
     "pending_proposal_id",
     "return_stage",
     "approved_gates",
-    "stale_stages"
+    "stale_stages",
+    "archived"
   ],
   "title": "Project",
   "type": "object"

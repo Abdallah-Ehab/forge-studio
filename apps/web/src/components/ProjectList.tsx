@@ -34,12 +34,49 @@ function Examples({ onOpen }: { onOpen: (id: string) => void }) {
   )
 }
 
+/** One project, with a menu to rename it or put it away. */
+function ProjectRow({ p, onOpen, onChanged }: { p: Project; onOpen: () => void; onChanged: () => void }) {
+  const [name, setName] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const change = async (args: object) => {
+    try { await api.callTool(p.id, 'project_describe', args); setName(null); setError(null); onChanged() } catch (e) { setError(errorText(e, 'That didn’t work.')) }
+  }
+  return (
+    <li className="group border-b border-edge">
+      {name === null ? (
+        <div className="flex items-baseline gap-3">
+          <button onClick={onOpen} className="flex min-w-0 flex-1 items-baseline justify-between gap-4 py-2.5 text-left hover:underline">
+            <span className="font-medium">{p.name}</span><span className="shrink-0 text-sm text-soft">{STAGE[p.stage]}</span></button>
+          <details className="relative shrink-0 text-sm" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false }}>
+            <summary className="cursor-pointer list-none rounded px-1.5 text-soft hover:text-ink" aria-label={`Options for ${p.name}`}>⋯</summary>
+            <div className="absolute top-full right-0 z-10 grid w-40 rounded border border-edge2 bg-raised py-1">
+              <button className="px-3 py-1 text-left hover:bg-panel" onClick={() => setName(p.name)}>Rename</button>
+              <button className="px-3 py-1 text-left hover:bg-panel" onClick={() => void change({ archived: !p.archived })}>{p.archived ? 'Take it out again' : 'Put away'}</button>
+            </div>
+          </details>
+        </div>
+      ) : (
+        <form className="flex gap-2 py-1.5" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void change({ name: name.trim() }) }}>
+          <input className="field" aria-label="New name" autoFocus maxLength={100} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setName(null) }} />
+          <button className="btn btn-main" disabled={!name.trim()}>Save</button><button type="button" className="btn" onClick={() => setName(null)}>Cancel</button>
+        </form>
+      )}
+      {error && <p role="alert" className="pb-1.5 text-sm text-bad">{error}</p>}
+    </li>
+  )
+}
+
 export function ProjectList() {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [idea, setIdea] = useState('')
+  const [search, setSearch] = useState('')
+  const [archive, setArchive] = useState(false)
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+  const away = projects?.filter((p) => p.archived).length ?? 0
+  const shown = (projects ?? []).filter((p) => !!p.archived === (archive && away > 0) && words.every((w) => `${p.name} ${p.description}`.toLowerCase().includes(w)))
   const load = useCallback(() => {
     api.projects().then((p) => { setProjects(p); setError(null) }, (e: Error) => setError(e.message))
   }, [])
@@ -76,12 +113,12 @@ export function ProjectList() {
           <h2 className="text-lg font-semibold">Your projects</h2>
           {error && <div role="alert" className="mt-3"><p>{error}</p><button className="btn mt-2" onClick={load}>Try again</button></div>}
           {projects?.length === 0 && <p className="mt-2 text-soft">None yet. Describe one to start.</p>}
-          <ul className="mt-2">
-            {projects?.map((p) => (
-              <li key={p.id} className="border-b border-edge"><button onClick={() => open(p.id)} className="flex w-full items-baseline justify-between gap-4 py-2.5 text-left hover:underline">
-                <span className="font-medium">{p.name}</span><span className="shrink-0 text-sm text-soft">{STAGE[p.stage]}</span></button></li>
-            ))}
+          {projects && projects.length > 6 && <input className="field mt-3" type="search" aria-label="Find a project" placeholder="Find a project" value={search} onChange={(e) => setSearch(e.target.value)} />}
+          <ul className="mt-2" aria-label="Projects">
+            {shown.map((p) => <ProjectRow key={p.id} p={p} onOpen={() => open(p.id)} onChanged={load} />)}
           </ul>
+          {!!projects?.length && !shown.length && <p className="mt-2 text-soft">{words.length ? 'No project matches.' : 'All projects are put away.'}</p>}
+          {away > 0 && <button className="mt-3 block text-sm text-soft underline underline-offset-3 hover:text-ink" aria-pressed={archive} onClick={() => setArchive(!archive)}>{archive ? 'Back to the current projects' : `Projects that you put away (${away})`}</button>}
           <a className="mt-4 inline-block text-soft underline underline-offset-3 hover:text-ink" href="/?mock=1">Watch the demo</a>
         </section>
       </main>

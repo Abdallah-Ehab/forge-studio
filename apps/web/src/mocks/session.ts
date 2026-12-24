@@ -201,7 +201,7 @@ export function buildActs(): Act[] {
   a1.push('project.created', {
     id: PROJECT_ID, name: 'Pan-tilt camera mount', description: 'A motorized pan-tilt mount for a small camera.', stage: 'INTAKE',
     created_at: TS, updated_at: TS, llm_config: null, pending_gate: null, pending_proposal_id: null, return_stage: null,
-    kind: 'full', approved_gates: {}, stale_stages: [],
+    kind: 'full', approved_gates: {}, stale_stages: [], archived: false,
   }, 100, 'user')
     .push('user.message', { spot: null, text: 'I want a motorized pan-tilt mount for my 300 g camera. It should turn 90° each way, tilt 45° up and down, and run from USB-C.' }, 400, 'user')
     .stage('INTAKE', 'REQUIREMENTS')
