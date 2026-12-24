@@ -84,6 +84,7 @@ class Source:
 
 class Live:
     def __init__(self, job: dict[str, Any]) -> None:
+        self.names: list[str] = job["vectors"]
         self.sources = {name: Source(level) for name, level in job["sources"].items()}
         self.known: dict[bytes, Any] = {name.encode(): s.at for name, s in self.sources.items()}
         self.at: dict[Any, Any] = {}  # the same by the address of the name, which stays
@@ -92,9 +93,10 @@ class Live:
         self.shafts: Any = None
         if job.get("shafts"):
             self.shafts = shafts_of(job["shafts"])
+            self.felt = [(name, self.names.index(name)) for name in self.shafts.feels]
+            self.before: dict[str, float] = {}
             for name in self.shafts.sources:
                 self.known[name.encode()] = lambda t, name=name: self.shafts.level(name, t)
-        self.names: list[str] = job["vectors"]
         self.dt: float = job["dt"]
         self.state = threading.Condition()
         self.until = 0.0
@@ -160,12 +162,15 @@ class Live:
         t, *new = (found[k].creal for k in self.order)
         if not self.now:
             self.now = new
+            if self.shafts:
+                self.before = {name: new[n] for name, n in self.felt}
             return 0
         t0, old = self.t, self.now
         if self.shafts and t > t0:
-            names = self.names
             self.asked = -1.0
-            self.shafts.go(t, dict(zip(names, old, strict=True)), dict(zip(names, new, strict=True)))
+            felt = {name: new[n] for name, n in self.felt}
+            self.shafts.go(t, self.before or felt, felt)
+            self.before = felt
         while t > (edge := (self.count + 0.5) * self.dt):
             part = (edge - t0) / (t - t0)
             there = [a + (b - a) * part for a, b in zip(old, new, strict=True)]

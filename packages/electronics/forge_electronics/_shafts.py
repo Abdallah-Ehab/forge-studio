@@ -37,6 +37,7 @@ class Motor:
         self.friction: float = job["friction"]
         self.ohms, self.henry = max(job["ohms"], 1e-3), max(job["henry"], 1e-9)
         self.current: str | None = job["current"]
+        self.feels = [self.current]
         self.torque = 0.0
         self.electric = 0.0  # J that left the circuit
 
@@ -44,10 +45,11 @@ class Motor:
         return self.k * self.ratio * speed
 
     def longest(self, inverse: float, speed: float) -> float:
-        """The longest step that follows the exchange between winding and inertia."""
+        """The longest step that follows the exchange between winding and inertia. Beyond twice this, the two
+        would shake each other; at this length a disturbance halves with every other step."""
         k = self.k * self.ratio
         pull = k * k * inverse
-        return 0.4 * max((self.henry / pull) ** 0.5, self.ohms / pull) if pull > 0 else inf
+        return 0.6 * max((self.henry / pull) ** 0.5, self.ohms / pull) if pull > 0 else inf
 
     def drive(self, h: float, angle: float, speed: float, old: dict, new: dict, emf: list, shafts: Any):
         amps = (old[self.current], new[self.current]) if self.current else (0.0, 0.0)
@@ -71,6 +73,7 @@ class Stepper(Motor):
     def __init__(self, job: dict[str, Any]) -> None:
         super().__init__(job)
         self.currents: list[str | None] = job["currents"]
+        self.feels = self.currents
         self.way: float = job["way"]  # -1 if the measured current is the one that leaves the winding
         self.poles: float = job["poles"]
         self.phase: float = job["phase"]
@@ -127,6 +130,7 @@ class Servo:
         self.pulses: list[float] = job["pulses"]  # the shortest and the longest, in s
         self.angles: list[float] = job["angles"]  # of the joint, for these two
         self.signal, self.plus, self.minus = job["signal"], job["plus"], job["minus"]
+        self.feels = [self.signal, self.plus, self.minus]
         self.level: str = job["load"]  # the source that tells the circuit how hard it works
         self.high_since: float | None = None
         self.heard: float | None = None
@@ -199,6 +203,8 @@ class Shafts:
             for motor, m in zip(self.motors, job["motors"], strict=True)
             for n, name in enumerate(m["sources"])
         }
+        self.feels = sorted({name for m in self.motors for name in m.feels if name})
+        """The values of the circuit that `go` needs."""
         self.impulse = [0.0] * len(self.motors)  # torque x time, at the shaft of each motor
         self.names = [list(m["sources"]) for m in job["motors"]]
         self.told = [[(self.level(n, 0.0),) * 2 for n in names] for names in self.names]
@@ -274,6 +280,13 @@ class Shafts:
             push = [push[i] - h * sum(self.damping[i][j] * v0[j] for j in count) for i in count]
         v = [v0[i] + sum(inverse[i][j] * push[j] for j in count) for i in count]
         rub, stop = [0.0] * n, [0.0] * n
+        if n == 1 and self.low[0] < self.x[0] + h * v[0] < self.high[0]:
+            # Nearly always: one joint that turns between its end stops.
+            before = v[0]
+            v[0] += inverse[0][0] * min(max(-v[0] / inverse[0][0], -h * plus[0]), h * minus[0])
+            rub[0] = (v[0] - before) / inverse[0][0]
+            self._ended(h, v0, v, rub, stop)
+            return
         for _ in range(_ROUNDS):
             change = 0.0
             for j in count:
@@ -295,6 +308,10 @@ class Shafts:
                     stop[j] = new
             if n == 1 and not stop[0] or change < 1e-9:
                 break
+        self._ended(h, v0, v, rub, stop)
+
+    def _ended(self, h: float, v0: list, v: list, rub: list, stop: list) -> None:
+        count = range(len(v))
         self._hit = [bool(s) for s in stop]
         for j in count:
             if abs(v[j]) < 1e-12:
