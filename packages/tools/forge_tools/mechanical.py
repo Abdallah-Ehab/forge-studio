@@ -751,6 +751,10 @@ class InterferenceIn(Model):
     sweep_steps: Annotated[int, Field(ge=1, le=37)] = Field(
         default=7, description="Poses per limited joint, moved one at a time; 1 checks the home pose only"
     )
+    poses: Annotated[list[dict[Id, Quantity]], Field(max_length=200)] = Field(
+        default_factory=list,
+        description="More poses to check, with several joints away from home at once: the position of each",
+    )
     ignore_pairs: list[Annotated[list[Id], Field(min_length=2, max_length=2)]] = Field(
         default_factory=list, description="Instance pairs that overlap on purpose, e.g. a press fit"
     )
@@ -772,7 +776,8 @@ class InterferenceOut(Model):
 def assembly_check_interference(ctx: ToolContext, inp: InterferenceIn) -> InterferenceOut:
     """Intersect every pair of instances, at home and through each joint's range. Returns the overlapping
     pairs with volume, position and pose. Joints move one at a time, so collisions that need two joints
-    away from home are not found. The result is kept as evidence for the final design gate."""
+    away from home are only found in the `poses` that you give. The result is kept as evidence for the final
+    design gate."""
     store = ctx.project
     assembly = store.load_assembly()
     if not assembly.instances:
@@ -787,7 +792,7 @@ def assembly_check_interference(ctx: ToolContext, inp: InterferenceIn) -> Interf
     report = check_interference(
         assembly,
         shapes,
-        poses=sweep_positions(assembly, inp.sweep_steps),
+        poses=[*sweep_positions(assembly, inp.sweep_steps), *inp.poses],
         ignore=[(a, b) for a, b in inp.ignore_pairs],
         min_clearance=inp.min_clearance,
         on_pose=on_pose,
