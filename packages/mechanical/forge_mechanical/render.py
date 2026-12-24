@@ -36,7 +36,7 @@ _SECTION_VIEW = {"x": "right", "y": "front", "z": "top"}
 _BACKGROUND = (250, 250, 252)
 _CUT = np.array([225, 90, 60]) / 255
 _SCALE = 2  # supersampling
-_CHUNK_PIXELS = 4_000_000
+_CHUNK_PIXELS = 300_000
 
 
 @dataclass(frozen=True)

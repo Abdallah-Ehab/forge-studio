@@ -144,7 +144,7 @@ def _needs(store: ProjectStore, circuit: Circuit, parts: list[Part]) -> tuple[li
             buy.append(Need(name=part.name, quantity=n, detail=part.material or ""))
     made: list[Need] = []
     printed = [p.id for p in parts if counts[p.id] and is_printed(plan, p)]
-    for p in check_prints(store, printed).parts if printed else []:
+    for p in check_prints(store, printed, walls=False).parts if printed else []:
         how = [p.material.name if p.material else "", p.orientation.text if p.orientation else ""]
         problems = [c.text for c in p.checks if c.status == "problem"]
         made.append(

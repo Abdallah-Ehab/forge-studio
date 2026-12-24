@@ -311,9 +311,13 @@ class PrintCheckOut(Model):
 
 
 @lru_cache(maxsize=32)
-def _measured(path: Path, changed: int, size: int) -> tuple[PrintMesh, Wall | None]:
-    mesh = print_mesh(load_shape(path))
-    return mesh, thinnest_wall(mesh)
+def _mesh(path: Path, changed: int, size: int) -> PrintMesh:
+    return print_mesh(load_shape(path))
+
+
+@lru_cache(maxsize=64)
+def _wall(path: Path, changed: int, size: int) -> Wall | None:
+    return thinnest_wall(_mesh(path, changed, size))
 
 
 def measured_mesh(store: ProjectStore, part: Part) -> PrintMesh | None:
@@ -322,7 +326,7 @@ def measured_mesh(store: ProjectStore, part: Part) -> PrintMesh | None:
     if not path.exists():
         return None
     info = path.stat()
-    return _measured(path, info.st_mtime_ns, info.st_size)[0]
+    return _mesh(path, info.st_mtime_ns, info.st_size)
 
 
 def _area(value: float) -> str:
@@ -409,17 +413,20 @@ def _wall_check(
 
 
 def _check_part(
-    path: Path, part: Part, printer: PrinterProfile | None, material: MaterialProfile | None
+    path: Path, part: Part, printer: PrinterProfile | None, material: MaterialProfile | None, walls: bool
 ) -> tuple[list[PrintCheck], PrintOrientation | None, Quantity | None]:
     info = path.stat()
-    mesh, wall = _measured(path, info.st_mtime_ns, info.st_size)
+    mesh = _mesh(path, info.st_mtime_ns, info.st_size)
     closed = mesh.open_edges == 0
     room = (printer.bed_x, printer.bed_y, printer.height) if printer else None
     bed = (room[0].m_as("mm"), room[1].m_as("mm"), room[2].m_as("mm")) if room else None
     steepest = material.max_overhang.m_as("deg") if material else 90
     positions = resting_positions(mesh, steepest, bed)
     best = suggest(mesh, positions)
-    checks = [_bed_check(printer, mesh, positions), _wall_check(printer, material, wall)]
+    checks = [_bed_check(printer, mesh, positions)]
+    if walls:
+        wall = _wall(path, info.st_mtime_ns, info.st_size)
+        checks.append(_wall_check(printer, material, wall))
     if material is None:
         text = "Choose a material to see what needs support."
         checks.append(PrintCheck(id="overhang", status="not_checked", text=text))
@@ -475,8 +482,12 @@ def _outdated(plan: PrintPlan) -> list[Id]:
 
 
 def check_prints(
-    store: ProjectStore, part_ids: list[Id] | None = None, step: Callable[[float, str], None] | None = None
+    store: ProjectStore,
+    part_ids: list[Id] | None = None,
+    step: Callable[[float, str], None] | None = None,
+    walls: bool = True,
 ) -> PrintCheckOut:
+    """`walls=False` leaves out the thinnest wall, which takes the most time."""
     plan = store.load_print_plan()
     every = current_parts(store)
     counts = quantities(store, every)
@@ -493,7 +504,7 @@ def check_prints(
         checks, orientation, weight = [], None, None
         path = store.resolve("mechanical", "exports", f"{part.id}.brep")
         if printed and path.exists():
-            checks, orientation, weight = _check_part(path, part, plan.printer, material)
+            checks, orientation, weight = _check_part(path, part, plan.printer, material, walls)
         elif printed:
             text = "The part has no geometry. It has to be built again."
             checks = [PrintCheck(id="mesh", status="not_checked", text=text)]
