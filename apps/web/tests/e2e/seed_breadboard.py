@@ -22,11 +22,12 @@ def main() -> None:
     example = _examples()["traffic-light"].model_copy(deep=True)
     example.parts["U1"].part = "arduino-nano"
     traffic = workspace.create("Traffic light")
-    add_design(traffic, build(example))
+    add_design(traffic, build(example.parts, example.nets))
     call_tool("breadboard_make", {}, ToolContext(workspace, traffic.id))
     for example_id in ("parking-sensor", "night-light", "lcd-thermometer"):
         project = workspace.create(example_id)
-        add_design(project, build(_examples()[example_id]))
+        found = _examples()[example_id]
+        add_design(project, build(found.parts, found.nets))
         call_tool("breadboard_make", {}, ToolContext(workspace, project.id))
 
 

@@ -32,7 +32,7 @@ LINKS: list[dict[str, Any]] = [
 
 
 def circuit() -> Circuit:
-    c = build(EXAMPLE)
+    c = build(EXAMPLE.parts, EXAMPLE.nets)
     rail(c, "VM", "6 V")
     return c
 
