@@ -265,3 +265,34 @@ def test_starting_by_hand_is_the_users_own_approval(client: TestClient, url: str
     project = client.get(url).json()
     assert project["kind"] == "mechanical" and set(project["approved_gates"]) == {"G1"}
     assert client.post(f"{url}/start-by-hand", json={"kind": "circuit"}).status_code == 409
+
+
+def test_a_project_is_copied_saved_and_opened(client: TestClient, workspace: Workspace, url: str) -> None:
+    _submit(client, url)
+    copied = client.post(f"{url}/copy")
+    assert copied.status_code == 201 and copied.json()["project"]["id"] == "demo-copy"
+    saved = client.get(f"{url}/project-file")
+    assert saved.status_code == 200 and 'filename="demo.forge"' in saved.headers["content-disposition"]
+    opened = client.post("/api/project-files", content=saved.content)
+    assert opened.status_code == 201, opened.text
+    project = opened.json()["project"]
+    assert project["name"] == "Demo (2)" and project["pending_gate"] is None and not project["approved_gates"]
+    first = _read(client, f"/ws/projects/{project['id']}", 1)[0]
+    assert first["type"] == "project.created" and first["data"]["name"] == "Demo (2)"
+
+    for bad in (b"", b"no project"):
+        refused = client.post("/api/project-files", content=bad)
+        assert refused.status_code == 422 and refused.json()["code"] == "ValidationFailed"
+    abroad = {"origin": "https://example.com"}
+    assert client.post("/api/project-files", content=saved.content, headers=abroad).status_code == 403
+    assert client.post(f"{url}/copy", headers=abroad).status_code == 403
+    assert client.post("/api/projects/nothing/copy").status_code == 404
+    assert client.get("/api/projects/nothing/project-file").status_code == 404
+    assert len(workspace.list()) == 3
+
+
+def test_a_file_that_is_too_large_gets_an_answer(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in ("forge_api.app", "forge_tools.copies"):
+        monkeypatch.setattr(f"{module}.MAX_PACKED", 1000)
+    refused = client.post("/api/project-files", content=b"x" * 5000)
+    assert refused.status_code == 422 and "too large" in refused.json()["message"]

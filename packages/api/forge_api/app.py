@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 import anyio
 from fastapi import Body, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from forge_core import questions
 from forge_core.errors import ForgeError, NotFound, ValidationFailed
@@ -19,6 +19,7 @@ from forge_core.schemas import Decision, Event, Gate, Id, Model, Project, Questi
 from forge_core.store import Workspace
 from forge_core.units import Length
 from forge_core.workflow import decide, reopen, start_by_hand
+from forge_tools.copies import MAX_PACKED, SUFFIX, MadeProject, copy_project, open_project_file, pack_project
 from forge_tools.registry import ToolContext, all_tools, call_tool, load_tools
 from forge_tools.spots import SpotIn, find_spot
 from pydantic import ValidationError
@@ -156,6 +157,26 @@ def create_app(workspace: Workspace | None = None, *, allowed_origins: Iterable[
     @app.get("/api/projects/{project_id}")
     def get_project(project_id: str) -> Project:
         return projects.open(project_id).load_project()
+
+    @app.post("/api/projects/{project_id}/copy", status_code=201)
+    def make_copy(project_id: str) -> MadeProject:
+        """Like opening a project file, this is only for the user: there is no tool for it."""
+        return copy_project(projects, project_id)
+
+    @app.get("/api/projects/{project_id}/project-file")
+    def save_project_file(project_id: str) -> Response:
+        store = projects.open(project_id)
+        headers = {"Content-Disposition": f'attachment; filename="{store.id}{SUFFIX}"'}
+        return Response(pack_project(store), media_type="application/octet-stream", headers=headers)
+
+    @app.post("/api/project-files", status_code=201)
+    async def open_file(request: Request) -> MadeProject:
+        """The body is the file itself."""
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) <= MAX_PACKED:  # the rest is thrown away, so that the browser gets an answer
+                data += chunk
+        return await anyio.to_thread.run_sync(open_project_file, projects, bytes(data))
 
     @app.get("/api/tools")
     def list_tools() -> list[dict[str, Any]]:

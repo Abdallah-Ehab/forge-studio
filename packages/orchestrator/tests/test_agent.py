@@ -388,6 +388,29 @@ async def test_new_project_is_picked_up_while_running(workspace: Workspace) -> N
         await until(lambda: events(store, "agent.message"))
 
 
+async def test_a_project_is_left_alone_until_it_is_made(workspace: Workspace) -> None:
+    import threading
+
+    halfway, go_on = threading.Event(), threading.Event()
+
+    def fill(store: ProjectStore, project: Any) -> list[Any]:
+        store.events.append("project.created", project, "user")
+        halfway.set()
+        assert go_on.wait(10)
+        return []
+
+    async with running(workspace, ScriptedProvider([])):
+        making = asyncio.create_task(asyncio.to_thread(workspace.create, "Copy", fill=fill))
+        await until(halfway.is_set)
+        await asyncio.sleep(0.8)  # longer than it takes to discover a project
+        half = ProjectStore(workspace.root / "copy")
+        early = states(half)
+        go_on.set()
+        store = await making
+        await until(lambda: states(store))
+    assert early == []
+
+
 async def test_shutdown_cancels_a_running_tool(
     workspace: Workspace, store: ProjectStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

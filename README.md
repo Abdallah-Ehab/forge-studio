@@ -192,6 +192,10 @@ Forge bends the part, colours it by how much of its strength is used, marks the 
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
 doesn't check impacts, heat or loads that last for months, so never rely on it where somebody could get hurt.
 
+On the start page, the **⋯** menu of a project makes a copy to try something else, or saves the project as one `.forge` file, for a backup
+or another computer. **Open a project file…** opens it there. Both hold the whole design and your own parts that it uses, but no approvals, chat
+or recordings: you approve the design again. Forge checks a file before it opens it, and runs nothing in it.
+
 A part that Forge doesn't know can be added with **Add your own part…** in the Circuit tab: either like a part that it knows with other
 numbers, such as a blue LED, or as a module with its pins and what it draws. Own parts are kept in your settings, for all your projects.
 

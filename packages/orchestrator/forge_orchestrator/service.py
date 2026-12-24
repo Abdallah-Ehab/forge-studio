@@ -8,7 +8,7 @@ from typing import Any
 from fastmcp import FastMCP
 from forge_core.event_types import AgentStatus, ErrorInfo, UserMessage
 from forge_core.schemas import Decision, Event, PartVariants, Question
-from forge_core.store import ProjectStore, Workspace
+from forge_core.store import PROJECT_FILE, ProjectStore, Workspace
 from forge_mcp import build_server
 from pydantic import BaseModel
 
@@ -149,8 +149,9 @@ async def serve(
     first = True
 
     def find() -> list[ProjectStore]:
-        known = [p.parent for p in workspace.root.glob("*/events.jsonl") if p.parent not in workers]
-        return [ProjectStore(folder) for folder in known]
+        # A folder without a project file is still being made.
+        folders = [p.parent for p in workspace.root.glob(f"*/{PROJECT_FILE}") if p.parent not in workers]
+        return [ProjectStore(folder) for folder in folders if (folder / "events.jsonl").exists()]
 
     async def guarded(store: ProjectStore, is_new: bool) -> None:
         try:

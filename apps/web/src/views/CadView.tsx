@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
 import { Assembling, Dimensions, Instances, picture, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
-import { AddShape, StartByHand, useByHand } from '@/components/ByHand'
+import { AddShape, GoOnByHand, StartByHand, useByHand } from '@/components/ByHand'
 import { SpotCard } from '@/components/SpotCard'
 import { addPlace, BentPart, emptySetup, StrengthPanel, type Setup, type Shown } from '@/components/StrengthTest'
 import { PreviewNote } from '@/components/VariantCard'
@@ -264,6 +264,7 @@ export default function CadView() {
         <button className={`btn ${setup ? 'btn-on' : ''}`} aria-pressed={!!setup} disabled={!canPoint && !setup} title={canPoint ? 'Push on a part and see how it bends, and whether it breaks' : 'Go back to the real, live model first'}
           onClick={() => { if (setup) closeTest(); else { setPointing(false); mark(null); setSetup(emptySetup) } }}>Test strength</button>
         {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
+        {canPoint && <GoOnByHand kind="mechanical" />}
         {!past && <UndoButton />}
         <button className="btn ml-auto px-2" aria-label="Save a picture" title="Save a picture of the model" onClick={() => void picture.take?.().then((p) => { if (p) saveFile('model.png', p) })}><Icon name="camera" /></button>
         <button className="btn" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>

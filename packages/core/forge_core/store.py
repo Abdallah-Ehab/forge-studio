@@ -4,7 +4,8 @@ import json
 import logging
 import os
 import re
-from collections.abc import Iterable, Iterator
+import shutil
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -322,8 +323,18 @@ class Workspace:
     def __init__(self, root: Path | None = None) -> None:
         self.root = (root or default_projects_dir()).resolve()
 
-    def create(self, name: str, description: str = "", actor: Actor = "user") -> ProjectStore:
-        """Create a project folder. The id comes from the name, with a number added if it's taken."""
+    def create(
+        self,
+        name: str,
+        description: str = "",
+        actor: Actor = "user",
+        fill: Callable[[ProjectStore, Project], Iterable[tuple[str, BaseModel]]] | None = None,
+    ) -> ProjectStore:
+        """Create a project folder. The id comes from the name, with a number added if it's taken.
+
+        `fill` puts files into it and may change the project. It returns the events that tell a page about
+        them. Nobody sees the project before that is done, and nothing is left if it fails.
+        """
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48].strip("-") or "project"
         self.root.mkdir(parents=True, exist_ok=True)
         number = 1
@@ -334,14 +345,21 @@ class Workspace:
                 break
             except FileExistsError:
                 number += 1
-        for sub in _FOLDERS:
-            (folder / sub).mkdir(parents=True)
-        (folder / ".forge").mkdir()
-        (folder / ".forge" / ".gitignore").write_text("*\n")
-        store = ProjectStore(folder)
-        project = Project(id=folder.name, name=name, description=description)
-        store._save_project(project)
-        store.events.append("project.created", project, actor)
+        try:
+            for sub in _FOLDERS:
+                (folder / sub).mkdir(parents=True)
+            (folder / ".forge").mkdir()
+            (folder / ".forge" / ".gitignore").write_text("*\n")
+            store = ProjectStore(folder)
+            project = Project(id=folder.name, name=name, description=description)
+            events = list(fill(store, project)) if fill else []
+            store.events.append("project.created", project, actor)
+            for event_type, data in events:
+                store.events.append(event_type, data, actor)
+            store._save_project(project)  # last, because this file makes the folder a project
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
         return store
 
     def open(self, project_id: str) -> ProjectStore:

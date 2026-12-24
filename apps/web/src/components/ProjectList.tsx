@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { errorText } from '@/lib/api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { errorText, type MadeProject } from '@/lib/api'
 import { STAGE } from '@/lib/labels'
 import { api, openProject } from '@/state/studio'
 import { useUi } from '@/state/ui'
@@ -34,10 +34,34 @@ function Examples({ onOpen }: { onOpen: (id: string) => void }) {
   )
 }
 
-/** One project, with a menu to rename it or put it away. */
-function ProjectRow({ p, onOpen, onChanged }: { p: Project; onOpen: () => void; onChanged: () => void }) {
+interface Notice { text: string; notes: string[]; id?: string }
+
+const madeNotice = ({ project, notes }: MadeProject): Notice => ({
+  id: project.id, notes,
+  text: `“${project.name}” is ready, with the whole design. Approvals, chat and recordings don’t come along${project.stale_stages.length ? ', so the later stages are marked out of date until you approve them again' : ''}.`,
+})
+
+/** One project, with a menu to rename, copy, save it or put it away. */
+function ProjectRow({ p, onOpen, onChanged, onNotice }: { p: Project; onOpen: () => void; onChanged: () => void; onNotice: (n: Notice) => void }) {
   const [name, setName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const menu = useRef<HTMLDetailsElement>(null)
+  const make = async (what: string, action: () => Promise<Notice>) => {
+    if (menu.current) menu.current.open = false
+    setBusy(what)
+    setError(null)
+    try { onNotice(await action()); onChanged() } catch (e) { setError(errorText(e, 'That didn’t work.')) }
+    setBusy(null)
+  }
+  const save = async (): Promise<Notice> => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(await api.projectFile(p.id))
+    link.download = `${p.id}.forge`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+    return { text: `“${p.name}” was saved as ${link.download}, with the whole design. Approvals, chat and recordings aren’t in the file.`, notes: [] }
+  }
   const change = async (args: object) => {
     try { await api.callTool(p.id, 'project_describe', args); setName(null); setError(null); onChanged() } catch (e) { setError(errorText(e, 'That didn’t work.')) }
   }
@@ -46,11 +70,13 @@ function ProjectRow({ p, onOpen, onChanged }: { p: Project; onOpen: () => void; 
       {name === null ? (
         <div className="flex items-baseline gap-3">
           <button onClick={onOpen} className="flex min-w-0 flex-1 items-baseline justify-between gap-4 py-2.5 text-left hover:underline">
-            <span className="font-medium">{p.name}</span><span className="shrink-0 text-sm text-soft">{STAGE[p.stage]}</span></button>
-          <details className="relative shrink-0 text-sm" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false }}>
+            <span className="font-medium">{p.name}</span><span className="shrink-0 text-sm text-soft">{busy ?? STAGE[p.stage]}</span></button>
+          <details ref={menu} className="relative shrink-0 text-sm" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false }}>
             <summary className="cursor-pointer list-none rounded px-1.5 text-soft hover:text-ink" aria-label={`Options for ${p.name}`}>⋯</summary>
             <div className="absolute top-full right-0 z-10 grid w-40 rounded border border-edge2 bg-raised py-1">
               <button className="px-3 py-1 text-left hover:bg-panel" onClick={() => setName(p.name)}>Rename</button>
+              <button className="px-3 py-1 text-left hover:bg-panel" disabled={!!busy} onClick={() => void make('Copying…', async () => madeNotice(await api.copyProject(p.id)))}>Make a copy</button>
+              <button className="px-3 py-1 text-left hover:bg-panel" disabled={!!busy} onClick={() => void make('Saving…', save)}>Save as a file</button>
               <button className="px-3 py-1 text-left hover:bg-panel" onClick={() => void change({ archived: !p.archived })}>{p.archived ? 'Take it out again' : 'Put away'}</button>
             </div>
           </details>
@@ -74,6 +100,8 @@ export function ProjectList() {
   const [idea, setIdea] = useState('')
   const [search, setSearch] = useState('')
   const [archive, setArchive] = useState(false)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [fileState, setFileState] = useState<{ busy: boolean; error?: string }>({ busy: false })
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
   const away = projects?.filter((p) => p.archived).length ?? 0
   const shown = (projects ?? []).filter((p) => !!p.archived === (archive && away > 0) && words.every((w) => `${p.name} ${p.description}`.toLowerCase().includes(w)))
@@ -93,6 +121,11 @@ export function ProjectList() {
       open(p.id)
       if (idea.trim()) await api.sendMessage(p.id, idea.trim())
     } catch (e) { setCreateError(errorText(e, 'The project wasn’t created.')) }
+  }
+  const openFile = async (file: File) => {
+    setFileState({ busy: true })
+    setNotice(null)
+    try { setNotice(madeNotice(await api.openProjectFile(file))); setFileState({ busy: false }); load() } catch (e) { setFileState({ busy: false, error: errorText(e, 'The file wasn’t opened.') }) }
   }
   return (
     <div className="graticule h-full overflow-y-auto">
@@ -114,12 +147,24 @@ export function ProjectList() {
           {error && <div role="alert" className="mt-3"><p>{error}</p><button className="btn mt-2" onClick={load}>Try again</button></div>}
           {projects?.length === 0 && <p className="mt-2 text-soft">None yet. Describe one to start.</p>}
           {projects && projects.length > 6 && <input className="field mt-3" type="search" aria-label="Find a project" placeholder="Find a project" value={search} onChange={(e) => setSearch(e.target.value)} />}
+          {notice && (
+            <div role="status" className="mt-3 rounded border border-edge2 bg-raised px-3 py-2 text-sm">
+              <p>{notice.text}</p>
+              {notice.notes.map((n) => <p key={n} className="mt-1 text-soft">{n}</p>)}
+              <div className="mt-2 flex gap-2">{notice.id && <button className="btn" onClick={() => open(notice.id!)}>Open it</button>}<button className="btn" onClick={() => setNotice(null)}>Close</button></div>
+            </div>
+          )}
           <ul className="mt-2" aria-label="Projects">
-            {shown.map((p) => <ProjectRow key={p.id} p={p} onOpen={() => open(p.id)} onChanged={load} />)}
+            {shown.map((p) => <ProjectRow key={p.id} p={p} onOpen={() => open(p.id)} onChanged={load} onNotice={setNotice} />)}
           </ul>
           {!!projects?.length && !shown.length && <p className="mt-2 text-soft">{words.length ? 'No project matches.' : 'All projects are put away.'}</p>}
           {away > 0 && <button className="mt-3 block text-sm text-soft underline underline-offset-3 hover:text-ink" aria-pressed={archive} onClick={() => setArchive(!archive)}>{archive ? 'Back to the current projects' : `Projects that you put away (${away})`}</button>}
-          <a className="mt-4 inline-block text-soft underline underline-offset-3 hover:text-ink" href="/?mock=1">Watch the demo</a>
+          <label className={`btn mt-4 w-fit focus-within:outline-2 focus-within:outline-beam ${fileState.busy ? 'opacity-60' : 'cursor-pointer'}`}>
+            {fileState.busy ? 'Opening the file…' : 'Open a project file…'}
+            <input type="file" accept=".forge" className="sr-only" disabled={fileState.busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void openFile(file) }} />
+          </label>
+          {fileState.error && <p role="alert" className="mt-2 text-sm text-bad">{fileState.error}</p>}
+          <a className="mt-4 block w-fit text-soft underline underline-offset-3 hover:text-ink" href="/?mock=1">Watch the demo</a>
         </section>
       </main>
     </div>

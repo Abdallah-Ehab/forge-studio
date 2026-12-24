@@ -25,15 +25,23 @@ export interface DecisionBody {
   decision: 'approve' | 'reject'; proposal_id: string; option_id?: string; feedback?: string
 }
 
+/** `notes` say what the user should know about it. */
+export interface MadeProject { project: Project; notes: string[] }
+
 export class Api {
   constructor(private readonly fetcher: Fetcher = (p, i) => fetch(p, i)) {}
 
   private async req<T>(path: string, body?: unknown, keepalive = false): Promise<T> {
+    const res = await this.send(path, body === undefined ? undefined : {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(keepalive ? { keepalive } : {}),
+    })
+    return (await res.json()) as T
+  }
+
+  private async send(path: string, init?: RequestInit): Promise<Response> {
     let res: Response
     try {
-      res = await this.fetcher(path, body === undefined ? undefined : {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), ...(keepalive ? { keepalive } : {}),
-      })
+      res = await this.fetcher(path, init)
     } catch {
       throw new ApiError(0, 'Unreachable', 'Forge isn’t reachable. Check that `forge serve` is running.')
     }
@@ -48,7 +56,7 @@ export class Api {
       }
       throw new ApiError(res.status, e?.code ?? 'Error', e?.message ?? fallback, e?.details)
     }
-    return (await res.json()) as T
+    return res
   }
 
   /** True if the server is older than this page. Servers from before this question existed don't know it. */
@@ -63,6 +71,14 @@ export class Api {
   async examples(): Promise<unknown[]> { return (await this.req<{ examples: unknown[] }>('/api/examples')).examples }
   startExample(id: string): Promise<Project> { return this.req(`/api/examples/${encodeURIComponent(id)}`, {}) }
   project(id: string): Promise<Project> { return this.req(`/api/projects/${encodeURIComponent(id)}`) }
+  /** A new project with the same design, without its approvals and history. */
+  copyProject(id: string): Promise<MadeProject> { return this.req(`/api/projects/${encodeURIComponent(id)}/copy`, {}) }
+  /** The whole design as one file, for `openProjectFile` here or on another computer. */
+  async projectFile(id: string): Promise<Blob> { return (await this.send(`/api/projects/${encodeURIComponent(id)}/project-file`)).blob() }
+  async openProjectFile(file: Blob): Promise<MadeProject> {
+    const res = await this.send('/api/project-files', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
+    return (await res.json()) as MadeProject
+  }
   tools(): Promise<ToolSpec[]> { return this.req('/api/tools') }
   /** `keepalive` is for a call while the page is closing: the browser then sends it all the same. */
   callTool(id: string, name: string, args: unknown, keepalive = false): Promise<unknown> {

@@ -433,6 +433,20 @@ def start_by_hand(store: ProjectStore, kind: ProjectKind, largest: Quantity | No
     return decide(store, Gate.G1, "approve", proposal.id, "by-hand")
 
 
+def without_approvals(project: Project) -> tuple[Stage, list[Stage]]:
+    """The stage and the stale stages of a project like this one, but without any approval: as after its first
+    gate was reopened."""
+    stage = project.return_stage or project.stage
+    if segment_index(stage) == 0 and not project.approved_gates:
+        return stage, project.stale_stages
+    return SEGMENTS[0][0][-1], _later_stages(project.kind, 0)
+
+
+def _later_stages(kind: ProjectKind, index: int) -> list[Stage]:
+    """The stages of such a project after a segment."""
+    return [s for stages, g in SEGMENTS[index + 1 :] if g not in _LEFT_OUT[kind] for s in stages]
+
+
 def reopen(store: ProjectStore, gate: Gate, feedback: str | None = None) -> Decision:
     """Go back to the stages before an approved gate. Later work is marked stale, not deleted.
     Human REST channel only."""
@@ -455,10 +469,7 @@ def reopen(store: ProjectStore, gate: Gate, feedback: str | None = None) -> Deci
             project.approved_gates = {
                 g: d for g, d in project.approved_gates.items() if _gate_index(g) < index
             }
-            left_out = _LEFT_OUT[project.kind]
-            project.stale_stages = [
-                s for stages, g in SEGMENTS[index + 1 :] if g not in left_out for s in stages
-            ]
+            project.stale_stages = _later_stages(project.kind, index)
             _clear_pending(project)
         store.events.append("gate.decided", record, "user")
         _emit_stage(store, before, project.stage, f"{gate} reopened", project.stale_stages, "user")

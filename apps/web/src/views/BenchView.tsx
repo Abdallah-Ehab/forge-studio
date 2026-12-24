@@ -5,6 +5,7 @@ import { ControlRow } from '@/components/Controls'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
 import { Transport } from '@/components/Transport'
+import { GoOnByHand } from '@/components/ByHand'
 import { BenchPart, BenchParts, GROUND, usePartList } from '@/components/BenchParts'
 import { SchematicSurface, type Editing, type SimLayer } from '@/components/SchematicSurface'
 import { Reopen } from '@/components/Header'
@@ -624,7 +625,7 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
         </span>
       </div>
       {bench.design_changed && <p className="mt-1 text-warn">The design has changed since you started this draft. Using your draft undoes those newer changes.</p>}
-      {wait && <p className="mt-1 text-soft">{wait}</p>}
+      {wait && <div className="mt-1 flex items-center gap-4 text-soft"><p>{wait}</p><GoOnByHand kind="circuit" /></div>}
       {error && <p role="alert" className="mt-1 text-bad">{error}</p>}
       <details className="mt-1 text-soft"><summary>{count === 1 ? '1 difference' : `${count} differences`}</summary>
         <ul className="mt-1 grid max-h-40 gap-0.5 overflow-y-auto">{bench.changes.map((c) => <li key={c}>{c}</li>)}</ul>

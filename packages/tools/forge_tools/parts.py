@@ -6,7 +6,7 @@ from forge_core.errors import Conflict, ValidationFailed
 from forge_core.schemas import Component, ComponentCategory, Gate, Id, Model, Params, Pin, PinId
 from forge_core.units import Current, Voltage
 from forge_parts import ParamConstraint, get_part, other_words, search_parts
-from forge_parts.own import is_own, like, module, remove_own, save_own
+from forge_parts.own import MODULE, base_of, is_own, like, module, remove_own, save_own
 from pydantic import Field, model_validator
 
 from forge_tools.registry import ToolContext, tool
@@ -86,6 +86,7 @@ def parts_get(ctx: ToolContext, inp: PartsGetIn) -> PartsGetOut:
 
 # --- The user's own parts -------------------------------------------------------------------------
 
+_SOURCES, _NO_SOURCE = "Its numbers come from: ", "nobody said where"
 PinKind = Literal["power_in", "power_out", "ground", "input", "output", "bidirectional", "passive"]
 
 
@@ -144,19 +145,8 @@ class SaveOwnIn(Model):
         return self
 
 
-@tool(
-    name="parts_save_own",
-    title="Save an own part",
-    read_only=False,
-    destructive=True,
-    requires_project=False,
-)
-def parts_save_own(ctx: ToolContext, inp: SaveOwnIn) -> PartsGetOut:
-    """Add a part that the library lacks to the user's own parts, for all their projects. If a library part
-    works the same way, name it in `like` and give the numbers that differ, such as another motor's voltage
-    and stall current, or another LED's forward voltage. Otherwise describe it as a `module`: Forge then only
-    knows its pins and what it draws, says so, and gives it a labelled pin header on a circuit board. Take
-    the numbers from a datasheet and name it in `sources`; never guess them. The part stays unverified."""
+def make_own(inp: SaveOwnIn) -> Component:
+    """The part that these numbers describe. It isn't saved."""
     if inp.like:
         base = get_part(inp.like)
         if base.category in (ComponentCategory.MCU, ComponentCategory.MECHANICAL):
@@ -184,7 +174,40 @@ def parts_save_own(ctx: ToolContext, inp: SaveOwnIn) -> PartsGetOut:
     part.suppliers = []
     part.source_urls = [s for s in inp.sources if s.startswith(("http://", "https://"))]
     told = [s for s in inp.sources if s not in part.source_urls]
-    part.notes.append(f"Its numbers come from: {'; '.join(told + part.source_urls) or 'nobody said where'}.")
+    part.notes.append(f"{_SOURCES}{'; '.join(told + part.source_urls) or _NO_SOURCE}.")
+    return part
+
+
+def described(part: Component) -> SaveOwnIn:
+    """What to give `make_own` for such a part. Raises NotFound if this library lacks the part it is like."""
+    note = next((n for n in reversed(part.notes) if n.startswith(_SOURCES)), f"{_SOURCES}{_NO_SOURCE}.")
+    told = note.removeprefix(_SOURCES).removesuffix(".").removesuffix("; ".join(part.source_urls))
+    told = told.removesuffix("; ")
+    sources = [told[:500], *part.source_urls] if told and told != _NO_SOURCE else part.source_urls
+    if base_of(part.id) != base_of(MODULE):
+        base = get_part(base_of(part.id))
+        params = {k: v for k, v in part.params.items() if k in base.params and v != base.params[k]}
+        return SaveOwnIn(name=part.name, like=base.id, params=params, sources=sources)
+    numbers = {k: part.params[k] for k in ("supply_voltage_min", "supply_voltage_max", "supply_current")}
+    pins = [{"id": p.id, "kind": p.kind} for p in part.pins]
+    about = {"category": part.category, "pins": pins, "description": part.description[:300], **numbers}
+    return SaveOwnIn(name=part.name, module=OwnModule.model_validate(about), sources=sources)
+
+
+@tool(
+    name="parts_save_own",
+    title="Save an own part",
+    read_only=False,
+    destructive=True,
+    requires_project=False,
+)
+def parts_save_own(ctx: ToolContext, inp: SaveOwnIn) -> PartsGetOut:
+    """Add a part that the library lacks to the user's own parts, for all their projects. If a library part
+    works the same way, name it in `like` and give the numbers that differ, such as another motor's voltage
+    and stall current, or another LED's forward voltage. Otherwise describe it as a `module`: Forge then only
+    knows its pins and what it draws, says so, and gives it a labelled pin header on a circuit board. Take
+    the numbers from a datasheet and name it in `sources`; never guess them. The part stays unverified."""
+    part = make_own(inp)
     if inp.replace:
         _not_approved(ctx, part.id)
     return PartsGetOut(part=save_own(part, inp.replace))

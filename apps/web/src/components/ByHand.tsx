@@ -44,6 +44,18 @@ export function StartByHand() {
   )
 }
 
+/** For a design that is there already but whose concept isn't approved, such as a copy: approves the concept, like `StartByHand`. */
+export function GoOnByHand({ kind }: { kind: 'circuit' | 'mechanical' }) {
+  const project = useStudio((s) => s.live.project)
+  const { canStart } = useByHand()
+  const [error, setError] = useState<string | null>(null)
+  if (!canStart || project?.kind !== kind) return null
+  return <>
+    <button className="btn" title="The concept is your own then, and you can change the design" onClick={() => void api.startByHand(project.id, kind).then(() => setError(null), (e) => setError(errorText(e, 'That didn’t work.')))}>Go on without an agent</button>
+    {error && <span role="alert" className="text-bad">{error}</span>}
+  </>
+}
+
 interface Generator {
   name: string; title: string; category: string; description: string; simplified: string; default_material: string
   params: { name: string; kind: 'length' | 'angle' | 'number' | 'integer' | 'text'; default: Scalar }[]
