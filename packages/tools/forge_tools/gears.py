@@ -14,7 +14,7 @@ from forge_mechanical.library import generate
 from forge_mechanical.stdlib import gear_centre_distance
 from pydantic import Field
 
-from forge_tools.mechanical import PartSource, build_part, free_id
+from forge_tools.mechanical import PartSource, build_part, free_id, given_mass
 from forge_tools.registry import ToolContext, tool
 
 _SAME = ("module", "width", "pressure_angle", "backlash")
@@ -120,7 +120,14 @@ def assembly_add_gear(ctx: ToolContext, inp: AddGearIn) -> AddGearOut:
         bore = inp.bore.m_as("mm") if inp.bore else min(_number(gear, "bore"), max(0.0, round(largest, 1)))
         wanted = {n: gear.parameters[n] for n in _SAME} | {"teeth": inp.teeth, "bore": q(bore, "mm")}
         _, wanted = generate("spur_gear", wanted)  # with every parameter, and refused here if it can't be
-        part = next((p for p in store.list_parts() if _is_same(p, wanted, gear.material)), None)
+        part = next(
+            (
+                p
+                for p in store.list_parts()
+                if _is_same(p, wanted, gear.material) and not given_mass(store, p)
+            ),
+            None,
+        )
         if part is None:
             taken = {p.id for p in store.list_parts()}
             base = part_id = f"gear-{inp.teeth}"

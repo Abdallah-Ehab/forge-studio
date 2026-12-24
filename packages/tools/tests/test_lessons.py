@@ -142,3 +142,6 @@ def test_a_flash_that_nobody_can_see_does_not_count() -> None:
     assert seen(*[(0.5, 10), (4e-6, 0)] * 5) == 1  # without the second delay
     assert seen(*[(4e-6, 10), (0.5, 0)] * 5) == 0  # without the first one
     assert seen((0.5, 0), (0.5, 10), (1e-5, 0), (1e-5, 10), (0.5, 0), (0.5, 10)) == 2
+    pulses = [(1e-3, 10), (1e-3, 0)] * 250
+    assert seen(*([*pulses, (0.5, 0)] * 5)) == 5  # half as bright, with analogWrite
+    assert seen(*pulses) == 1  # far too fast to see

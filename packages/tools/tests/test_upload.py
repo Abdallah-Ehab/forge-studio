@@ -326,6 +326,7 @@ def test_only_a_person_opens_the_monitor(store: ProjectStore) -> None:
         ("Serial.begin(115'200);", 115200),
         ("Serial.begin(9600, SERIAL_8E1);", 9600),
         ("#if 0\nSerial.begin(9600);\n#endif\nSerial.begin(115200);", 115200),
+        ("#if 0\n#ifdef A\n#endif\nSerial.begin(300);\n#else\nSerial.begin(9600);\n#endif", 9600),
         ("", None),
     ],
 )

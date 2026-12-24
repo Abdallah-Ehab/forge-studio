@@ -110,9 +110,8 @@ def assembly_repeat_part(ctx: ToolContext, inp: RepeatPartIn) -> RepeatPartOut:
             raise ValidationFailed(f"that would be {len(poses)} parts, and {MOST_COPIES} is the most")
         if len(poses) < 2:
             raise ValidationFailed("there must be two or more of them")
-        close = [m for m in poses[1:] if np.allclose(m, poses[0], atol=1e-6)]
-        if close:
-            raise ValidationFailed("they would all be in the same place; give a step")
+        if len({tuple(m.round(4).ravel() + 0.0) for m in poses}) < len(poses):
+            raise ValidationFailed("some of them would be in the same place; change the steps")
         new = []
         for m in poses[1:]:
             made = PartInstance(

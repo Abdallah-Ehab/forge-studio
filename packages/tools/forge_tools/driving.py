@@ -11,12 +11,12 @@ with its own origin and axes on those of the start.
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from math import atan2, cos, degrees, hypot, inf, radians, sin
+from math import atan2, cos, degrees, hypot, inf, pi, radians, sin
 from typing import Annotated, Any
 
 import numpy as np
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import Assembly, Id, Model, Part, Transform
+from forge_core.schemas import Assembly, Id, Joint, Model, Part, Transform
 from forge_core.units import Length, Quantity, q
 from forge_physics.live import LiveJoints
 from forge_physics.mjcf import to_assembly
@@ -30,10 +30,10 @@ RESTART = CONTROL + "restart"
 _FAR = 20.0  # m, the farthest place on the floor
 _WALL = 0.01  # m thick
 _NEAR = 0.01
+_INSIDE = 5e-3  # m that something is in the machine before it counts as put there, and not as touched
 _LOOSE = 1.5e-3  # m that a wheel may hang over the floor before somebody is told
 CONE = radians(7.5)
 """Half the angle in which an HC-SR04 hears its echo. Its data sheet gives 15 degrees for the whole."""
-_RAYS = np.linspace(-CONE, CONE, 7)
 _LEVEL = radians(15)
 SPOT = 2e-3
 """Radius of what a line sensor sees of the floor, in m. Assumed: no data sheet gives it for these modules."""
@@ -255,6 +255,22 @@ def _from_corner(p: Point, outline: Sequence[Point]) -> Touch:
     return p, (-way[0], -way[1]), gap
 
 
+def overlap(outline: Sequence[Point], slab: Slab) -> tuple[float, Point]:
+    """How deep the machine and a slab overlap (negative if they don't), and the shortest way out."""
+    c, s = cos(slab.turned), sin(slab.turned)
+    sides = [(c, s), (-c, -s), (-s, c), (s, -c)]
+    for a, b in zip(outline, [*outline[1:], outline[0]], strict=True):
+        long = hypot(b[0] - a[0], b[1] - a[1])
+        sides.append(((a[1] - b[1]) / long, (b[0] - a[0]) / long))  # into the machine
+    corners = slab.corners()
+    least = (inf, (0.0, 0.0))
+    for way in sides:
+        near = min(x * way[0] + y * way[1] for x, y in outline)
+        far = max(x * way[0] + y * way[1] for x, y in corners)
+        least = min(least, (far - near, way))
+    return least
+
+
 # --- The machine on it ----------------------------------------------------------------------------
 
 
@@ -314,13 +330,40 @@ class Ground:
     bumps: list[Bump] = field(default_factory=list)
     tipped: list[float] = field(default_factory=list)
     put: list[float] | None = None
+    onto: list[str] = field(default_factory=list)
+    """Boxes that somebody put onto the machine."""
+    jumps: list[tuple[float, float]] = field(default_factory=list)
+    """When it was put back to its start: between these two times."""
 
     def __post_init__(self) -> None:
         self.at = list(self.start)
         self.slips = [0.0] * len(self.wheels)
         self.slid = [0.0] * len(self.wheels)
         self.reach = max(hypot(*p) for p in self.outline)
-        self.lines = [(x.path.metres(), x.width.m_as("m")) for x in self.floor.lines]
+        self.seen_at = 0.0  # time of the last look
+        self.jumping = False
+        pieces = [
+            (*a, *b, x.width.m_as("m") / 2) for x in self.floor.lines for a, b in pairwise(x.path.metres())
+        ]
+        self.lines = np.array(pieces, dtype=float).reshape(-1, 5)
+        self.moved()
+        self.inside_now = self.inside()
+
+    def moved(self) -> None:
+        """To be called after a change of `things`: what is worked out once for all of them."""
+        self.middles = np.array([(s.x, s.y) for s in self.things], dtype=float).reshape(-1, 2)
+        self.radii = np.array([hypot(s.wide, s.deep) for s in self.things])
+        self.heights = np.array([s.height for s in self.things])
+        self.corners = np.array([s.corners() for s in self.things], dtype=float).reshape(-1, 4, 2)
+
+    def inside(self) -> list[str]:
+        """What stands where the machine is."""
+        x, y, turn = self.at
+        c, s = cos(turn), sin(turn)
+        here = [(x + c * a - s * b, y + s * a + c * b) for a, b in self.outline]
+        close = np.hypot(self.middles[:, 0] - x, self.middles[:, 1] - y) < self.reach + self.radii
+        found = [self.things[n] for n in np.flatnonzero(close)]
+        return list(dict.fromkeys(f.id for f in found if overlap(here, f)[0] > _INSIDE))
 
     # --- For the shafts
 
@@ -336,6 +379,7 @@ class Ground:
         }
         if self.put:
             out["put"], self.at, self.put = self.put, list(self.put), None
+            self.jumping = True
         return out
 
     def _standing(self, w: Wheel) -> dict[str, Any]:
@@ -356,15 +400,19 @@ class Ground:
         c, s = cos(turn), sin(turn)
         margin = _NEAR + 0.01 * hypot(self.speed[0], self.speed[1])
         found: list[tuple[float, dict[str, Any]]] = []
-        for n, thing in enumerate(self.things):
+        away = np.hypot(self.middles[:, 0] - x, self.middles[:, 1] - y)
+        for n in np.flatnonzero(away <= self.reach + self.radii + margin).tolist():
+            thing = self.things[n]
             dx, dy = thing.x - x, thing.y - y
-            if hypot(dx, dy) > self.reach + hypot(thing.wide, thing.deep) + margin:
-                continue
             here = Slab(
                 thing.id, c * dx + s * dy, c * dy - s * dx, thing.wide, thing.deep, thing.turned - turn, 0
             )
             touches = [_from_slab(p, here) for p in self.outline]
             touches += [_from_corner(p, self.outline) for p in here.corners()]
+            if min(gap for *_, gap in touches) < -_INSIDE:
+                # Deep inside, each corner would have its own nearest way out, and they would pull it apart.
+                deep, out = overlap(self.outline, here)
+                touches = [(p, out, -deep) for p, _, gap in touches if gap < 0]
             for at, way, gap in touches:
                 if gap < margin:
                     found.append((gap, {"at": list(at), "normal": list(way), "gap": gap, "thing": n}))
@@ -375,6 +423,10 @@ class Ground:
         """What the shafts say that the machine did."""
         self.at, self.speed = body["at"], body["speed"]
         self.slips, self.slid = body["slips"], body["slid"]
+        if self.jumping:
+            self.jumps.append((self.seen_at, t))
+            self.jumping = False
+        self.seen_at = t
         self.bumps += [Bump(at, self.things[int(n)].id, speed) for at, n, speed in body["hits"]]
         if body["tips"]:
             self.tipped.append(t)
@@ -403,6 +455,11 @@ class Ground:
             return
         name, _, axis = control.removeprefix(CONTROL).rpartition(".")
         setattr(next(s for s in self.things if s.id == name), axis, value / 1000)
+        before = name in self.inside_now
+        self.moved()
+        self.inside_now = self.inside()
+        if name in self.inside_now and not before and name not in self.onto:
+            self.onto.append(name)
 
     # --- What sensors see
 
@@ -411,15 +468,20 @@ class Ground:
         at = self.joints.carried(spot.carrier, spot.at)
         x, y, turn = self.at
         px, py = x + cos(turn) * at[0] - sin(turn) * at[1], y + sin(turn) * at[0] + cos(turn) * at[1]
-        most = 0.0
-        for path, wide in self.lines:
-            for (ax, ay), (bx, by) in pairwise(path):
-                dx, dy = bx - ax, by - ay
-                size = dx * dx + dy * dy
-                share = min(max(((px - ax) * dx + (py - ay) * dy) / size, 0.0), 1.0) if size else 0.0
-                inside = wide / 2 - hypot(px - ax - share * dx, py - ay - share * dy)
-                most = max(most, 0.5 + inside / (2 * SPOT))
-        return min(most, 1.0)
+        if not len(self.lines):
+            return 0.0
+        ax, ay, bx, by, half = self.lines.T
+        dx, dy = bx - ax, by - ay
+        size = np.maximum(dx * dx + dy * dy, 1e-18)
+        share = np.clip(((px - ax) * dx + (py - ay) * dy) / size, 0.0, 1.0)
+        off = np.hypot(px - ax - share * dx, py - ay - share * dy)
+
+        def below(edge: np.ndarray) -> np.ndarray:
+            """How much of the spot lies on one side of a straight edge, from 0 to 1."""
+            u = np.clip(edge / SPOT, -1.0, 1.0)
+            return 0.5 + (u * np.sqrt(1 - u * u) + np.arcsin(u)) / pi
+
+        return float((below(half - off) - below(-half - off)).max())
 
     def above(self, spot: Eye) -> float:
         """How high a sensor is above the floor, in m."""
@@ -434,25 +496,32 @@ class Ground:
         x, y, turn = self.at
         c, s = cos(turn), sin(turn)
         px, py = x + c * at[0] - s * at[1], y + s * at[0] + c * at[1]
-        looks = atan2(way[1], way[0]) + turn + _RAYS
-        dx, dy = np.cos(looks), np.sin(looks)
-        nearest = inf
-        for thing in self.things:
-            if thing.height < at[2] - self.level:
-                continue
-            tc, ts = cos(thing.turned), sin(thing.turned)
-            ox, oy = px - thing.x, py - thing.y
-            a, b = tc * ox + ts * oy, tc * oy - ts * ox
-            da, db = tc * dx + ts * dy, tc * dy - ts * dx
+        tall = self.heights >= at[2] - self.level
+        if not tall.any():
+            return inf
+        middle = atan2(way[1], way[0]) + turn
+        # Every side of every slab, in a frame that looks along the middle of the cone.
+        dx, dy = self.corners[tall, :, 0] - px, self.corners[tall, :, 1] - py
+        along, across = cos(middle) * dx + sin(middle) * dy, cos(middle) * dy - sin(middle) * dx
+        ax, ay = along, across
+        bx, by = np.roll(along, -1, axis=1), np.roll(across, -1, axis=1)
+        if ((ax * by - ay * bx) >= 0).all(axis=1).any():
+            return 0.0  # it is inside something
+        # The piece of each side that is between the two edges of the cone.
+        first, last = np.zeros_like(ax), np.ones_like(ax)
+        for sign in (1.0, -1.0):
+            a, b = ax * sin(CONE) + sign * ay * cos(CONE), bx * sin(CONE) + sign * by * cos(CONE)
             with np.errstate(divide="ignore", invalid="ignore"):
-                a1, a2 = (-thing.wide - a) / da, (thing.wide - a) / da
-                b1, b2 = (-thing.deep - b) / db, (thing.deep - b) / db
-            first = np.maximum(np.fmin(a1, a2), np.fmin(b1, b2))
-            last = np.minimum(np.fmax(a1, a2), np.fmax(b1, b2))
-            hit = (last >= first) & (last > 0)
-            if hit.any():
-                nearest = min(nearest, float(np.maximum(first[hit], 0).min()))
-        return nearest
+                cross = a / (a - b)
+            first = np.where((a < 0) & (b >= 0), np.maximum(first, cross), first)
+            last = np.where((a >= 0) & (b < 0), np.minimum(last, cross), last)
+            last = np.where((a < 0) & (b < 0), -1.0, last)
+        ex, ey = bx - ax, by - ay
+        share = np.clip(
+            -(ax * ex + ay * ey) / np.maximum(ex * ex + ey * ey, 1e-18), first, np.maximum(first, last)
+        )
+        reach = np.hypot(ax + share * ex, ay + share * ey)[first <= last]
+        return float(reach.min()) if reach.size else inf
 
 
 def _box(part: Part, transform: Transform) -> np.ndarray:
@@ -465,6 +534,42 @@ def _box(part: Part, transform: Transform) -> np.ndarray:
         np.array([x, y, z]) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])
     ]
     return np.array([to_assembly(transform, p) for p in corners])
+
+
+def _round(
+    part: Part, transform: Transform, origin: np.ndarray, axis: np.ndarray
+) -> tuple[float, float, float] | None:
+    """The radius of a part around an axis, and where it begins and ends along that. It is the same however
+    far the part was turned around the axis, unlike the bounding box. None if it lies askew to the axis."""
+    b = part.bounding_box
+    assert b
+    zero = to_assembly(transform, np.zeros(3))
+    turned = np.array([to_assembly(transform, one) - zero for one in np.eye(3)])  # its own axes
+    own = turned @ axis
+    k = int(np.argmax(np.abs(own)))
+    if abs(own[k]) < 0.9999:
+        return None
+    centre = turned @ (origin - zero)
+    ends = np.array([b.min.m_as("m"), b.max.m_as("m")]) - centre
+    radius = max(float(np.abs(ends[:, i]).max()) for i in range(3) if i != k)
+    low, high = sorted(float(e * own[k]) for e in ends[:, k])
+    return radius, low, high
+
+
+def _hangs_on(joint: Joint, assembly: Assembly, joints: LiveJoints) -> str | None:
+    """A joint between this wheel and the machine that turns freely, as in a swivel caster."""
+    names = [j.id for j in joints.joints]
+    rows = joints.mech.coupling
+    driven = {n for a in assembly.actuators if a.joint_id in names
+              for n in np.flatnonzero(rows[names.index(a.joint_id)])}  # fmt: skip
+    above, seen = joint.parent, set()
+    while above and above not in seen:
+        seen.add(above)
+        up = next((j for j in assembly.joints if j.child == above), None)
+        if up and up.id in names and set(np.flatnonzero(rows[names.index(up.id)])) - driven:
+            return up.id
+        above = up.parent if up else None
+    return None
 
 
 def spot_of(assembly: Assembly, ref: str, instance_id: str, point: Any) -> Eye:
@@ -498,6 +603,7 @@ def ground_of(
     fixed = [(j.parent, j.child) for j in assembly.joints if j.kind == "fixed" and j.parent]
     names = [j.id for j in joints.joints]
     problems, wheels, bottoms = [], [], []
+    placed = {i.id: i for i in assembly.instances}
     for w in floor.wheels:
         joint = by_id.get(w.joint_id)
         if joint is None or joint.kind != "revolute" or joint.child is None:
@@ -510,10 +616,31 @@ def ground_of(
         if abs(axis[2]) > 0.02:
             raise ValidationFailed(f"the axis of {joint.id} must lie flat, or it can't be a wheel")
         height = float(joint.origin.m_as("m")[2])
-        radius = w.diameter.m_as("m") / 2 if w.diameter else height - float(corners[:, 2].min())
+        origin, axis = np.array(joint.origin.m_as("m")), axis / np.linalg.norm(axis)
+        flat = np.array([-axis[1], axis[0], 0.0])
+        largest = 0.0
+        for name in group:
+            i = placed[name]
+            if shape := _round(parts[i.part_id], i.transform, origin, axis):
+                size, low, high = shape
+                largest = max(largest, size)
+                # For bumps, it is as wide as when it turns.
+                boxes[name] = np.array([
+                    origin + axis * end + way
+                    for end in (low, high)
+                    for way in (flat * size, -flat * size, np.array([0, 0, -size]), np.array([0, 0, size]))
+                ])  # fmt: skip
+            else:
+                largest = max(largest, height - float(boxes[name][:, 2].min()))
+        corners = np.concatenate([boxes[name] for name in group])
+        radius = w.diameter.m_as("m") / 2 if w.diameter else largest
         if radius < 1e-3:
             raise ValidationFailed(f"the wheel on {joint.id} is smaller than 2 mm")
-        origin = np.array(joint.origin.m_as("m"))
+        if held := _hangs_on(joint, assembly, joints):
+            problems.append(
+                f"The wheel on {joint.id} hangs on {held}, which nothing turns. Casters that swivel by "
+                "themselves aren't worked out: it would be dragged sideways. Put its part in `rests` instead"
+            )
         middle = (corners.min(axis=0) + corners.max(axis=0)) / 2
         spot = origin + axis * float((middle - origin) @ axis)
         row = joints.mech.coupling[names.index(joint.id)]
@@ -572,7 +699,11 @@ def ground_of(
         notes.append(
             "Forces and torques in the loads of the assembly act on its joints, but don't push it along"
         )
-    return Ground(floor, joints, wheels, level, outline, start, slabs(floor), problems)
+    ground = Ground(floor, joints, wheels, level, outline, start, slabs(floor), problems)
+    problems += [
+        f"It starts inside {name}, which pushes it out. Move its start" for name in ground.inside_now
+    ]
+    return ground
 
 
 # --- Facts ----------------------------------------------------------------------------------------
@@ -606,6 +737,7 @@ class DriveFacts(Model):
     turned: Quantity = Field(description="In the end, against the start")
     bumps: list[BumpFact]
     slips: list[SlipFact]
+    put_onto: list[str] = Field(description="Boxes that were moved onto the machine, and pushed it away")
     tips_at: Quantity | None = Field(description="First time that a wheel lifted off, so that it would tip")
 
 
@@ -636,6 +768,8 @@ def drive_facts(ground: Ground, rows: Any, dt: float, marks: Any) -> DriveFacts:
     x = rows[:, 0] + np.cos(turn) * middle[0] - np.sin(turn) * middle[1]
     y = rows[:, 1] + np.sin(turn) * middle[0] + np.cos(turn) * middle[1]
     steps = np.hypot(np.diff(x), np.diff(y))
+    for begin, end in ground.jumps:  # it didn't drive back to its start
+        steps[max(int(begin / dt) - 1, 0) : int(end / dt) + 1] = 0
     slips = []
     for n, w in enumerate(rolling):
         beyond = np.flatnonzero(rows[:, 3 + n] > _SLIPS)
@@ -658,6 +792,7 @@ def drive_facts(ground: Ground, rows: Any, dt: float, marks: Any) -> DriveFacts:
             for b in ground.bumps[:50]
         ],
         slips=slips,
+        put_onto=ground.onto,
         tips_at=q(round(ground.tipped[0], 3), "s") if ground.tipped else None,
     )
 
@@ -666,6 +801,7 @@ def drive_problems(facts: DriveFacts) -> list[str]:
     out = [f"It bumps into {b.thing} at {b.at} with {b.speed}" for b in facts.bumps[:5]]
     if len(facts.bumps) > 5:
         out.append(f"It bumps {len(facts.bumps)} times in all")
+    out += [f"{name} was moved onto the machine and pushed it away" for name in facts.put_onto]
     out += [
         f"The wheel on {s.wheel} slips, first at {s.begin}, and slides {s.distance} in all"
         for s in facts.slips

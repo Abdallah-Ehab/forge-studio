@@ -67,10 +67,10 @@ class CombineIn(Model):
         description="Only for cut: this much room on every side of the second. About 0.2 mm lets a printed "
         "part slide in",
     )
-    copies: bool = Field(
+    copies: bool | list[Id] = Field(
         default=False,
         description="Not for overlap: also with every other instance of the same part as the second, such as "
-        "all pins of a ring made with assembly_repeat_part",
+        "all pins of a ring made with assembly_repeat_part. Or only with these instances",
     )
     name: Annotated[str, Field(min_length=1, max_length=80)] | None = None
 
@@ -174,6 +174,10 @@ def cad_combine_parts(ctx: ToolContext, inp: CombineIn) -> CombineOut:
         if (a.id in (BASE, LID) or (b.id in (BASE, LID) and not inp.keep)) and load_contents(store):
             raise ValidationFailed("the case is made and checked from its own sizes, so it can't be combined")
         copies = [i for i in assembly.instances if i.part_id == b.id and i.id not in (first.id, second.id)]
+        if isinstance(inp.copies, list):
+            if unknown := set(inp.copies) - {i.id for i in copies}:
+                raise ValidationFailed(f"{', '.join(sorted(unknown))}: no other instance of {b.name}")
+            copies = [i for i in copies if i.id in inp.copies]
         copies = copies if inp.copies else []
         _refuse_joined(store, [first] if inp.keep else [first, second, *copies], parts)
         if not inp.keep:
@@ -224,6 +228,7 @@ class ApartIn(Model):
 class ApartOut(Model):
     first: Id = Field(description="Instance that is the first part again")
     second: Id | None = Field(description="Instance that is back, unless it had stayed in the assembly")
+    also: list[Id] = Field(description="The other copies of the second part that are back")
 
 
 @tool(
@@ -248,6 +253,7 @@ def cad_take_apart(ctx: ToolContext, inp: ApartIn) -> ApartOut:
             made = part.combined
             instance.part_id = made.first
             back = None
+            also: list[Id] = [i.id for i in made.also] if made.kept else []
             if not made.kept:
                 here = to_matrix(instance.transform)
                 back_as: dict[Id, Id] = {}
@@ -256,11 +262,12 @@ def cad_take_apart(ctx: ToolContext, inp: ApartIn) -> ApartOut:
                     at = from_matrix(here @ to_matrix(i.transform))
                     new = PartInstance(id=free_id(assembly, i.id), part_id=made.second, transform=at)
                     assembly.instances.append(new)
+                    also += [new.id] if back else []
                     back = back or new.id
                     back_as[made.second_instance or i.id if i is once[0] else i.id] = new.id
                 _join_again(assembly, made, instance.id, back_as)
     ctx.emit("assembly.changed", store.load_assembly())
-    return ApartOut(first=instance.id, second=back)
+    return ApartOut(first=instance.id, second=back, also=also)
 
 
 def _follow_parts(ctx: ToolContext, old: Part, source: PartSource) -> Callable[[], None] | None:

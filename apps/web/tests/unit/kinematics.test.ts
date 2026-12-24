@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { RunFrames } from '@/lib/frames'
-import { explodeOffsets, jointPositions, Kinematics, metres, toScene } from '@/lib/kinematics'
+import { coupled, explodeOffsets, jointPositions, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { mockAssembly, mockPart } from '@/mocks/parts'
 import { simulateMotion } from '@/mocks/sims'
 
@@ -42,4 +42,10 @@ it('separates every part in the exploded view', () => {
   const list = [...explodeOffsets(a, parts).values()]
   expect(list).toHaveLength(a.instances.length)
   list.forEach((x, i) => list.slice(i + 1).forEach((y) => expect(x.distanceTo(y)).toBeGreaterThan(0.005)))
+})
+
+it('turns a whole train of gears, in whatever order it is listed', () => {
+  const gear = (driver: string, driven: string) => ({ id: driver + driven, kind: 'gear', driver_joint_id: driver, driven_joint_id: driven, ratio: -2 })
+  const train = { ...a, joints: [gear('a', 'b'), gear('b', 'c'), gear('c', 'd')] } as unknown as typeof a
+  expect(Object.fromEntries(coupled(train, new Map([['d', 1]])))).toEqual({ d: 1, c: -2, b: 4, a: -8 })
 })

@@ -90,7 +90,7 @@ def test_what_makes_no_sense_is_refused(store: ProjectStore) -> None:
         {}, {"row": row, "circle": circle}, {"circle": circle, "rows": row}, {"row": row | {"count": 1}},
         {"row": row | {"step": mm([0, 0, 0])}}, {"row": row | {"count": 200}, "rows": row},
         {"circle": circle | {"angle": {"value": 400, "unit": "deg"}}},
-        {"row": row, "rows": row | {"step": mm([0, 0, 0])}},
+        {"row": row, "rows": row | {"step": mm([0, 0, 0])}}, {"row": row, "rows": row},
         {"circle": circle | {"turn": False, "centre": mm([30, 0, 0])}},
     ):  # fmt: skip
         with pytest.raises(ForgeError):
@@ -132,3 +132,18 @@ def test_joining_all_copies_needs_all_of_them_to_touch(store: ProjectStore) -> N
     assert volume(store, "plate-joined") == pytest.approx(100 * 100 * 4 + 4 * 6 * 4 * 16, rel=1e-6)
     with pytest.raises(ForgeError, match="two parts only"):
         call(store, "cad_combine_parts", first="plate", second="peg", way="overlap", copies=True)
+
+
+def test_undoing_a_take_apart_takes_only_what_was_in_it(store: ProjectStore) -> None:
+    call(store, "assembly_repeat_part", instance_id="peg", circle={"count": 4, "centre": mm([0, 0, 0])})
+    call(store, "cad_combine_parts", first="plate", second="peg", way="cut", copies=True)
+    cut = volume(store, "plate-cut")
+    call(store, "assembly_add_part", id="other", part_id="peg", transform={"translation": mm([12, 12, -8])})
+    out = call(store, "cad_take_apart", instance_id="plate", second="peg")
+    assert len(out["also"]) == 3
+    again = {"first": "plate", "second": out["second"], "way": "cut"}
+    with pytest.raises(ForgeError, match="plate: no other instance"):
+        call(store, "cad_combine_parts", **again, copies=["plate"])
+    call(store, "cad_combine_parts", **again, copies=out["also"])
+    assert volume(store, "plate-cut") == pytest.approx(cut)
+    assert [i.id for i in store.load_assembly().instances] == ["plate", "other"]

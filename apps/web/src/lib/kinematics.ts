@@ -31,15 +31,19 @@ export function jointPositions(a: Assembly, run: RunFrames, t: number): Map<stri
 
 /** Adds the positions of geared, belted and screw-driven joints that follow from the given ones. */
 export function coupled(a: Assembly, q: Map<string, number>): Map<string, number> {
-  for (const c of a.joints) {
-    if (!COUPLINGS.has(c.kind) || !c.driver_joint_id || !c.driven_joint_id) continue
-    // Travel of the driven joint per unit of driver travel.
-    const k = c.kind === 'screw' ? (c.lead ? toBase(c.lead) / (2 * Math.PI) : 0) : c.ratio ? 1 / c.ratio : 0
-    if (!k) continue
-    const driver = q.get(c.driver_joint_id)
-    const driven = q.get(c.driven_joint_id)
-    if (driver !== undefined && driven === undefined) q.set(c.driven_joint_id, driver * k)
-    else if (driven !== undefined && driver === undefined) q.set(c.driver_joint_id, driven / k)
+  // Again until nothing new follows, because a train can be listed in any order.
+  for (let more = true; more;) {
+    more = false
+    for (const c of a.joints) {
+      if (!COUPLINGS.has(c.kind) || !c.driver_joint_id || !c.driven_joint_id) continue
+      // Travel of the driven joint per unit of driver travel.
+      const k = c.kind === 'screw' ? (c.lead ? toBase(c.lead) / (2 * Math.PI) : 0) : c.ratio ? 1 / c.ratio : 0
+      if (!k) continue
+      const driver = q.get(c.driver_joint_id)
+      const driven = q.get(c.driven_joint_id)
+      if (driver !== undefined && driven === undefined) { q.set(c.driven_joint_id, driver * k); more = true }
+      else if (driven !== undefined && driver === undefined) { q.set(c.driver_joint_id, driven / k); more = true }
+    }
   }
   return q
 }

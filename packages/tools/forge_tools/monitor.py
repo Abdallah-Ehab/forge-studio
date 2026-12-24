@@ -29,7 +29,7 @@ _WAIT_S = 0.4
 _LEFT_ALONE_S = 15.0
 _SAVE_S = 2.0
 _BEGIN = re.compile(r"\bSerial\s*\.\s*begin\s*\(([^,()]+)")
-_OFF = re.compile(r"^\s*#\s*if\s+0\b.*?^\s*#\s*(?:endif|else|elif)\b", re.S | re.M)
+_CONDITION = re.compile(r"\s*#\s*(if|ifdef|ifndef|else|elif|endif)\b\s*(.*)")
 
 
 _NO_CODE = re.compile(
@@ -37,10 +37,27 @@ _NO_CODE = re.compile(
 )  # comments, and texts, which can hold a //
 
 
+def _without_off(code: str) -> str:
+    """The code without what stands in `#if 0`, which can have conditions of its own."""
+    out, deep = [], 0  # how many conditions are open since the one that is off
+    for line in code.splitlines():
+        found = _CONDITION.match(line)
+        word = found[1] if found else ""
+        if deep:
+            deep += word.startswith("if") - (word == "endif")
+            if deep == 1 and word in ("else", "elif"):
+                deep = 0
+        elif found and word == "if" and re.match(r"0\b", found[2]):
+            deep = 1
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def speed_in(code: str) -> int | None:
     """The speed that the code sets, also if it is a constant with a name. None if that can't be told."""
     code = _NO_CODE.sub(lambda m: m[0] if m[0].startswith('"') else " ", code)
-    code = _OFF.sub(" ", code)
+    code = _without_off(code)
     found = _BEGIN.search(code)
     if found is None:
         return None

@@ -4,7 +4,6 @@ so any circuit that does what the step asks is right, not only the one in `lesso
 import functools
 import json
 import shutil
-from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -154,17 +153,18 @@ def _signals(circuit: Circuit, thing: Thing) -> list[str]:
 
 def _flashes(axis: Array, values: Array) -> int:
     """How often a light goes on, as somebody sees it. It must clearly go off in between."""
-    moments: list[tuple[float, bool]] = [(float(axis[0]), False)]
+    lit: list[list[float]] = []
+    on = False
     for at, v in zip(axis, values, strict=True):
-        on = moments[-1][1]
-        if (not on and v > 2e-3) or (on and v < 0.2e-3):
-            moments.append((float(at), not on))
-    moments.append((float(axis[-1]), not moments[-1][1]))
-    count, lit = 0, False
-    for (start, on), (end, _) in pairwise(moments):
-        if on != lit and end - start >= _SEEN_S:
-            count, lit = count + on, on
-    return count
+        if not on and v > 2e-3:
+            on = True
+            if lit and at - lit[-1][1] < _SEEN_S:  # the eye sees fast pulses, as of analogWrite, as one light
+                lit[-1][1] = float(axis[-1])
+            else:
+                lit.append([float(at), float(axis[-1])])
+        elif on and v < 0.2e-3:
+            on, lit[-1][1] = False, float(at)
+    return sum(end - start >= _SEEN_S for start, end in lit)
 
 
 def _in_words(value: float, volts: bool) -> str:

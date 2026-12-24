@@ -14,7 +14,7 @@ from forge_electronics.circuit import add_component
 from forge_electronics.reference import wire
 from forge_parts import get_part
 from forge_tools import ToolContext, call_tool, livecode
-from forge_tools.driving import Floor, Slab, _from_corner, _from_slab, hull
+from forge_tools.driving import CONE, Floor, Ground, Slab, _from_corner, _from_slab, ground_of, hull
 
 RADIUS, HALF = 30.0, 60.0  # mm
 
@@ -183,6 +183,8 @@ def test_back_to_the_start(car: Car) -> None:
     car.floor()
     out = car.run(2, moments=[moment(1.5, floor__restart=True)])
     x = car.recorded(out, "floor(x)")
+    # Being put back isn't driving.
+    assert out["drive"]["top_speed"]["value"] < 330 and 450 < out["drive"]["distance"]["value"] < 620
     assert x[int(1.49 / 0.005)] > 0.3 and x[int(1.52 / 0.005)] < 0.02 and 0.05 < x[-1] < 0.2
 
 
@@ -237,6 +239,7 @@ def test_what_a_sensor_sees(car: Car) -> None:
     # The front of the sensor is 70 mm ahead and 50 mm high, so it looks over the low box at the wall.
     assert ground.distance(eye) == pytest.approx(0.93, abs=1e-4)
     ground.things[0].height = 0.1
+    ground.moved()
     assert ground.distance(eye) == pytest.approx(0.28, abs=1e-4)
     # Beside its way, the box is seen up to 7.5 degrees off. Its corner is at 0.28 m.
     for off, seen in ((0.05 + 0.28 * np.tan(radians(7)), True), (0.05 + 0.4 * np.tan(radians(8)), False)):
@@ -245,6 +248,7 @@ def test_what_a_sensor_sees(car: Car) -> None:
     ground.at = [0.0, 0.0, pi / 2]
     assert ground.distance(eye) == pytest.approx(2 - 0.07, abs=1e-4)
     ground.things.clear()
+    ground.moved()
     assert ground.distance(eye) == inf
 
 
@@ -262,9 +266,9 @@ def test_a_line_sensor_sees_the_line_below_it(car: Car) -> None:
     spot = spot_of(assembly, "U4", "eye", QuantityVec3.of(0, 0, -45, "mm"))  # 65 mm ahead of the axle
     assert ground.above(spot) == pytest.approx(0.005)
     # Straight ahead at y, the line lies from 90 to 110 mm. The spot is 4 mm wide.
-    for y, seen in ((80, 0), (88, 0), (90, 0.5), (91, 0.75), (92, 1), (100, 1), (110, 0.5), (113, 0)):
+    for y, seen in ((80, 0), (88, 0), (90, 0.5), (91, 0.8045), (92, 1), (100, 1), (110, 0.5), (113, 0)):
         ground.at = [0.05, y / 1000, 0.0]
-        assert ground.darkness(spot) == pytest.approx(seen, abs=1e-6)
+        assert ground.darkness(spot) == pytest.approx(seen, abs=1e-4)
     ground.at = [0.3, 0.2, pi / 2]  # on the other part of the line, looking along it
     assert ground.darkness(spot) == 1
     ground.at = [0.3, 0.2, 0.0]  # now the sensor is 65 mm beside it
@@ -314,3 +318,126 @@ def test_the_way_out_of_a_box() -> None:
 def test_floors_that_make_no_sense(car: Car, wrong: dict[str, Any]) -> None:
     with pytest.raises(ValidationFailed):
         car.floor(**wrong)
+
+
+def standing(car: Car, **more: Any) -> Ground:
+    from forge_physics.live import LiveJoints
+    from forge_tools.mechanical import assembly_parts
+
+    assembly = car.store.load_assembly()
+    parts = assembly_parts(car.store, assembly)
+    wheels = [{"joint_id": "left_wheel"}, {"joint_id": "right_wheel"}]
+    floor = Floor.model_validate({"wheels": wheels, "rests": ["ball"]} | more)
+    return ground_of(floor, assembly, parts, LiveJoints(assembly, parts), [])
+
+
+def test_a_wheel_keeps_its_size_however_it_was_put_on(car: Car) -> None:
+    before = standing(car)
+    with car.store.edit_assembly() as a:
+        for i in a.instances:
+            if i.id in ("left", "right"):
+                i.transform.rotation = [cos(pi / 8), 0, sin(pi / 8), 0]  # 45 degrees around its axle
+    made = standing(car)
+    assert [w.radius for w in made.wheels] == pytest.approx([0.03, 0.03, 0]) and not made.problems
+    assert made.level == pytest.approx(before.level, abs=1e-9)
+    assert np.allclose(sorted(made.outline), sorted(before.outline), atol=1e-6)
+
+
+def test_a_box_around_or_onto_the_machine(car: Car) -> None:
+    box = {"id": "b", "x": mm(0), "y": mm(0), "width": mm(400), "depth": mm(400)}
+    assert any("starts inside b" in p for p in car.floor(boxes=[box])["problems"])
+    out = car.run(1, 0, 0)
+    way = np.array([car.recorded(out, f"floor({c})") for c in "xy"])
+    speed = np.hypot(*np.diff(way)) / 0.005
+    assert speed.max() < 0.3 and abs(out["drive"]["turned"]["value"]) < 1  # pushed, and not thrown
+    # A wall right across it has no corner inside, and the machine has none in the wall.
+    across = {"id": "w", "path": {"value": [[0, -500], [0, 500]], "unit": "mm"}}
+    assert any("starts inside w" in p for p in car.floor(walls=[across])["problems"])
+
+    car.floor(boxes=[box | {"x": mm(1000), "width": mm(200), "depth": mm(200)}])
+    out = car.run(1, 0, 0, moments=[moment(0.2, floor__b_x=100)])
+    assert out["drive"]["put_onto"] == ["b"] and any("b was moved onto" in p for p in out["problems"])
+    assert car.recorded(out, "floor(x)")[-1] < -0.05
+
+
+def test_a_swivel_caster_is_not_a_wheel(car: Car) -> None:
+    for id in ("fork", "small"):
+        car.store.save_part(block(id, 5, (20, 5, 20)))
+    with car.store.edit_assembly() as a:
+        spots = {"fork": [-80, 0, 10], "small": [-100, 0, 10]}
+        old = a.model_dump()
+        old["instances"] += [
+            {"id": x, "part_id": x, "transform": {"translation": {"value": at, "unit": "mm"}}}
+            for x, at in spots.items()
+        ]
+        old["joints"] += [
+            {"id": id, "kind": "revolute", "parent": parent, "child": child, "axis": axis,
+             "origin": {"value": spots[child], "unit": "mm"}}
+            for id, parent, child, axis in (
+                ("swivel", "plate", "fork", [0, 0, 1]), ("caster", "fork", "small", [0, 1, 0])
+            )
+        ]  # fmt: skip
+        new = type(a).model_validate(old)
+        a.instances, a.joints = new.instances, new.joints
+    wheels = [{"joint_id": x} for x in ("left_wheel", "right_wheel", "caster")]
+    found = car("machine_floor", floor={"wheels": wheels})["problems"]
+    assert [p for p in found if "wheel on caster hangs on swivel" in p]
+
+
+def test_a_sensor_misses_nothing_in_its_cone(car: Car) -> None:
+    from forge_tools.driving import eye_of
+
+    post = {"id": "post", "x": mm(1000), "y": mm(0), "width": mm(30), "depth": mm(30)}
+    ground = standing(car, boxes=[post])
+    eye = eye_of(car.store.load_assembly(), "U3", "eye", QuantityVec3.of(5, 0, 0, "mm"), [1, 0, 0])
+    rays = np.linspace(-CONE, CONE, 4001)
+    for far, turned in ((400, 0.0), (1000, 0.3), (3000, 1.0)):
+        for y in range(-450, 451, 25):
+            [slab] = ground.things
+            slab.x, slab.y, slab.turned = far / 1000, y / 1000, turned
+            ground.moved()
+            # The same by 4001 rays against the four sides.
+            best = inf
+            for (ax, ay), (bx, by) in zip(
+                slab.corners(), [*slab.corners()[1:], slab.corners()[0]], strict=True
+            ):
+                ex, ey = bx - ax, by - ay
+                cross = np.cos(rays) * ey - np.sin(rays) * ex
+                t = ((ax - 0.07) * ey - ay * ex) / cross
+                u = ((ax - 0.07) * np.sin(rays) - ay * np.cos(rays)) / cross
+                hit = t[(u >= 0) & (u <= 1) & (t > 0)]
+                best = min(best, hit.min() if len(hit) else inf)
+            seen = ground.distance(eye)
+            assert seen == best or seen == pytest.approx(best, abs=2e-3), (far, y)
+    ground.at = [3.0 - 0.07, 0.0, 0.0]
+    ground.operate("floor:post.x", 3000)
+    ground.operate("floor:post.y", 0)
+    assert ground.distance(eye) == 0
+
+
+def test_a_thin_line_is_only_a_little_dark(car: Car) -> None:
+    from forge_tools.driving import spot_of
+
+    spot = spot_of(car.store.load_assembly(), "U4", "eye", QuantityVec3.of(0, 0, -45, "mm"))
+    for wide, dark in ((0.1, 0.0318), (0.5, 0.1586), (1, 0.3149), (2, 0.6090), (4, 1), (20, 1)):
+        path = {"value": [[-500, 0], [500, 0]], "unit": "mm"}
+        assert standing(car, lines=[{"path": path, "width": mm(wide)}]).darkness(spot) == pytest.approx(
+            dark, abs=2e-3
+        )
+
+
+def test_many_walls_take_no_longer(car: Car) -> None:
+    from time import perf_counter
+
+    from forge_tools.driving import eye_of
+
+    wave = [[x * 100, 5000 + 200 * (x % 2)] for x in range(200)]
+    walls = [{"id": f"w{n}", "path": {"value": wave, "unit": "mm"}} for n in range(30)]
+    ground = standing(car, walls=walls)
+    eye = eye_of(car.store.load_assembly(), "U3", "eye", QuantityVec3.of(5, 0, 0, "mm"), [1, 0, 0])
+    ground.joints.frozen(ground.joints.start({}), [0.0] * 2, 0)
+    begin = perf_counter()
+    for _ in range(50):
+        ground.distance(eye)
+        ground._near()
+    assert (perf_counter() - begin) / 50 < 0.05

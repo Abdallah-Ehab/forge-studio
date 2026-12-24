@@ -106,3 +106,15 @@ def test_what_cannot_work_changes_nothing(store: ProjectStore) -> None:
         with pytest.raises(ForgeError, match=words):
             call(store, "assembly_add_gear", instance_id="pinion", teeth=20)
         call(store, "assembly_remove", kind="joint", id="j")
+
+
+def test_a_gear_with_a_mass_of_its_own_is_not_used_again(store: ProjectStore) -> None:
+    place(store, [1, 0, 0, 0])
+    first = call(store, "assembly_add_gear", instance_id="pinion", teeth=20)["part_id"]
+    assert (
+        call(store, "assembly_add_gear", instance_id="pinion", teeth=20, direction=deg(120))["part_id"]
+        == first
+    )
+    call(store, "cad_update_part", part_id=first, mass={"value": 500, "unit": "g"})
+    other = call(store, "assembly_add_gear", instance_id="pinion", teeth=20, direction=deg(240))["part_id"]
+    assert other != first and (mass := store.load_part(other).mass) and mass.m_as("g") < 50

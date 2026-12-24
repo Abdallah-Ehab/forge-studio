@@ -176,3 +176,6 @@ def test_a_motor_driver_feeds_the_board_too(store: ProjectStore) -> None:
     assert [b["ref"] for b in out["boards"]] == ["U1"]
     assert not any("isn't powered" in w for w in out["warnings"])
     assert out["average_current"]["value"] > 90  # 50 mA for each of the two boards
+    with store.edit_circuit() as c:  # without its jumper, it makes no 5 V
+        next(x for x in c.components if x.ref == "U2").params["regulator_jumper"] = False
+    assert "U1" not in [b["ref"] for b in life(store)["boards"]]
