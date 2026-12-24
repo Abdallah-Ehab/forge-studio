@@ -177,11 +177,11 @@ class Servo:
         wanted = pull / shafts.inverse[j][j] + shafts.load[j]
         way = 1.0 if wanted >= 0 else -1.0
         # The torque that is left at the speed after this step, not at the one before it: a light arm reaches
-        # its speed within a step.
+        # its speed within a step. Pushed beyond its own speed, it brakes.
         strongest = self.stall * self.ratio * self.efficiency
         slope, gain = self.ratio / self.fastest, h * shafts.inverse[j][j]
         left = share - way * slope * (speed - gain * shafts.load[j])
-        most = strongest * min(max(left / (1 + strongest * slope * gain), 0.0), share)
+        most = strongest * min(max(left / (1 + strongest * slope * gain), -share), share)
         torque = way * min(abs(wanted), most)
         self.torque = abs(torque) / (self.ratio * self.efficiency)
         return torque, 0.0, 0.0

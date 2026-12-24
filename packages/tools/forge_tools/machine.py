@@ -730,7 +730,9 @@ class MotorFacts(Model):
     joint_id: Id
     mean_current: Current = Field(description="Mean of the size. For a stepper, of its first winding")
     peak_current: Current = Field(description="Highest mean over 5 ms")
-    energy: Quantity = Field(description="From the circuit, without the heat of the winding")
+    energy: Quantity | None = Field(
+        description="From the circuit, without the heat of the winding. Not known for servos"
+    )
     stalls: list[StallFact] = Field(description="Times when it pushed but didn't turn")
     lost_steps: int | None = Field(description="Steppers: full steps that the shaft didn't follow")
 
@@ -839,7 +841,7 @@ def _motor_facts(engine: MachineEngine, motion: Any, samples: Any) -> list[Motor
                 joint_id=d.actuator.joint_id,
                 mean_current=q(round(float(amps.mean()), 4), "A"),
                 peak_current=q(round(float(amps.max()), 4), "A"),
-                energy=q(round(state.electric[n], 4), "J"),
+                energy=None if d.kind == "hobby_servo" else q(round(state.electric[n], 4), "J"),
                 stalls=[
                     StallFact(
                         begin=_seconds(a * SAMPLE_S),
