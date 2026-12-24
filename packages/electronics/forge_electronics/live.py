@@ -53,7 +53,8 @@ class ShaftMotor:
 Frozen = dict[str, Any]
 """What holds for the joints during a short time, in SI units: `mass` and `damping` (matrices), and lists of
 `load` (the torque that holds a joint against gravity), `friction`, `low` and `high`. `hands`, if somebody
-pushes joints: rows of the joint, where to, and the highest speed and force."""
+pushes joints: rows of the joint, where to, and the highest speed and force. `body`, for a machine on wheels:
+see `Body` in `_shafts.py`."""
 
 
 @dataclass
@@ -79,6 +80,10 @@ class ShaftState:
     """Lost in end stops."""
     hits: list[list[float]] = field(default_factory=list)
     """Since the step before: time, joint, and the speed with which it reached its end stop."""
+    body: dict[str, Any] | None = None
+    """Of a machine on wheels: `at` (x, y in m and the angle of the assembly's origin on the floor), its
+    `speed` (forwards, sideways, turning), for each point on the floor how far it `slid` and how fast it
+    `slips`, whether it `tips`, and the `hits` since the step before: time, thing, speed."""
 
 
 class LiveCircuit:
@@ -92,9 +97,10 @@ class LiveCircuit:
         motors: Sequence[ShaftMotor] = (),
         positions: Sequence[float] = (),
         frozen: Frozen | None = None,
+        at: Sequence[float] | None = None,
     ) -> None:
         """`changing` are the parameters that may be changed, with their values now. The `motors` move joints
-        that begin at `positions`, at rest."""
+        that begin at `positions`, at rest. `at` is where a machine on wheels begins: x, y and its angle."""
 
         def states(ref: Ref, pin: PinId) -> tuple[Stimulus | None, ...]:
             kinds = ("low", "high", "pullup")
@@ -135,6 +141,8 @@ class LiveCircuit:
         job = {"netlist": text, "vectors": self._vectors, "sources": sources, "dt": SAMPLE_S}
         if frozen is not None:
             job["shafts"] = {"x": list(positions), "motors": told, "frozen": _finite(frozen)}
+            if at is not None:
+                job["shafts"]["body"] = {"at": list(at)}
         self._tell(job)
         self.changing = {k for k in changing if self._setting(*k) in sources}
         """The parameters that really can change. A sensor's reading means nothing to the circuit."""

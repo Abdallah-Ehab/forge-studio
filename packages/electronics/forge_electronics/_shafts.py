@@ -27,6 +27,12 @@ _HAND = 20.0
 """How fast a hand comes to rest where it wants to go, in 1/s."""
 _HAND_S = 5e-3
 """How long a hand needs to change its speed."""
+_PUSHED = 0.2
+"""How fast something that was put into a machine pushes it away, in m/s."""
+_OUT_S = 0.05
+"""How long that takes if it is only a little way in. Faster would throw it back."""
+_APART_S = 0.3
+"""So long after touching something, it counts as a new bump."""
 
 
 class Motor:
@@ -198,6 +204,89 @@ class Servo:
         return torque, 0.0, 0.0
 
 
+class Body:
+    """A machine that stands on wheels and moves over a flat floor: forwards, sideways and turning.
+
+    Speeds are those of its centre of mass, along the axes of the assembly, which turn with it. In these axes
+    the places of the wheels stay the same, and only the centrifugal force is added. Every point on the floor
+    can hold with a force up to its grip, in any direction. Below that a wheel rolls, beyond it slips."""
+
+    def __init__(self, job: dict[str, Any]) -> None:
+        self.x, self.y, self.turn = job["at"]  # of the assembly's origin on the floor
+        self.v = [0.0, 0.0, 0.0]
+        self.centre = [0.0, 0.0]
+        self.points: list[dict[str, Any]] = []
+        self.forces: list[list[float]] = []
+        """On the body, at each point on the floor: along the way it rolls, and across."""
+        self.bumps: list[dict[str, Any]] = []
+        self.rub: list[float] = []
+        self.pushed = [0.0, 0.0, 0.0]  # the impulse of the floor since the last call, and the time
+        self.slid: list[float] = []  # m that each point has slipped
+        self.slips: list[float] = []  # m/s, now
+        self.tips = False
+        self.touched: dict[int, float] = {}
+        self.hits: list[list[float]] = []  # time, obstacle, speed
+
+    def frozen(self, now: dict[str, Any]) -> None:
+        """`points` stand on the floor: `at`, `along` (the way it rolls), `joint` and `roll` (m for a rad, or
+        joint -1 for one that only slides) and `friction`. `bumps` are places where it can touch something:
+        `at`, `normal` (away from the obstacle), the `gap`, and which `thing`."""
+        self.mass, self.inertia = now["mass"], now["inertia"]
+        self.centre, height = now["centre"][:2], now["centre"][2]
+        self.points = now["points"]
+        self.bumps = [{**b, "row": self._row(b["at"], b["normal"], -1, 0.0)} for b in now["bumps"]]
+        if len(self.forces) != len(self.points):
+            self.forces = [[0.0, 0.0] for _ in self.points]
+            self.slid, self.slips = [0.0] * len(self.points), [0.0] * len(self.points)
+        self.rows = [
+            (
+                self._row(p["at"], p["along"], p["joint"], -p["roll"]),
+                self._row(p["at"], [-p["along"][1], p["along"][0]], -1, 0.0),
+            )
+            for p in self.points
+        ]
+        if "speed" in now:
+            self.v = list(now["speed"])
+        if put := now.get("put"):
+            self.x, self.y, self.turn = put
+            self.v, self.pushed = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
+            self.forces = [[0.0, 0.0] for _ in self.points]
+        self._weigh(height)
+
+    def _row(self, at: list[float], way: list[float], joint: int, roll: float) -> tuple[Any, ...]:
+        """How fast this point moves this way: factors for the speeds of the body and of one joint."""
+        x, y = at[0] - self.centre[0], at[1] - self.centre[1]
+        return joint, roll, way[0], way[1], x * way[1] - y * way[0]
+
+    def _weigh(self, height: float) -> None:
+        """How the weight rests on the points, as on equal springs. Speeding up moves it to the back."""
+        px, py, time = self.pushed
+        fx, fy = (px / time, py / time) if time else (0.0, 0.0)
+        self.pushed = [0.0, 0.0, 0.0]
+        at = [(p["at"][0] - self.centre[0], p["at"][1] - self.centre[1]) for p in self.points]
+        sums = [[0.0] * 3 for _ in range(3)]
+        for x, y in at:
+            one = (1.0, x, y)
+            for i in range(3):
+                for k in range(3):
+                    sums[i][k] += one[i] * one[k]
+        weight = self.mass * 9.80665
+        back = invert(sums)
+        a, b, c = (r[0] * weight - r[1] * height * fx - r[2] * height * fy for r in back)
+        loads = [a + b * x + c * y for x, y in at]
+        self.tips = min(loads) < 0
+        self.grips = [max(n, 0.0) * p["friction"] for n, p in zip(loads, self.points, strict=True)]
+
+    def report(self) -> dict[str, Any]:
+        hits, self.hits = self.hits, []
+        u, v, w = self.v
+        x, y = self.centre
+        return {
+            "at": [self.x, self.y, self.turn], "speed": [u + w * y, v - w * x, w], "slid": self.slid,
+            "slips": self.slips, "tips": self.tips, "hits": hits,
+        }  # fmt: skip
+
+
 KINDS = {"dc": Motor, "stepper": Stepper, "servo": Servo}
 
 
@@ -224,6 +313,7 @@ class Shafts:
         self.hits: list[list[float]] = []  # time, joint, speed that it hit its end stop with
         self._hit = [False] * len(self.x)  # touching its end stop now
         self._came = [0.0] * len(self.x)  # speed at the first touch; the stop may brake it over two steps
+        self.body = Body(job["body"]) if job.get("body") else None
         self.frozen(job["frozen"])
 
     def frozen(self, now: dict[str, Any]) -> None:
@@ -231,7 +321,11 @@ class Shafts:
         self.mass, self.damping = now["mass"], now["damping"]
         self.load, self.friction = now["load"], now["friction"]
         self.low, self.high = now["low"], now["high"]
-        self.inverse = invert(self.mass)
+        self.inverse = invert(self.mass) if self.mass else []
+        if self.body and now.get("body"):
+            self.body.frozen(now["body"])
+            if now["body"].get("put"):
+                self.v, self.a = [0.0] * len(self.x), [0.0] * len(self.x)
         self.damped = any(any(row) for row in self.damping)
         self.hands: list[list[float]] = now.get("hands", [])
         """Joints that somebody pushes: which, where to, how fast at most, and how strongly at most."""
@@ -274,7 +368,7 @@ class Shafts:
         for hand in self.hands:
             torque[int(hand[0])] += self._push(h, *hand)
         before = self.v
-        self._move(h, torque, plus, minus)
+        (self._roll if self.body else self._move)(h, torque, plus, minus)
         self.t = t
         self.a = [(new_v - v) / h if new_v else 0.0 for v, new_v in zip(before, self.v, strict=True)]
         for j in count:
@@ -334,6 +428,123 @@ class Shafts:
                 break
         self._ended(h, v0, v, rub, stop)
 
+    def _roll(self, h: float, torque: list[float], plus: list[float], minus: list[float]) -> None:
+        """The same for a machine on wheels. What the wheels, the floor and obstacles do to each other are
+        impulses too. They begin with those of the step before, which are nearly right already."""
+        body = self.body
+        assert body
+        n = len(self.x)
+        count = range(n)
+        inverse, v0 = self.inverse, self.v
+        push = [h * (torque[j] - self.load[j]) for j in count]
+        if self.damped:
+            inverse = invert([[self.mass[i][j] + h * self.damping[i][j] for j in count] for i in count])
+            push = [push[i] - h * sum(self.damping[i][j] * v0[j] for j in count) for i in count]
+        light, easy = 1 / body.mass, 1 / body.inertia
+        b0 = body.v
+        b = [b0[0] + h * b0[2] * b0[1], b0[1] - h * b0[2] * b0[0], b0[2]]
+        if len(body.rub) != n:
+            body.rub = [0.0] * n
+        rub = [min(max(h * f, -h * p), h * m) for f, p, m in zip(body.rub, plus, minus, strict=True)]
+        stop = [0.0] * n
+        v = [v0[i] + sum(inverse[i][j] * (push[j] + rub[j]) for j in count) for i in count]
+
+        def give(row: tuple[Any, ...], much: float) -> None:
+            j, roll, x, y, turn = row
+            b[0] += light * x * much
+            b[1] += light * y * much
+            b[2] += easy * turn * much
+            if j >= 0:
+                for i in count:
+                    v[i] += inverse[i][j] * roll * much
+
+        def speed(row: tuple[Any, ...]) -> float:
+            j, roll, x, y, turn = row
+            out = x * b[0] + y * b[1] + turn * b[2]
+            return out + roll * v[j] if j >= 0 else out
+
+        def ease(row: tuple[Any, ...]) -> float:
+            j, roll, x, y, turn = row
+            out = light * (x * x + y * y) + easy * turn * turn
+            return out + roll * roll * inverse[j][j] if j >= 0 else out
+
+        eases = [(ease(along), ease(across)) for along, across in body.rows]
+        held = []
+        for rows, force, grip in zip(body.rows, body.forces, body.grips, strict=True):
+            size = hypot(*force)
+            share = h * min(1.0, grip / size) if size else 0.0
+            held.append([force[0] * share, force[1] * share])
+            if share:
+                give(rows[0], held[-1][0])
+                give(rows[1], held[-1][1])
+        walls = [0.0] * len(body.bumps)
+        came = [-speed(b["row"]) for b in body.bumps]
+        for _ in range(_ROUNDS):
+            change = 0.0
+            for j in count:
+                own = inverse[j][j]
+                new = min(max(rub[j] - v[j] / own, -h * plus[j]), h * minus[j])
+                down, up = (self.low[j] - self.x[j]) / h, (self.high[j] - self.x[j]) / h
+                if new != rub[j]:
+                    change = max(change, abs(new - rub[j]) * own * 0.03)
+                    for i in count:
+                        v[i] += inverse[i][j] * (new - rub[j])
+                    rub[j] = new
+                free = v[j] - own * stop[j]
+                new = (down - free) / own if free < down else (up - free) / own if free > up else 0.0
+                if new != stop[j]:
+                    change = max(change, abs(new - stop[j]) * own * 0.03)
+                    for i in count:
+                        v[i] += inverse[i][j] * (new - stop[j])
+                    stop[j] = new
+            for rows, (own, other), has, grip in zip(body.rows, eases, held, body.grips, strict=True):
+                along, across = has[0] - speed(rows[0]) / own, has[1] - speed(rows[1]) / other
+                size = hypot(along, across)
+                if size > h * grip:
+                    along, across = along * h * grip / size, across * h * grip / size
+                change = max(change, abs(along - has[0]) * own, abs(across - has[1]) * other)
+                give(rows[0], along - has[0])
+                give(rows[1], across - has[1])
+                has[0], has[1] = along, across
+            for k, bump in enumerate(body.bumps):
+                own = ease(bump["row"])
+                gap = bump["gap"]
+                least = -gap / h if gap > 0 else min(-gap / _OUT_S, _PUSHED)
+                new = max(walls[k] + (least - speed(bump["row"])) / own, 0.0)
+                change = max(change, abs(new - walls[k]) * own)
+                give(bump["row"], new - walls[k])
+                walls[k] = new
+            if change < 1e-6:
+                break
+        for k, bump in enumerate(body.bumps):
+            bump["gap"] += h * speed(bump["row"])
+            if walls[k]:
+                before = body.touched.get(bump["thing"])
+                if (before is None or self.t - before > _APART_S) and came[k] > 0.01:
+                    body.hits.append([self.t + h, bump["thing"], came[k]])
+                body.touched[bump["thing"]] = self.t
+        for k, (rows, has) in enumerate(zip(body.rows, held, strict=True)):
+            slip = speed(rows[0]), speed(rows[1])
+            body.slips[k] = hypot(*slip)
+            if body.slips[k] > 1e-4:
+                body.slid[k] += h * body.slips[k]
+                self.rubbed -= has[0] * slip[0] + has[1] * slip[1]
+            for along, much in zip(rows, has, strict=True):
+                body.pushed[0] += along[2] * much
+                body.pushed[1] += along[3] * much
+            body.forces[k] = [has[0] / h, has[1] / h]
+        body.pushed[2] += h
+        body.rub = [r / h for r in rub]
+        self._ended(h, v0, v, rub, stop)
+        u, across, turn = ((old + new) / 2 for old, new in zip(b0, b, strict=True))
+        x, y = body.centre
+        u, across = u + turn * y, across - turn * x  # of the assembly's origin
+        middle = body.turn + h * turn / 2
+        body.x += h * (u * cos(middle) - across * sin(middle))
+        body.y += h * (u * sin(middle) + across * cos(middle))
+        body.turn += h * turn
+        body.v = [0.0 if abs(s) < 1e-9 else s for s in b]
+
     def _ended(self, h: float, v0: list, v: list, rub: list, stop: list) -> None:
         count = range(len(v))
         for j in count:
@@ -368,6 +579,7 @@ class Shafts:
             "rubbed": self.rubbed,
             "stopped": self.stopped,
             "hits": hits,
+            **({"body": self.body.report()} if self.body else {}),
         }
 
 
