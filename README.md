@@ -200,6 +200,7 @@ cylinder become a pen holder, and a motor gets a pocket that fits. The sizes of 
 
 **Movement** lets a part turn or slide on another one, such as a lid on its hinge. Choose where the axis goes and how far it may move, try it
 with a slider, and let Forge check whether it bumps into anything on the way.
+For a gear, **Add a gear that meshes** makes a second one with the teeth that you want, in the right place, and both turn together.
 
 **Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
 Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.

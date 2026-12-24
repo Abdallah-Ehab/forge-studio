@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { expect, it } from 'vitest'
-import { axisNow, base, carriers, corners, jointId, jointOf, through, travel } from '@/lib/joints'
+import { along, axisNow, base, carriers, corners, gearOf, jointId, jointOf, through, travel } from '@/lib/joints'
 import { Kinematics, metres, toScene } from '@/lib/kinematics'
 import { mockAssembly } from '@/mocks/parts'
 import type { Joint, Part, PartInstance } from '@/types/forge'
@@ -40,4 +40,18 @@ it('moves the axis along with what carries the part', () => {
   const before = toScene(tilt.axis).normalize()
   expect(now.way.dot(before)).toBeCloseTo(0) // a quarter turn around the upright axis
   expect(now.way.dot(before.clone().applyAxisAngle(new Vector3(0, 1, 0), Math.PI / 2))).toBeCloseTo(1)
+})
+
+it('follows a train of gears in both directions', () => {
+  const gear = (id: string, driver: string, driven: string, ratio: number) => ({ id, kind: 'gear', driver_joint_id: driver, driven_joint_id: driven, ratio }) as unknown as Joint
+  const train = { ...a, joints: [gear('x', 'one', 'two', -2), gear('y', 'two', 'three', -4)] }
+  expect(Object.fromEntries(along(train, 'one'))).toEqual({ two: -0.5, three: 0.125 })
+  expect(Object.fromEntries(along(train, 'three'))).toEqual({ two: -4, one: 8 })
+})
+
+it('knows a gear, also with something joined to it', () => {
+  const gear = { id: 'g', generator: 'spur_gear', parameters: { teeth: 20, module: { value: 0.2, unit: 'cm' } } } as unknown as Part
+  const joined = { id: 'j', combined: { first: 'g' } } as unknown as Part
+  expect(gearOf(joined, { g: gear, j: joined })).toEqual({ teeth: 20, module: 2 })
+  expect(gearOf({ id: 'b', generator: 'box' } as Part, {})).toBeNull()
 })

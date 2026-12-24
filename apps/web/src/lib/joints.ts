@@ -1,6 +1,6 @@
 // Joints as a person sets them: on which part, through which place, how far. Numbers are in mm and degrees, z up.
 import { Box3, Matrix4, Vector3 } from 'three'
-import type { Assembly, Joint, Part, PartInstance } from '@/types/forge'
+import type { Assembly, Joint, Part, PartInstance, Quantity } from '@/types/forge'
 import { partBox, transformMatrix } from './kinematics'
 import { toBase } from './units'
 
@@ -75,4 +75,31 @@ export function jointId(a: Assembly, child: string): string {
   let id = `${child}-joint`
   for (let n = 2; taken.has(id); n++) id = `${child}-joint-${n}`
   return id
+}
+
+/** The joints that turn along with this one through gears, belts and screws, and how much each one does for one unit of it. */
+export function along(a: Assembly, id: string): Map<string, number> {
+  const out = new Map([[id, 1]])
+  for (let before = 0; before !== out.size;) {
+    before = out.size
+    for (const c of a.joints) {
+      if (!c.driver_joint_id || !c.driven_joint_id) continue
+      const k = c.kind === 'screw' ? (c.lead ? toBase(c.lead) / (2 * Math.PI) : 0) : c.ratio ? 1 / c.ratio : 0
+      if (!k) continue
+      const [from, to] = [out.get(c.driver_joint_id), out.get(c.driven_joint_id)]
+      if (from !== undefined && to === undefined) out.set(c.driven_joint_id, from * k)
+      else if (to !== undefined && from === undefined) out.set(c.driver_joint_id, to / k)
+    }
+  }
+  out.delete(id)
+  return out
+}
+
+/** The spur gear that a part is, also when other shapes were joined to it or cut out of it. */
+export function gearOf(part: Part | undefined, parts: Record<string, Part>): { teeth: number; module: number } | null {
+  for (let n = 0; part?.combined && n < 50; n++) part = parts[part.combined.first]
+  if (part?.generator !== 'spur_gear') return null
+  const { teeth, module } = part.parameters
+  const mm = typeof module === 'object' && module && 'unit' in module ? toBase(module as Quantity) * 1000 : Number(module)
+  return Number(teeth) > 0 && mm > 0 ? { teeth: Number(teeth), module: mm } : null
 }

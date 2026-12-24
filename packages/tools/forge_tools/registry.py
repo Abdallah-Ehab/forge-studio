@@ -38,6 +38,7 @@ TOOL_MODULES = (
     "ownfiles",
     "combining",
     "repeating",
+    "gears",
     "outputs",
     "bench",
     "whatif",

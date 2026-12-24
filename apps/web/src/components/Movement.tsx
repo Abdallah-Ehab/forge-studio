@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { errorText } from '@/lib/api'
-import { across, AXIS, carriers, corners, jointId, jointOf, through, travel, type AxisName, type Way } from '@/lib/joints'
+import { across, along, AXIS, carriers, corners, gearOf, jointId, jointOf, through, travel, type AxisName, type Way } from '@/lib/joints'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { putBackJoint, remember, type Call } from '@/state/undo'
@@ -23,6 +23,7 @@ export function Movement({ instance }: { instance: PartInstance }) {
   const [error, setError] = useState<string | null>(null)
   if (!assembly || !projectId) return null
   const joint = jointOf(assembly, instance.id)
+  const gear = gearOf(parts[instance.part_id], parts)
   const nameOf = (id: string | null) => {
     const i = assembly.instances.find((x) => x.id === id)
     if (!i) return 'the ground'
@@ -35,10 +36,11 @@ export function Movement({ instance }: { instance: PartInstance }) {
   return (
     <section aria-label="Movement" className="mt-4 text-sm">
       <h3 className="font-semibold">Movement</h3>
-      {joint ? <Moves key={JSON.stringify(joint)} joint={joint} on={nameOf(joint.parent)} call={call} remove={() => void call('assembly_remove', { kind: 'joint', id: joint.id }, 'Remove joint', putBackJoint(assembly, joint))} />
+      {joint ? <Moves key={JSON.stringify(joint)} joint={joint} on={nameOf(joint.parent)} nameOf={nameOf} call={call} remove={() => void call('assembly_remove', { kind: 'joint', id: joint.id }, 'Remove joint', putBackJoint(assembly, joint))} />
         : adding ? <NewJoint instance={instance} nameOf={nameOf} close={() => setAdding(false)}
           add={async (j) => { if (await call('assembly_add_joint', j, 'Add joint', [['assembly_remove', { kind: 'joint', id: j.id }]])) setAdding(false) }} />
           : <p className="mt-1.5"><button type="button" className="btn" onClick={() => { setError(null); setAdding(true) }}>Let it move…</button></p>}
+      {gear && <AddGear instance={instance} gear={gear} />}
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </section>
   )
@@ -115,9 +117,11 @@ function Limits({ unit, limits, onChange }: { unit: 'deg' | 'mm'; limits: string
 }
 
 /** The joint that is there: try it, change how far it goes, or take it away. */
-function Moves({ joint, on, call, remove }: { joint: Joint; on: string; call: (tool: string, args: object, label: string, back: Call[]) => Promise<boolean>; remove: () => void }) {
+function Moves({ joint, on, nameOf, call, remove }: { joint: Joint; on: string; nameOf: (id: string | null) => string; call: (tool: string, args: object, label: string, back: Call[]) => Promise<boolean>; remove: () => void }) {
   const projectId = useStudio((s) => s.projectId)
   const tried = useUi((s) => s.tried[joint.id])
+  const assembly = useStudio((s) => s.live.assembly)!
+  const coupled = useMemo(() => along(assembly, joint.id), [assembly, joint.id])
   const kind = joint.kind as Way
   const range = travel(joint)
   const [limits, setLimits] = useState(joint.limits ? range.map(String) : ['', ''])
@@ -126,7 +130,8 @@ function Moves({ joint, on, call, remove }: { joint: Joint; on: string; call: (t
   const unit = kind === 'revolute' ? 'deg' : 'mm'
   const value = tried ?? 0
   const show = (v: number | null) => {
-    const { [joint.id]: _, ...rest } = useUi.getState().tried
+    // Only one of the joints that are geared together can say where all of them are.
+    const rest = Object.fromEntries(Object.entries(useUi.getState().tried).filter(([id]) => id !== joint.id && !coupled.has(id)))
     useUi.getState().set({ tried: v === null ? rest : { ...rest, [joint.id]: v } })
   }
   const [low, high] = range
@@ -164,9 +169,10 @@ function Moves({ joint, on, call, remove }: { joint: Joint; on: string; call: (t
   return (
     <div className="mt-1.5">
       <p>{WAYS[kind]} on {on}.</p>
+      {[...coupled].map(([id, times]) => { const other = assembly.joints.find((j) => j.id === id); return other && <p key={id} className="text-soft">{nameOf(other.child)} {other.kind === 'prismatic' ? 'slides along' : `turns ${speed(times)}`}.</p> })}
       {kind !== 'fixed' && <>
         <div className="mt-2 flex items-center gap-2">
-          <button type="button" className="btn px-2" aria-label={playing ? 'Stop' : 'Play the movement'} onClick={() => setPlaying(!playing)}><Icon name={playing ? 'pause' : 'play'} /></button>
+          <button type="button" className="btn px-2" aria-label={playing ? 'Stop' : 'Play the movement'} onClick={() => { if (!playing) show(value); setPlaying(!playing) }}><Icon name={playing ? 'pause' : 'play'} /></button>
           <input type="range" aria-label="Try it" className="min-w-0 flex-1 accent-beam" min={low} max={high} step={(high - low) / 200} value={value} onChange={(e) => { setPlaying(false); show(Number(e.target.value)) }} />
           <span className="w-16 text-right font-read text-xs">{Math.round(value)} {unit === 'deg' ? '°' : 'mm'}</span>
         </div>
@@ -180,5 +186,48 @@ function Moves({ joint, on, call, remove }: { joint: Joint; on: string; call: (t
       </div>
       {checked && <p role="status" className="mt-2 text-soft">{checked}</p>}
     </div>
+  )
+}
+
+/** Such as "2.5 times slower, the other way round". */
+function speed(times: number): string {
+  const size = Math.abs(times)
+  const text = (v: number) => String(Math.round(v * 100) / 100)
+  return `${Math.abs(size - 1) < 1e-6 ? 'as fast' : size < 1 ? `${text(1 / size)} times slower` : `${text(size)} times faster`}, ${times < 0 ? 'the other way round' : 'the same way round'}`
+}
+
+function AddGear({ instance, gear }: { instance: PartInstance; gear: { teeth: number; module: number } }) {
+  const projectId = useStudio((s) => s.projectId)
+  const [open, setOpen] = useState(false)
+  const [teeth, setTeeth] = useState(String(gear.teeth * 2))
+  const [direction, setDirection] = useState('0')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [count, angle] = [number(teeth), number(direction)]
+  const good = count !== null && Number.isInteger(count) && count > 0 && angle !== null
+  const add = async () => {
+    const args = { instance_id: instance.id, teeth: count, direction: { value: angle, unit: 'deg' } }
+    setBusy(true)
+    setError(null)
+    try {
+      const made = (await api.callTool(projectId!, 'assembly_add_gear', args)) as { instance_id: string; joints: string[] }
+      // Its own joint and the coupling go away with it. The third one was made for the first gear.
+      const own: Call[] = made.joints.length > 2 ? [['assembly_remove', { kind: 'joint', id: made.joints[0]! }]] : []
+      remember('Add gear', [['assembly_remove', { kind: 'instance', id: made.instance_id }], ...own], [['assembly_add_gear', args]])
+      useUi.getState().select({ kind: 'instance', id: made.instance_id })
+    } catch (e) { setError(errorText(e, 'That didn’t work.')) }
+    setBusy(false)
+  }
+  if (!open) return <p className="mt-2"><button type="button" className="btn" onClick={() => setOpen(true)}>Add a gear that meshes…</button></p>
+  return (
+    <form aria-label="Meshing gear" className="mt-2 rounded border border-edge2 bg-raised p-2.5" onSubmit={(e) => { e.preventDefault(); void add() }}>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="text-soft">Teeth<input className="field mt-0.5 text-right font-read text-ink" inputMode="numeric" value={teeth} onChange={(e) => setTeeth(e.target.value)} /></label>
+        <label className="text-soft">Direction (degrees)<input className="field mt-0.5 text-right font-read text-ink" inputMode="decimal" value={direction} onChange={(e) => setDirection(e.target.value)} /></label>
+      </div>
+      {good && <p className="mt-1.5 text-soft">It turns {speed(-gear.teeth / count)}. The axles are {Math.round(((gear.teeth + count) * gear.module) / 2 * 100) / 100} mm apart.</p>}
+      <div className="mt-2.5 flex gap-1.5"><button className="btn btn-main" disabled={busy || !good}>{busy ? 'Making it…' : 'Add it'}</button><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button></div>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </form>
   )
 }

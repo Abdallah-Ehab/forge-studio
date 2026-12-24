@@ -33,6 +33,7 @@ Build the parts, assemble them, and prove that every driven joint does its job.
    may equal the required travel exactly. `assembly_get` shows the result, with the total mass and centre of mass.
    Correct a joint with `assembly_update_joint`, which keeps its motor; don't remove it and add it again. It moves no
    parts: that is `assembly_move_part`.
+   `assembly_add_gear` makes a gear that meshes with a spur gear in the assembly, places it and couples both.
 5. **Add motors and loads.** `assembly_set_actuator` puts the motor and gearing approved at G3 on its joint, and
    `assembly_set_load` adds the payload. Without them a simulation proves nothing. For every actuator:
    - Set `component_id` to the library part and `circuit_ref` to the same motor in the circuit. G4 refuses an actuator
