@@ -6,6 +6,7 @@ import { humanize } from '@/lib/labels'
 import { isQuantity, prettyUnit } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
+import { putBack, remember, type Call } from '@/state/undo'
 import type { Params, PartInstance, Scalar } from '@/types/forge'
 import { Icon } from './ui'
 
@@ -88,6 +89,7 @@ export function AddShape({ onClose, onAdded }: { onClose: () => void; onAdded?: 
       const x = all && box ? all.max.x * 1000 + 10 - box.min.value[0]! : 0
       const z = box ? -box.min.value[2]! : 0
       await api.callTool(projectId!, 'assembly_add_part', { id, part_id: id, transform: { translation: { value: [Math.round(x * 10) / 10, 0, Math.round(z * 1000) / 1000], unit: 'mm' }, rotation: [1, 0, 0, 0] } })
+      remember(`Add ${title}`, [['assembly_remove', { kind: 'instance', id }]])
       useUi.getState().select({ kind: 'instance', id })
       onAdded?.()
       onClose()
@@ -119,7 +121,9 @@ const STEP = 1 // mm
 /** Moves and turns one placed part, adds another one like it, or takes it away. */
 export function PlacePart({ instance }: { instance: PartInstance }) {
   const projectId = useStudio((s) => s.projectId)
-  const taken = useStudio((s) => s.live.assembly?.instances)
+  const assembly = useStudio((s) => s.live.assembly)
+  const taken = assembly?.instances
+  const name = useStudio((s) => s.live.parts[instance.part_id]?.name) ?? instance.id
   const { open } = useByHand()
   const [typed, setTyped] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
@@ -132,10 +136,10 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
     setTyped((old) => Object.fromEntries(Object.entries(old).filter(([i, text]) => Math.abs((number(text) ?? NaN) - at[Number(i)]!) >= 0.001 || number(text) === null)))
   }, [at, instance])
   if (!open || !projectId) return null
-  const call = async (tool: string, args: object) => { try { await api.callTool(projectId, tool, args); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
+  const call = async (tool: string, args: object, label: string, back: Call[]) => { try { await api.callTool(projectId, tool, args); remember(label, back); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')) } }
   const move = (to: number[], rotation = goal.current.rotation) => {
     goal.current = { at: to, rotation }
-    return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } })
+    return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } }, `Move ${name}`, [['assembly_move_part', { instance_id: instance.id, transform: instance.transform }]])
   }
   const read = () => goal.current.at.map((v, i) => number(typed[i] ?? '') ?? v)
   const turn = (axis: Vector3) => {
@@ -147,7 +151,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
   const again = () => {
     let id = instance.part_id
     for (let n = 2; taken?.some((i) => i.id === id); n++) id = `${instance.part_id}-${n}`
-    void call('assembly_add_part', { id, part_id: instance.part_id, transform: { translation: { value: [at[0]! + 20, at[1]! + 20, at[2]!], unit: 'mm' }, rotation: instance.transform.rotation } }).then(() => useUi.getState().select({ kind: 'instance', id }))
+    void call('assembly_add_part', { id, part_id: instance.part_id, transform: { translation: { value: [at[0]! + 20, at[1]! + 20, at[2]!], unit: 'mm' }, rotation: instance.transform.rotation } }, `Add ${name}`, [['assembly_remove', { kind: 'instance', id }]]).then(() => useUi.getState().select({ kind: 'instance', id }))
   }
   return (
     <form aria-label="Place" className="mt-4 text-sm" onSubmit={(e) => { e.preventDefault(); void move(read()) }}>
@@ -167,7 +171,7 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
       <p className="mt-1.5 text-soft">Arrow keys move it by 1 mm, with Shift by 10.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">{(['X', 'Y', 'Z'] as const).map((axis) => <button key={axis} type="button" className="btn" title={`A quarter turn around ${axis}`} onClick={() => turn(AXES[axis])}><Icon name="turn" />{axis}</button>)}</div>
       <div className="mt-2 flex flex-wrap gap-1.5"><button type="button" className="btn" onClick={again}>Another one</button>
-        <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
+        <button type="button" className="btn" onClick={() => { void call('assembly_remove', { kind: 'instance', id: instance.id }, `Remove ${name}`, putBack(assembly!, instance)).then(() => useUi.getState().select(null)) }}><Icon name="bin" />Remove</button></div>
       {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
     </form>
   )

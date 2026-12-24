@@ -5,6 +5,7 @@ import { browserSocket, EventSocket, type ConnState, type SocketFactory } from '
 import type { ForgeEvent } from '@/types/forge'
 import { applyEvents, initialState, type StudioState } from './reducer'
 import { tabFor, useUi } from './ui'
+import { forget } from './undo'
 
 interface Store {
   /** What the views show: the live state, or a past moment while the session is replayed. */
@@ -44,6 +45,7 @@ function receive(events: ForgeEvent[]): void {
   const first = live.lastSeq === 0
   if (old.length) live = applyEvents(live, old)
   if (recent.length) live = applyEvents(live, recent, now)
+  if (recent.some((e) => e.actor !== 'user' && (e.type === 'assembly.changed' || e.type.startsWith('cad.')))) forget()
   const replaying = useStudio.getState().replay !== null
   useStudio.setState(replaying ? { live } : { live, view: live })
   if (!replaying && useUi.getState().follow) follow(recent.length ? recent : first ? old : [])
@@ -87,6 +89,7 @@ export function closeProject(): void {
   if (replayTimer) clearTimeout(replayTimer)
   replayTimer = null
   frameStore.clear()
+  forget()
   useUi.getState().reset()
   useStudio.setState({ view: initialState(), live: initialState(), projectId: null, replay: null, conn: 'closed' })
 }

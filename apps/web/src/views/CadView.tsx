@@ -15,12 +15,34 @@ import { fmtQuantity, sig, toBase } from '@/lib/units'
 import { usePreviewed } from '@/lib/variants'
 import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
+import { undo, useUndo } from '@/state/undo'
 import { readInterference } from '@/state/reducer'
 import type { Assembly, Interference, Part, Quantity } from '@/types/forge'
 
 type Axis = 'off' | 'x' | 'y' | 'z'
 /** Assembly axes (Z-up) in scene coordinates. */
 const AXES = { x: new Vector3(1, 0, 0), y: new Vector3(0, 0, -1), z: new Vector3(0, 1, 0) }
+
+const takeBack = () => { const id = useStudio.getState().projectId; if (id) void undo((tool, args) => api.callTool(id, tool, args)) }
+
+/** Takes back what the user changed by hand, also with Ctrl+Z. */
+function UndoButton() {
+  const { steps, busy, error } = useUndo()
+  const last = steps.at(-1)
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select')
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); takeBack() }
+    }
+    window.addEventListener('keydown', press)
+    return () => window.removeEventListener('keydown', press)
+  }, [])
+  if (!last && !error) return null
+  return <>
+    <button className="btn" disabled={!last || busy} title={last ? `Undo: ${last.label} (Ctrl+Z)` : undefined} onClick={takeBack}><Icon name="undo" />Undo</button>
+    {error && <span role="alert" className="text-sm text-bad">{error}</span>}
+  </>
+}
 
 /** Before there's an assembly, parts stand side by side. */
 function lineUp(ids: string[], parts: Record<string, Part>): Assembly {
@@ -235,6 +257,7 @@ export default function CadView() {
         <button className={`btn ${setup ? 'btn-on' : ''}`} aria-pressed={!!setup} disabled={!canPoint && !setup} title={canPoint ? 'Push on a part and see how it bends, and whether it breaks' : 'Go back to the real, live model first'}
           onClick={() => { if (setup) closeTest(); else { setPointing(false); mark(null); setSetup(emptySetup) } }}>Test strength</button>
         {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
+        {!past && <UndoButton />}
         <button className="btn ml-auto" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
       </div>
       <div className="flex min-h-0 flex-1">

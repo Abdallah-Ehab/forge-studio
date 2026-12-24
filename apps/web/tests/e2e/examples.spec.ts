@@ -163,6 +163,23 @@ test('a person puts 3D parts together without any agent', async ({ page }) => {
   await card.getByRole('button', { name: 'Screw it on' }).click()
   await expect(parts.getByRole('button', { name: /M3 x \d+ mm screw/ })).toBeVisible({ timeout: 45_000 })
   await page.screenshot({ path: 'test-results/by-hand-screwed.png' })
+  // Step by step back, to before the shaft was removed. The plate keeps its first hole.
+  const back = page.getByRole('button', { name: 'Undo' })
+  await expect(back).toHaveAttribute('title', /Put in a screw/)
+  await back.click()
+  await expect(parts.getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })
+  for (let n = 0; n < 4 && !/Remove/.test((await back.getAttribute('title')) ?? ''); n++) {
+    const now = await back.getAttribute('title')
+    await expect(back).toBeEnabled()
+    await back.click()
+    await expect(back).not.toHaveAttribute('title', now!)
+  }
+  await expect(parts.getByRole('listitem')).toHaveCount(1)
+  await expect(back).toBeEnabled()
+  await page.locator('body').press('Control+z')
+  await expect(parts.getByRole('button', { name: 'Shaft or rod' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.screenshot({ path: 'test-results/by-hand-undo.png' })
   // It is a real project: the print tab knows the parts.
   await openTab(page, 'Print')
   await expect(page.getByRole('region', { name: 'Parts to print' })).toContainText('Wall plate', { timeout: 30_000 })

@@ -179,7 +179,7 @@ my messages in Forge."
 
 You can also build 3D parts yourself, without any agent. In an empty project, open the 3D model tab and choose **Start by hand**. Then **Add a
 part…** offers ready-made shapes: boxes, plates, brackets, gears, shafts, bearings, screws and motors. Move a part with the arrow keys, turn
-it, or click a flat face with **Point and ask** and drill a hole there, or put in a screw: Forge finds the part underneath and a length that fits. Parts made by hand can be tested, printed and joined like all others.
+it, or click a flat face with **Point and ask** and drill a hole there, or put in a screw: Forge finds the part underneath and a length that fits. **Undo** takes back your last changes. Parts made by hand can be tested, printed and joined like all others.
 
 **Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
 Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.

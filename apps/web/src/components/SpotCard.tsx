@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/api'
 import { toPart, type Pointer } from '@/lib/spot'
 import { api, useStudio } from '@/state/studio'
+import { drillAgain, remember, type Call } from '@/state/undo'
 import type { Spot } from '@/types/forge'
 import { Icon } from './ui'
 
@@ -39,11 +40,17 @@ export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDr
     try { await api.sendMessage(projectId, text.trim(), where); onClose(true) }
     catch (e) { setBusy(false); setError(errorText(e, 'The message wasn’t sent.')) }
   }
-  const change = async (tool: string, args: object, part = true) => {
+  const change = async (tool: string, args: object, label: string, back: (out: never) => Call | null, part = true) => {
     setBusy(true)
     changing.current = true
     setError(null)
-    try { await api.callTool(projectId!, tool, { ...(part ? { part_id: at.partId } : {}), ...args }); onClose(true) }
+    try {
+      const undoing = tool === 'cad_fill_hole' ? back(undefined as never) : null // the hole is gone afterwards
+      const out = await api.callTool(projectId!, tool, { ...(part ? { part_id: at.partId } : {}), ...args })
+      const way = undoing ?? back(out as never)
+      if (way) remember(label, [way])
+      onClose(true)
+    }
     catch (e) { changing.current = false; setBusy(false); setError(errorText(e, 'The part wasn’t changed.')) }
   }
   const [wide, deep] = [number(hole.wide), number(hole.deep)]
@@ -59,12 +66,12 @@ export function SpotCard({ at, canDrill = false, onClose }: { at: Pointer; canDr
         <div className="mt-2 border-t border-edge pt-2"><p className="font-semibold">Or drill a hole here</p>
           <div className="mt-1 flex items-end gap-2"><label className="text-soft">Wide (mm)<input className="field mt-0.5 font-read text-ink" inputMode="decimal" value={hole.wide} onChange={(e) => setHole({ ...hole, wide: e.target.value })} /></label>
             <label className="text-soft">Deep (mm)<input className="field mt-0.5 font-read text-ink" inputMode="decimal" placeholder="through" value={hole.deep} onChange={(e) => setHole({ ...hole, deep: e.target.value })} /></label>
-            <button type="button" className="btn" disabled={busy || !wide || (!!hole.deep.trim() && !deep)} onClick={() => void change('cad_drill_hole', { point: where.point, diameter: { value: wide, unit: 'mm' }, ...(deep ? { depth: { value: deep, unit: 'mm' } } : {}) })}>Drill</button></div>
+            <button type="button" className="btn" disabled={busy || !wide || (!!hole.deep.trim() && !deep)} onClick={() => void change('cad_drill_hole', { point: where.point, diameter: { value: wide, unit: 'mm' }, ...(deep ? { depth: { value: deep, unit: 'mm' } } : {}) }, 'Drill a hole', (o: { hole_id: string }) => ['cad_fill_hole', { part_id: at.partId, hole_id: o.hole_id }])}>Drill</button></div>
           {at.instanceId && <div className="mt-2 flex items-center gap-2"><label className="flex items-center gap-2 text-soft">Or a screw <select className="field w-auto" aria-label="Size of the screw" value={screw} onChange={(e) => setScrew(e.target.value)}>{['M2', 'M2.5', 'M3', 'M4', 'M5', 'M6'].map((s) => <option key={s}>{s}</option>)}</select></label>
-            <button type="button" className="btn" disabled={busy} title="Into the part underneath. Forge finds a length that fits" onClick={() => void change('fasten_screw_here', { instance_id: at.instanceId, point: where.point, size: screw }, false)}>{busy ? 'Trying lengths…' : 'Screw it on'}</button></div>}
+            <button type="button" className="btn" disabled={busy} title="Into the part underneath. Forge finds a length that fits" onClick={() => void change('fasten_screw_here', { instance_id: at.instanceId, point: where.point, size: screw }, 'Put in a screw', (o: { fastening: { id: string } }) => ['fasten_remove', { id: o.fastening.id }], false)}>{busy ? 'Trying lengths…' : 'Screw it on'}</button></div>}
         </div>
       )}
-      {canDrill && spot?.joint?.startsWith('by-hand-') && <button type="button" className="btn mt-2" disabled={busy} onClick={() => void change('cad_fill_hole', { hole_id: spot.joint })}>Fill this hole again</button>}
+      {canDrill && spot?.joint?.startsWith('by-hand-') && <button type="button" className="btn mt-2" disabled={busy} onClick={() => void change('cad_fill_hole', { hole_id: spot.joint }, 'Fill the hole', () => { const p = useStudio.getState().live.parts[at.partId]; return p ? drillAgain(p, spot.joint!) : null })}>Fill this hole again</button>}
       {error && <p role="alert" className="mt-1.5 text-bad">{error}</p>}
       {agent !== 'running' && agent !== 'idle' && <p className="mt-1.5 text-soft">Your agent sees this when it reads its messages. Tell it: “Read my messages in Forge.”</p>}
       <div className="mt-2 flex gap-2">
