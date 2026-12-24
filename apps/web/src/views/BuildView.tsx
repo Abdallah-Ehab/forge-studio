@@ -60,7 +60,7 @@ function Page({ projectId }: { projectId: string }) {
     <Ticks value={{ ticks, toggle }}><div className="flex h-full flex-col" data-testid="build-page" data-busy={busy}>
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-6 py-5">
         <div><h2 className="text-xl font-semibold">How to build {guide.title}</h2>
-          {guide.description && <p className="mt-1 max-w-2xl text-soft">{guide.description}</p>}
+          {guide.description && <p className="mt-1 max-w-2xl whitespace-pre-line text-soft">{guide.description.split('\n\nTry this:')[0]}</p>}
           {!guide.final && <p className="mt-2 text-warn">This is a draft that nobody approved yet, so it may still change.</p>}
           {error && <p role="alert" className="mt-2 text-bad">{error} What you see may be old.</p>}</div>
         {needs('Buy', 'buy', guide.buy)}

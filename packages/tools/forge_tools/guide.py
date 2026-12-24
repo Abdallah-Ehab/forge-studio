@@ -421,7 +421,7 @@ def make_guide(ctx: ToolContext) -> Guide:
     target = ctx.artifact_path("outputs", f"{store.id}-build-guide.html")
     guide = Guide(
         title=project.name,
-        description=project.description,
+        description=project.description.split("\n\nTry this:")[0],
         final=last in project.approved_gates and circuit.design_hash() == store.load_circuit().design_hash(),
         buy=buy,
         print=made,
