@@ -20,7 +20,7 @@ class RegistryBackend:
 
     def all_tools(self) -> Sequence[ToolSpecLike]:
         # Pyright doesn't match ToolSpec's cached properties with the protocol's properties.
-        return cast(Sequence[ToolSpecLike], all_tools())
+        return cast(Sequence[ToolSpecLike], [spec for spec in all_tools() if not spec.for_app])
 
     def call_tool(
         self,

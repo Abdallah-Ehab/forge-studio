@@ -39,6 +39,20 @@ ProviderFactory = Callable[[str, str | None], LLMProvider]
 none, and another ProviderError when their setup is broken."""
 
 APPROVAL_TOOL = "workflow_request_approval"
+_USELESS = {
+    "circuit": ("cad_", "assembly_", "mjsim_", "print_", "fasten_", "case_", "actuator_", "mechanism_"),
+    "mechanical": (
+        "circuit_",
+        "spice_",
+        "bench_",
+        "firmware_",
+        "board_",
+        "kicad_",
+        "actuator_",
+        "mechanism_",
+    ),
+}  # fmt: skip
+"""Tools that a small kind of project has no use for. Each one that is left out makes every step cheaper."""
 HIDDEN_TOOLS = {
     "project_create",  # this agent works on one existing project
     "project_list",
@@ -334,8 +348,9 @@ class AgentSession:
     async def _tools(self, client: Client) -> tuple[list[ToolDef], set[str]]:
         """Tool definitions without project_id, and the names of the tools that need it added back."""
         definitions, bound = [], set()
+        useless = _USELESS.get(self.store.load_project().kind, ())
         for tool in await client.list_tools():
-            if tool.name in HIDDEN_TOOLS:
+            if tool.name in HIDDEN_TOOLS or tool.name.startswith(useless):
                 continue
             schema = dict(tool.inputSchema)
             if "project_id" in schema.get("properties", {}):

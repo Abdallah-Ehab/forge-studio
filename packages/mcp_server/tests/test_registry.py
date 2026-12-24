@@ -25,8 +25,8 @@ def workspace(tmp_path: Path) -> Workspace:
 async def test_exposes_the_whole_registry(workspace: Workspace) -> None:
     async with Client(build_server(workspace)) as client:
         listed = {tool.name: tool for tool in await client.list_tools()}
-    assert listed.keys() == {spec.name for spec in all_tools()}
-    for spec in all_tools():
+    assert listed.keys() == {spec.name for spec in all_tools() if not spec.for_app}
+    for spec in (s for s in all_tools() if not s.for_app):
         tool = listed[spec.name]
         assert tool.title and tool.description
         assert tool.annotations.readOnlyHint is spec.read_only

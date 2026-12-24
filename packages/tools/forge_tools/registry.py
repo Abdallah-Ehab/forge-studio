@@ -134,6 +134,18 @@ class ToolContext:
         return self.project.artifact_path(*parts)
 
 
+def _compact(schema: Any, names: bool = False) -> Any:
+    """A schema without the titles that pydantic makes of every name. They say nothing new, and every agent
+    has to read all of them. `names` is true where the keys are names of fields, which may be "title" too."""
+    if isinstance(schema, dict):
+        return {
+            key: _compact(value, key in ("properties", "$defs"))
+            for key, value in schema.items()
+            if names or key != "title" or not isinstance(value, str)
+        }
+    return [_compact(item) for item in schema] if isinstance(schema, list) else schema
+
+
 @dataclass(frozen=True)
 class ToolSpec:
     name: str
@@ -147,15 +159,16 @@ class ToolSpec:
     long_running: bool
     requires_project: bool
     recorded: bool
+    for_app: bool
     fn: Callable[[ToolContext, Any], BaseModel]
 
     @functools.cached_property
     def input_schema(self) -> dict[str, Any]:
-        return self.input_model.model_json_schema(mode="validation")
+        return _compact(self.input_model.model_json_schema(mode="validation"))
 
     @functools.cached_property
     def output_schema(self) -> dict[str, Any]:
-        return self.output_model.model_json_schema(mode="serialization")
+        return _compact(self.output_model.model_json_schema(mode="serialization"))
 
     def to_dict(self) -> dict[str, Any]:
         """The public description, as served by `GET /api/tools`."""
@@ -187,12 +200,14 @@ def tool[I: BaseModel, O: BaseModel](
     requires_project: bool = True,
     any_stage: bool = False,
     recorded: bool = True,
+    for_app: bool = False,
 ) -> Callable[[Callable[[ToolContext, I], O]], Callable[[ToolContext, I], O]]:
     """Register `fn(ctx: ToolContext, inp: InModel) -> OutModel`. Its docstring is the description.
 
     A write tool on a project needs a `stage`, or it would escape the gates. `any_stage=True` opts out,
     for tools that do their own workflow checks. `recorded=False` keeps calls out of the event log, for tools
-    that the user calls many times in a row by clicking and dragging.
+    that the user calls many times in a row by clicking and dragging. `for_app=True` is for tools that only
+    make sense for a page that somebody watches. Agents don't get to see them.
     """
 
     def register(fn: Callable[[ToolContext, I], O]) -> Callable[[ToolContext, I], O]:
@@ -228,6 +243,7 @@ def tool[I: BaseModel, O: BaseModel](
             long_running=long_running,
             requires_project=requires_project,
             recorded=recorded,
+            for_app=for_app,
             fn=fn,
         )
         return fn

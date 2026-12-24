@@ -281,6 +281,7 @@ class LiveStartOut(Model):
     destructive=False,
     long_running=True,
     recorded=False,
+    for_app=True,
 )
 def firmware_live_start(ctx: ToolContext, inp: LiveStartIn) -> LiveStartOut:
     """Start the saved program of an Arduino Uno or Nano together with the user's circuit draft, and keep both
@@ -339,7 +340,14 @@ class LiveStepOut(Model):
     ended: str | None = Field(description="Why it has stopped, if it has")
 
 
-@tool(name="firmware_live_step", title="Follow live code", read_only=True, destructive=False, recorded=False)
+@tool(
+    name="firmware_live_step",
+    title="Follow live code",
+    read_only=True,
+    destructive=False,
+    recorded=False,
+    for_app=True,
+)
 def firmware_live_step(ctx: ToolContext, inp: LiveStepIn) -> LiveStepOut:
     """For the app: operate controls of a live run, and get what happened since the last call. It waits a
     moment for new samples."""
@@ -396,7 +404,14 @@ class LiveStopOut(Model):
     stopped: bool
 
 
-@tool(name="firmware_live_stop", title="Stop live code", read_only=True, destructive=False, recorded=False)
+@tool(
+    name="firmware_live_stop",
+    title="Stop live code",
+    read_only=True,
+    destructive=False,
+    recorded=False,
+    for_app=True,
+)
 def firmware_live_stop(ctx: ToolContext, inp: LiveStopIn) -> LiveStopOut:
     """For the app: end a live run. The draft keeps the switches and knobs as they were left."""
     try:

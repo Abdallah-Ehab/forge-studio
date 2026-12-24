@@ -582,3 +582,22 @@ async def test_hears_what_the_user_picked_only_in_its_own_project(
     assert "picked version b (Stiff) of part arm" in told and "Sturdy, please" in told
     assert "no gate approval" in told
     assert "none of the versions" in model.seen[2][-1].text
+
+
+async def test_a_small_project_gets_only_the_tools_it_needs(
+    workspace: Workspace, store: ProjectStore
+) -> None:
+    async def offered() -> set[str]:
+        model = ScriptedProvider([say("Hello.")])
+        session = AgentSession(store, build_server(workspace), lambda role, choice: model, FAST)
+        session.post("hi")
+        async with session._client as client:
+            return {t.name for t in (await session._tools(client))[0]}
+
+    full = await offered()
+    assert {"cad_create_part", "spice_run"} <= full
+    assert not any(name.startswith("firmware_live") for name in full)
+    with store.edit_project() as project:
+        project.kind = "circuit"
+    small = await offered()
+    assert "spice_run" in small and "cad_create_part" not in small and len(small) < 0.7 * len(full)

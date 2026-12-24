@@ -292,3 +292,13 @@ def test_a_project_is_renamed_and_put_away(workspace: Workspace, pid: str) -> No
     assert event.data == {"name": "Lamp", "description": "Shines", "archived": True}
     with pytest.raises(ValidationFailed, match="something"):
         _call(workspace, pid, "project_describe")
+
+
+def test_descriptions_are_light_but_complete() -> None:
+    schema = registry.get_tool("proposal_create").input_schema
+    assert "title" in schema["properties"]  # a field that is called title stays
+    assert "title" not in schema["properties"]["title"] and "title" not in schema
+    for spec in registry.all_tools():
+        assert "title" not in spec.input_schema, spec.name
+    live = [s.name for s in registry.all_tools() if s.for_app]
+    assert live and all(name.startswith("firmware_live") for name in live)
