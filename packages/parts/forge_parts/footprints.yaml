@@ -337,6 +337,8 @@ parts:
   1n5822: {use: [do-201ad], pins: *diode, marks: *k1}
   1n4148: {use: [do-35], pins: *diode, marks: *k1}
   kingbright-wp7113id: {use: [led-5], pins: *diode, marks: *k1}
+  kingbright-wp7113gd: {use: [led-5], pins: *diode, marks: *k1}
+  kingbright-wp7113yd: {use: [led-5], pins: *diode, marks: *k1}
 
   lm2596s-5.0: {use: [to-263-5], pins: number}
   lm2596s-adj: {use: [to-263-5], pins: number}
@@ -431,3 +433,18 @@ parts:
   robotis-xl430-w250-t: {wires: [GND, VDD, DATA]}
   iflight-gm4108h-120t: {wires: [U, V, W]}
   actuonix-l16-100-63-12-p: {wires: [POT-, POTW, M+, M-, POT+]}
+
+  # Small modules. Each gets a pin header with the names beside it, in the order that is printed on the usual module.
+  oled-ssd1306-128x64-generic:
+    use: [header]
+    wires: [GND, VCC, SCL, SDA]
+    notes: ["Makers put these pins in different orders. Compare the names on the board with those on your module."]
+  led-matrix-max7219-8x8-generic:
+    use: [header]
+    wires: [VCC, GND, DIN, CS, CLK, DOUT]
+    notes: ["DOUT is on the other side of the usual module, so connect it with a wire."]
+  adafruit-2652: {use: [header], wires: [VIN, 3VO, GND, SCK, SDO, SDI, CS]}
+  adafruit-3013:
+    use: [header]
+    wires: [VIN, GND, SCL, SDA, BAT, 32K, SQW, RST]
+    notes: ["The order of the pins isn't confirmed. Compare the names on the board with those on your module."]
