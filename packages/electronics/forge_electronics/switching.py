@@ -12,7 +12,7 @@ import numpy as np
 from forge_core.schemas import Circuit, Component, ComponentInstance
 from forge_parts import get_part
 
-from forge_electronics.circuit import net_of, quantity
+from forge_electronics.circuit import bridge_of, net_of, quantity
 from forge_electronics.netlist import Analysis
 from forge_electronics.ngspice import Array
 
@@ -183,8 +183,8 @@ def _add_bridges(
                 continue
             found.average_pins |= {(ref, p.id) for p in instance.pins if p.kind in ("power_in", "ground")}
             pin = next(p.pin for p in signal.pins if p.ref == ref)
-            bridge = pin.partition("IN")[0] + "OUT"  # AIN2 drives AOUT1 and AOUT2; IN2 drives OUT1 and OUT2
-            nets = [net_of(circuit, ref, p.id) for p in instance.pins if p.id.startswith(bridge)]
+            bridge = bridge_of(pin)
+            nets = [net_of(circuit, ref, p) for p in bridge[1]] if bridge else []
             outputs = [n for n in nets if n is not None]
             loads = {p.ref for n in outputs for p in n.pins if p.ref != ref}
             henries = [quantity(*parts[r], "winding_inductance", "H") for r in loads]

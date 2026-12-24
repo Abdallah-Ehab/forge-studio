@@ -2,8 +2,17 @@ import pytest
 from forge_core.errors import Conflict, NotFound, ValidationFailed
 from forge_core.schemas import Circuit, PinRef
 from forge_core.units import q
-from forge_electronics.circuit import add_component, connect, disconnect, net_of, remove_component
+from forge_electronics.circuit import add_component, bridge_of, connect, disconnect, net_of, remove_component
 from forge_electronics.reference import rc
+
+
+def test_the_other_input_and_the_outputs_of_a_bridge() -> None:
+    for pin, partner, outputs in (
+        ("IN1", "IN2", ("OUT1", "OUT2")), ("IN4", "IN3", ("OUT3", "OUT4")),
+        ("AIN2", "AIN1", ("AOUT1", "AOUT2")), ("B-IA", "B-IB", ("B-OA", "B-OB")),
+    ):  # fmt: skip
+        assert bridge_of(pin) == (partner, outputs)
+    assert bridge_of("ENA") is bridge_of("SLP") is None
 
 
 def test_refs_are_assigned_by_kind() -> None:

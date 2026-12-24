@@ -112,9 +112,12 @@
     logic_high_min_in: !q 2.3 V
     logic_low_max_in: !q 1.5 V
     max_current: !q 2 A
-    on_resistance_high: !q 1.35 ohm
-    on_resistance_low: !q 1.2 ohm
+    saturation_voltage_high: &l298_vh !q 0.7 V
+    on_resistance_high: &l298_rh !q 0.65 ohm
+    saturation_voltage_low: &l298_vl !q 0.7 V
+    on_resistance_low: &l298_rl !q 0.5 ohm
     supply_current: !q 50 mA
+    brakes_when_low: true
     motor_supply_pin: VS
     logic_supply_pin: VSS
   pins: [SENSE_A passive 1, OUT1 output 2, OUT2 output 3, VS power_in 4, IN1 input 5, EN_A input 6, IN2 input 7,
@@ -125,13 +128,95 @@
     name: forge_l298
     path: spice/forge_models.lib
     pin_order: [SENSE_A, OUT1, OUT2, VS, IN1, EN_A, IN2, GND, VSS, IN3, EN_B, IN4, OUT3, OUT4, SENSE_B]
-    params: {RH: $on_resistance_high, RL: $on_resistance_low, IQ: $supply_current}
+    params: {VH0: $saturation_voltage_high, RH: $on_resistance_high, VL0: $saturation_voltage_low, RL: $on_resistance_low, IQ: $supply_current}
   verification: verified
   datasheet_url: https://www.st.com/resource/en/datasheet/l298.pdf
   notes:
     - "supply_voltage_min is VIH + 2.5 V with the minimum VIH of 2.3 V. Pads are for the Multiwatt15 package."
     - "The chip has no internal flyback diodes: add external ones for inductive loads."
-    - "Assumed: saturation voltages are modelled as resistances from the typical values at 1 A, so the drop is too low below 1 A."
+    - &l298_drop "The voltage drop is a fixed part and a resistance, which give the typical values of the data sheet: 2.55 V in total at 1 A and 3.7 V at 2 A. At 2 A it can be up to 4.9 V."
+    - "Assumed: below 1 A the drop follows the same line; the data sheet's curves begin at 0.8 A."
+
+- id: l298n-module
+  category: driver
+  name: L298N motor driver module
+  description: The red board with a big black heat sink, for two DC motors or one stepper, 6 to 35 V. The motors get about 2 V less than you put in.
+  params:
+    supply_voltage_min: !q 6 V
+    supply_voltage_max: !q 12 V
+    logic_high_min_in: !q 2.3 V
+    logic_low_max_in: !q 1.5 V
+    max_current: !q 2 A
+    saturation_voltage_high: *l298_vh
+    on_resistance_high: *l298_rh
+    saturation_voltage_low: *l298_vl
+    on_resistance_low: *l298_rl
+    supply_current: !q 50 mA
+    regulator_jumper: true
+    regulator_dropout: !q 2 V
+    brakes_when_low: true
+    motor_supply_pin: +12V
+  pins: [+12V power_in, GND ground, +5V bidirectional, OUT1 output, OUT2 output, OUT3 output, OUT4 output,
+         ENA input, IN1 input, IN2 input, IN3 input, IN4 input, ENB input]
+  spice:
+    kind: behavioral
+    name: forge_l298_module
+    path: spice/forge_models.lib
+    pin_order: [+12V, GND, +5V, OUT1, OUT2, OUT3, OUT4, ENA, IN1, IN2, IN3, IN4, ENB]
+    params: {VH0: $saturation_voltage_high, RH: $on_resistance_high, VL0: $saturation_voltage_low, RL: $on_resistance_low, IQ: $supply_current,
+             JP: $regulator_jumper, VDROP: $regulator_dropout}
+  verification: unverified
+  datasheet_url: https://www.st.com/resource/en/datasheet/l298.pdf
+  source_urls:
+    - https://docs.sunfounder.com/projects/sf-components/en/latest/component_l298n_module.html
+    - https://envistiamall.com/blogs/learn/l298n-dual-h-bridge-dc-stepper-motor-driver-module-user-guide
+  notes:
+    - "Small motors turn slowly with it: of four AA batteries with 6 V, a TT motor gets about 4.4 V. Use a higher voltage, or a driver with a small drop such as the DRV8833."
+    - *l298_drop
+    - "+12V takes the battery of the motors, whatever its voltage. Join GND with the GND of the Arduino, or nothing works."
+    - "With its jumper on (regulator_jumper), a regulator makes 5 V, which you can take from the pin +5V. Above 12 V, take the jumper off and bring 5 V to that pin. Then set regulator_jumper to false and supply_voltage_max to 35 V."
+    - "ENA and ENB come with jumpers that switch the motors on. For the speed, take them off and connect these pins to PWM pins. Here, an open ENA or ENB counts as one with its jumper."
+    - "Unverified: there are many makers. The pins, voltages and jumpers are from the pages of two sellers, the drop is from the data sheet of the chip."
+    - "Assumed: below 1 A the drop follows the same line as above it. The regulator needs 2 V more than it gives, so at 6 V its output is only 4 V."
+
+- id: l9110s-module
+  category: driver
+  name: L9110S motor driver module
+  description: Small cheap board for two DC motors or one stepper, 2.5 to 12 V and 0.8 A per motor.
+  params:
+    supply_voltage_min: !q 2.5 V
+    supply_voltage_max: !q 12 V
+    logic_high_min_in: !q 2.5 V
+    logic_low_max_in: !q 0.7 V
+    max_current: !q 0.8 A
+    peak_current: !q 1.5 A
+    saturation_voltage_high: !q 0.7 V
+    on_resistance_high: !q 0.93 ohm
+    saturation_voltage_low: !q 0.1 V
+    on_resistance_low: !q 0.47 ohm
+    chip_current: !q 350 uA
+    supply_current: !q 0.7 mA
+    brakes_when_low: true
+    motor_supply_pin: VCC
+  pins: [B-IA input, B-IB input, GND ground, VCC power_in, A-IA input, A-IB input, A-OA output, A-OB output,
+         B-OA output, B-OB output]
+  spice:
+    kind: behavioral
+    name: forge_l9110_module
+    path: spice/forge_models.lib
+    pin_order: [B-IA, B-IB, GND, VCC, A-IA, A-IB, A-OA, A-OB, B-OA, B-OB]
+    params: {VH0: $saturation_voltage_high, RH: $on_resistance_high, VL0: $saturation_voltage_low, RL: $on_resistance_low, IQ: $chip_current}
+  verification: verified
+  datasheet_url: https://elecrow.com/download/Datasheet-l9110.pdf
+  source_urls:
+    - https://www.electrokit.com/upload/quick/6c/36/0143_41035908-tds.pdf
+    - https://docs.sunfounder.com/projects/umsk/en/latest/01_components_basic/37-component_l9110.html
+  notes:
+    - "Each motor has two inputs: IA high and IB low turns it one way, the other way round the other way, and equal levels brake it. For the speed, give PWM to one and LOW to the other."
+    - "A-OA and A-OB are the two screws of motor A, B-OA and B-OB those of motor B."
+    - "A TT motor takes up to 1.5 A when it's stuck, more than the 0.8 A that this board stands for long. Switch the motor off if the car doesn't move."
+    - "The motors get 1.85 V less than VCC at 0.75 A, says the data sheet."
+    - "Assumed: how the drop is made up of a fixed part and a resistance, so it's less certain at small currents. Data sheets of other makers of this chip give 0.3 to 0.4 V less."
 
 - id: pololu-drv8833-carrier
   category: driver

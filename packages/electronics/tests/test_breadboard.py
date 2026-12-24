@@ -272,7 +272,8 @@ def test_parts_that_stay_beside_say_why() -> None:
     words = {
         "relay-songle-srd-05vdc": "too thick", "relay-module-5v-1ch": "screw terminals",
         "pir-hc-sr501": "look into the room", "joystick-ky-023": "sideways",
-        "tcrt5000-module": "look at the floor",
+        "tcrt5000-module": "look at the floor", "l298n-module": "heat sink",
+        "l9110s-module": "screw terminals",
         "rotary-encoder-ky-040": "sideways", "tm1637-4-digit": "sideways", "lcd-1602-i2c": "sideways",
         "keypad-4x4": "flat cable",
         "ws2812b-ring-12": "flat contacts", "led-strip-12v-5050-white": "flat contacts",

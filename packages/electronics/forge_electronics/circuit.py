@@ -13,6 +13,7 @@ from forge_core.schemas import (
     Params,
     ParamValue,
     Pin,
+    PinId,
     PinRef,
     PowerRail,
 )
@@ -80,6 +81,18 @@ def find_net(circuit: Circuit, name: str) -> Net | None:
 
 def net_of(circuit: Circuit, ref: str, pin: str) -> Net | None:
     return next((n for n in circuit.nets if any((p.ref, p.pin) == (ref, pin) for p in n.pins)), None)
+
+
+def bridge_of(pin: PinId) -> tuple[PinId, tuple[PinId, PinId]] | None:
+    """The other input of the same H-bridge, and its two outputs, or None if the pin is no such input.
+    For AIN2 these are AIN1 and AOUT1, AOUT2, for IN3 IN4 and OUT3, OUT4, and for A-IB A-IA and A-OA, A-OB."""
+    if found := re.fullmatch(r"(\w?)IN(\d)", pin):
+        first = int(found[2]) - 1 + int(found[2]) % 2
+        partner = first + int(found[2]) % 2
+        return f"{found[1]}IN{partner}", (f"{found[1]}OUT{first}", f"{found[1]}OUT{first + 1}")
+    if found := re.fullmatch(r"(\w-)I([AB])", pin):
+        return f"{found[1]}I{'B' if found[2] == 'A' else 'A'}", (f"{found[1]}OA", f"{found[1]}OB")
+    return None
 
 
 def param(instance: ComponentInstance, part: Component, name: str) -> ParamValue | None:

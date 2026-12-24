@@ -420,6 +420,8 @@ parts:
   lm2596s-adj: {use: [to-263-5], pins: number}
   ams1117-3.3: {use: [sot-223], pins: number}
   ams1117-5.0: {use: [sot-223], pins: number}
+  l298n-module: {wires: [+12V, GND, +5V, OUT1, OUT2, OUT3, OUT4, ENA, IN1, IN2, IN3, IN4, ENB], notes: ["The first seven go to the module's screw terminals, the others to its pins."]}
+  l9110s-module: {wires: [B-IA, B-IB, GND, VCC, A-IA, A-IB, A-OA, A-OB, B-OA, B-OB], notes: ["The first six go to the module's pins, the others to its screw terminals."]}
   l298n: {use: [multiwatt-15], pins: number}
   uln2003a: {use: [dip-16], pins: number, notes: ["For the ULN2003AN, the version in a DIP housing."]}
   drv8871:
@@ -626,6 +628,8 @@ breadboard:
       note: The size and the order of the pins differ between makers. Go by the names printed on your module.
   beside:
     pir-hc-sr501: It has to look into the room, and its pins are below it. Connect it with wires that have a socket at one end.
+    l298n-module: It has screw terminals and a heat sink. Connect its small pins with wires that have a socket at one end.
+    l9110s-module: It has screw terminals for the motors. Connect its small pins with wires that have a socket at one end.
     tcrt5000-module: It has to look at the floor from a few millimetres. Connect it with wires that have a socket at one end.
     joystick-ky-023: Its pins usually point sideways, and you push its stick. Connect it with wires that have a socket at one end.
     rotary-encoder-ky-040: Its pins usually point sideways, and you turn its knob. Connect it with wires that have a socket at one end.

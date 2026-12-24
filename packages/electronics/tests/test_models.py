@@ -189,6 +189,8 @@ DRIVERS = {
             "VDD": "U2.VSS U2.EN_A",
         },
     ),
+    "l298n-module": ("IN1", "IN2", {"GND": "U2.GND", "VM": "U2.+12V", "A": "U2.OUT1", "B": "U2.OUT2"}),
+    "l9110s-module": ("B-IA", "B-IB", {"GND": "U2.GND", "VM": "U2.VCC", "A": "U2.B-OA", "B": "U2.B-OB"}),
 }
 
 
@@ -236,6 +238,85 @@ def test_averaged_driver_follows_the_duty(run: Run, driver: str) -> None:
     assert "PWM" in " ".join(waves.netlist.assumptions)
     with pytest.raises(ValidationFailed, match="held high"):
         run(c, "1 s", {"U1.IO25": ("20 kHz", 0.6), "U1.IO26": "low"})
+
+
+@pytest.mark.parametrize(
+    ("driver", "supply_pin", "pins", "ohms_", "drop"),
+    [
+        # ST, typical, both transistors together: 2.55 V at 1 A and 3.7 V at 2 A.
+        ("l298n-module", "+12V", ("OUT3", "OUT4", "IN3", "IN4"), 9.45, 2.55),
+        ("l298n-module", "+12V", ("OUT1", "OUT2", "IN1", "IN2"), 4.15, 3.7),
+        # 9 V: 7.60 V and 0.45 V at 750 mA.
+        ("l9110s-module", "VCC", ("A-OA", "A-OB", "A-IA", "A-IB"), 7.15 / 0.75, 1.85),
+        ("l9110s-module", "VCC", ("B-OA", "B-OB", "B-IA", "B-IB"), 7.15 / 0.75, 1.85),
+    ],
+)
+def test_a_driver_module_loses_what_its_data_sheet_says(
+    run: Run, driver: str, supply_pin: str, pins: tuple[str, str, str, str], ohms_: float, drop: float
+) -> None:
+    volts = 12 if "298" in driver else 9
+    c = build(
+        {
+            "PS1": supply(f"{volts} V"),
+            "U1": ("arduino-uno-r3", {}),
+            "U2": (driver, {}),
+            "R1": ohms(f"{ohms_} ohm"),
+        },
+        {
+            "VM": f"PS1.V+ U2.{supply_pin}", "GND": "PS1.V- U2.GND U1.GND",
+            "A": f"U2.{pins[0]} R1.1", "B": f"U2.{pins[1]} R1.2",
+            "I1": f"U1.D5 U2.{pins[2]}", "I2": f"U1.D6 U2.{pins[3]}",
+        },
+    )  # fmt: skip
+    for high, low, sign in (("D5", "D6", 1), ("D6", "D5", -1)):
+        waves = run(c, "20 ms", {f"U1.{high}": "high", f"U1.{low}": "low"})
+        across = sign * (last(waves, "V(A)") - last(waves, "V(B)"))
+        assert volts - across == pytest.approx(drop, abs=0.06)
+    waves = run(c, "20 ms", {"U1.D5": "low", "U1.D6": "low"})
+    assert last(waves, "V(A)") - last(waves, "V(B)") == pytest.approx(0, abs=0.01)
+
+
+def test_the_l298n_module_makes_5_volts_with_its_jumper(run: Run) -> None:
+    def on(volts: str, jumper: bool) -> Waveforms:
+        c = build(
+            {"PS1": supply(volts), "U2": ("l298n-module", {"regulator_jumper": jumper}), "R1": ohms("50 ohm"),
+             "M1": ("tt-motor-1-48", {}), "R2": ohms("1 kohm")},
+            {"VM": "PS1.V+ U2.+12V R2.1", "GND": "PS1.V- U2.GND R1.2 U2.IN2", "5V": "U2.+5V R1.1",
+             "I": "R2.2 U2.IN1", "A": "U2.OUT1 M1.M1", "B": "U2.OUT2 M1.M2"},
+        )  # fmt: skip
+        return run(c, "500 ms")
+
+    waves = on("6 V", True)
+    assert last(waves, "V(5V)") == pytest.approx(4, abs=0.1)
+    assert last(waves, "V(A)") - last(waves, "V(B)") == pytest.approx(4.4, abs=0.1)
+    assert last(on("9 V", True), "V(5V)") == pytest.approx(5, abs=0.05)
+    without = on("9 V", False)  # nothing feeds the logic, so the outputs stay off
+    assert last(without, "V(5V)") < 0.1 and abs(last(without, "I(M1)")) < 1e-3
+
+
+@pytest.mark.parametrize("driver", ["l298n-module", "l9110s-module"])
+def test_a_module_that_brakes_when_both_inputs_are_low(run: Run, driver: str) -> None:
+    c = full_drive(driver, *DRIVERS[driver])
+    c.components[3] = add_component(Circuit(), "tt-motor-1-48", "M1")
+    pins = {"U1.IO25": ("20 kHz", 0.7), "U1.IO26": "low"}
+    fast, slow = run(c, "20 ms", pins, averaged=False), run(c, "20 ms", pins, averaged=True)
+    late = [w.axis > 0.01 for w in (fast, slow)]
+    means = [np.trapezoid(w.channels["I(M1)"][k], w.axis[k]) for w, k in zip((fast, slow), late, strict=True)]
+    assert means[0] == pytest.approx(means[1], rel=0.05)
+    waves = run(c, "1 s", pins)
+    assert 1 < last(waves, "V(A)") - last(waves, "V(B)") < 0.7 * 6
+    with pytest.raises(ValidationFailed, match="held low or high"):
+        run(c, "1 s", {"U1.IO25": ("20 kHz", 0.7)})
+
+
+def test_pwm_at_an_enable_pin_has_no_average(run: Run) -> None:
+    c = full_drive("l298n-module", *DRIVERS["l298n-module"])
+    wire(c, {"EN": "U1.IO27 U2.ENA"})
+    pins = {"U1.IO25": "high", "U1.IO26": "low", "U1.IO27": ("20 kHz", 0.5)}
+    with pytest.raises(ValidationFailed, match="switches the outputs off between"):
+        run(c, "1 s", pins)
+    waves = run(c, "50 ms", pins)
+    assert 0.02 < np.trapezoid(waves.channels["I(M1)"], waves.axis) / 0.05 < 0.5
 
 
 def test_averaged_and_switching_models_agree(run: Run) -> None:

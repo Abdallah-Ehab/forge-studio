@@ -645,6 +645,38 @@ def test_analog_sensors(run: Run) -> None:
     assert later == pytest.approx([880, 60, -5], rel=0.05)
 
 
+@pytest.mark.parametrize("number", [0, 1])
+def test_two_motors(run: Run, number: int) -> None:
+    """Forwards, then on the spot, then stop. The L298N leaves a TT motor 4.4 V of 6 V."""
+    parts = {"PS1": "battery-4xaa", "M1": "tt-motor-1-48", "M2": "tt-motor-1-48"}
+    if number == 0:
+        parts["U2"] = "l298n-module"
+        nets = {
+            "VM": "PS1.V+ U2.+12V", "GND": "PS1.V- U2.GND U1.GND",
+            "ENA": "U1.D5 U2.ENA", "IN1": "U1.D7 U2.IN1", "IN2": "U1.D8 U2.IN2",
+            "ENB": "U1.D6 U2.ENB", "IN3": "U1.D9 U2.IN3", "IN4": "U1.D10 U2.IN4",
+            "LA": "U2.OUT1 M1.M1", "LB": "U2.OUT2 M1.M2", "RA": "U2.OUT3 M2.M1", "RB": "U2.OUT4 M2.M2",
+        }  # fmt: skip
+    else:
+        parts["U2"] = "l9110s-module"
+        nets = {
+            "VM": "PS1.V+ U2.VCC", "GND": "PS1.V- U2.GND U1.GND",
+            "I1": "U1.D5 U2.A-IA", "I2": "U1.D6 U2.A-IB", "I3": "U1.D9 U2.B-IA", "I4": "U1.D10 U2.B-IB",
+            "LA": "U2.A-OA M1.M1", "LB": "U2.A-OB M1.M2", "RA": "U2.B-OA M2.M1", "RB": "U2.B-OB M2.M2",
+        }  # fmt: skip
+    t, channels = waves(run(sketch("Two motors", number), parts, nets, length=s(0.8)))
+
+    def mean(a: str, b: str, start: float, stop: float) -> float:
+        k = (t > start) & (t < stop)
+        return float(np.trapezoid((channels[f"V({a})"] - channels[f"V({b})"])[k], t[k]) / (stop - start))
+
+    left, right = mean("LA", "LB", 0.15, 0.29), mean("RA", "RB", 0.15, 0.29)
+    assert left == pytest.approx(right, abs=0.05)
+    assert left == pytest.approx(4.1, abs=0.3) if number == 0 else 4.5 < left < 5.3
+    assert mean("LA", "LB", 0.45, 0.59) < -2 and mean("RA", "RB", 0.45, 0.59) > 2
+    assert abs(mean("LA", "LB", 0.75, 0.79)) < 0.5
+
+
 def test_a_line_sensor(run: Run) -> None:
     nets = {"5V": "U1.5V X1.VCC", "GND": "U1.GND X1.GND", "A": "U1.A0 X1.AO", "D": "U1.D7 X1.DO"}
     code = sketch("Line sensor").replace("Serial.println(", "Serial.print(digitalRead(7)); Serial.println(")

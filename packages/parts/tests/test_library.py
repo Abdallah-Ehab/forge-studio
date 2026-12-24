@@ -126,6 +126,7 @@ def test_mechanical_parts_are_found_by_word() -> None:
         ("remote control", "ir-receiver-tsop38238"),
         ("lcd", "lcd-1602-i2c"), ("gyroscope", "mpu6050-gy-521"), ("eeprom", "at24c32"),
         ("yellow motor", "tt-motor-1-48"), ("robot car wheel", "wheel-tt-65mm"),
+        ("l298n", "l298n-module"), ("motor driver", "l9110s-module"),
         ("line follower", "tcrt5000-module"),
         ("white led", "kingbright-wp7113qwc-d"),
         ("knob", "potentiometer-generic"), ("keyboard", "keypad-4x4"),

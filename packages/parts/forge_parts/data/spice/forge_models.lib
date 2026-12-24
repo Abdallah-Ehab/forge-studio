@@ -108,25 +108,114 @@ Xh VM PGND OUT1 OUT2 a b en forge_hbridge_avg RH={RH} RL={RL}
 Xq VM GN forge_load IQ={IQ}
 .ends
 
-* L298: each output follows its input while enabled; both off when disabled. No internal diodes.
-.subckt forge_l298_leg VS SENSE O IN EN RH=1.35 RL=1.2
+* Half bridge of bipolar transistors: each side loses a fixed voltage (V0) and a resistance (R) more.
+.subckt forge_bipolar_leg VM GN OUT HG LG VH0=0.7 RH=0.65 VL0=0.7 RL=0.5 DIODES=1
+SH VM h1 HG 0 swh
+Bh h1 h2 V={VH0}*tanh(50*I(Vh))
+Vh h2 OUT 0
+SL OUT l1 LG 0 swl
+Bl l1 l2 V={VL0}*tanh(50*I(Vl))
+Vl l2 GN 0
+DH OUTD VM forge_dbody
+DL GN OUTD forge_dbody
+RD OUT OUTD {DIODES > 0.5 ? 1m : 1g}
+.model swh SW(VT=0.6 VH=0.1 RON={RH} ROFF=10meg)
+.model swl SW(VT=0.6 VH=0.1 RON={RL} ROFF=10meg)
+.ends
+* The same with the duty D of its input, 0 to 1. EN has to be steady: 1 is on, and 0 lets the output float.
+.subckt forge_bipolar_leg_avg VM GN OUT D EN VH0=0.7 RH=0.65 VL0=0.7 RL=0.5
+Bv a GN V=V(VM,GN)*V(D)
+Vs a b 0
+Bd b c V=(V(D)*{VH0}+(1-V(D))*{VL0})*tanh(50*I(Vs))+(V(D)*{RH}+(1-V(D))*{RL})*I(Vs)
+SE c OUT EN 0 swe
+Bs VM GN I=V(D)*I(Vs)
+.model swe SW(VT=0.6 VH=0.1 RON=1m ROFF=10meg)
+.ends
+
+* L298: each output follows its input while enabled; both off when disabled. No diodes inside the chip.
+* Assumed: it needs 3 V at VSS to do anything.
+.subckt forge_l298_enable EN GN VSS L
+X1 EN GN on forge_logic VTH=1.9
+B1 L 0 V=V(on)*(0.5+0.5*tanh(4*(V(VSS,GN)-3)))
+.ends
+.subckt forge_l298_leg VS SENSE O IN EN VH0=0.7 RH=0.65 VL0=0.7 RL=0.5 DIODES=0
 Bh h 0 V=V(EN)*V(IN)
 Bl l 0 V=V(EN)*(1-V(IN))
-X1 VS SENSE O h l forge_leg RH={RH} RL={RL} DIODES=0
+X1 VS SENSE O h l forge_bipolar_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL} DIODES={DIODES}
 .ends
-.subckt forge_l298 SA O1 O2 VS I1 EA I2 GN VSS I3 EB I4 O3 O4 SB RH=1.35 RL=1.2 IQ=50m
+.subckt forge_l298 SA O1 O2 VS I1 EA I2 GN VSS I3 EB I4 O3 O4 SB VH0=0.7 RH=0.65 VL0=0.7 RL=0.5 IQ=50m DIODES=0
 X1 I1 GN i1_on forge_logic VTH=1.9
 X2 I2 GN i2_on forge_logic VTH=1.9
 X3 I3 GN i3_on forge_logic VTH=1.9
 X4 I4 GN i4_on forge_logic VTH=1.9
-Xa EA GN ena forge_logic VTH=1.9
-Xb EB GN enb forge_logic VTH=1.9
-Xy1 VS SA O1 i1_on ena forge_l298_leg RH={RH} RL={RL}
-Xy2 VS SA O2 i2_on ena forge_l298_leg RH={RH} RL={RL}
-Xy3 VS SB O3 i3_on enb forge_l298_leg RH={RH} RL={RL}
-Xy4 VS SB O4 i4_on enb forge_l298_leg RH={RH} RL={RL}
+Xa EA GN VSS ena forge_l298_enable
+Xb EB GN VSS enb forge_l298_enable
+Xy1 VS SA O1 i1_on ena forge_l298_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL} DIODES={DIODES}
+Xy2 VS SA O2 i2_on ena forge_l298_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL} DIODES={DIODES}
+Xy3 VS SB O3 i3_on enb forge_l298_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL} DIODES={DIODES}
+Xy4 VS SB O4 i4_on enb forge_l298_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL} DIODES={DIODES}
 Xq VS GN forge_load IQ={IQ}
 Xr VSS GN forge_load IQ=12m
+.ends
+.subckt forge_l298_avg SA O1 O2 VS I1 EA I2 GN VSS I3 EB I4 O3 O4 SB VH0=0.7 RH=0.65 VL0=0.7 RL=0.5 IQ=50m DIODES=0 VLOGIC=3.3
+X1 I1 GN i1_on forge_duty VLOGIC={VLOGIC}
+X2 I2 GN i2_on forge_duty VLOGIC={VLOGIC}
+X3 I3 GN i3_on forge_duty VLOGIC={VLOGIC}
+X4 I4 GN i4_on forge_duty VLOGIC={VLOGIC}
+Xa EA GN VSS ena forge_l298_enable
+Xb EB GN VSS enb forge_l298_enable
+Xy1 VS SA O1 i1_on ena forge_bipolar_leg_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xy2 VS SA O2 i2_on ena forge_bipolar_leg_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xy3 VS SB O3 i3_on enb forge_bipolar_leg_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xy4 VS SB O4 i4_on enb forge_bipolar_leg_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xq VS GN forge_load IQ={IQ}
+Xr VSS GN forge_load IQ=12m
+.ends
+* The red module: the chip with diodes, and a 78M05 that makes 5 V while its jumper is on. An open enable pin is
+* high, as with its jumper.
+.subckt forge_l298_module VS GN P5 O1 O2 O3 O4 EA I1 I2 I3 I4 EB VH0=0.7 RH=0.65 VL0=0.7 RL=0.5 IQ=50m JP=1 VDROP=2
+Xc GN O1 O2 VS I1 EA I2 GN P5 I3 EB I4 O3 O4 GN forge_l298 VH0={VH0} RH={RH} VL0={VL0} RL={RL} IQ={IQ} DIODES=1
+Xv VS GN r forge_ldo VNOM=5 VDROP={VDROP} ILIM=0.5 IQ=4m
+Rj r P5 {JP > 0.5 ? 10m : 1g}
+Ra P5 EA 100k
+Rb P5 EB 100k
+.ends
+.subckt forge_l298_module_avg VS GN P5 O1 O2 O3 O4 EA I1 I2 I3 I4 EB VH0=0.7 RH=0.65 VL0=0.7 RL=0.5 IQ=50m JP=1 VDROP=2 VLOGIC=3.3
+Xc GN O1 O2 VS I1 EA I2 GN P5 I3 EB I4 O3 O4 GN forge_l298_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL} IQ={IQ} DIODES=1 VLOGIC={VLOGIC}
+Xv VS GN r forge_ldo VNOM=5 VDROP={VDROP} ILIM=0.5 IQ=4m
+Rj r P5 {JP > 0.5 ? 10m : 1g}
+Ra P5 EA 100k
+Rb P5 EB 100k
+.ends
+* L9110: OA follows IA and OB follows IB, but both are low when both inputs are high. It has no enable pin.
+.subckt forge_l9110 VCC GN OA OB IA IB VH0=0.7 RH=0.93 VL0=0.1 RL=0.47 IQ=350u
+X1 IA GN a forge_logic VTH=1.6
+X2 IB GN b forge_logic VTH=1.6
+Bha ha 0 V=V(a)*(1-V(b))
+Bla la 0 V=1-V(ha)
+Bhb hb 0 V=V(b)*(1-V(a))
+Blb lb 0 V=1-V(hb)
+Xa VCC GN OA ha la forge_bipolar_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xb VCC GN OB hb lb forge_bipolar_leg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xq VCC GN forge_load IQ={IQ}
+.ends
+.subckt forge_l9110_avg VCC GN OA OB IA IB VH0=0.7 RH=0.93 VL0=0.1 RL=0.47 IQ=350u VLOGIC=3.3
+X1 IA GN a forge_duty VLOGIC={VLOGIC}
+X2 IB GN b forge_duty VLOGIC={VLOGIC}
+Ven en 0 1
+Bha ha 0 V=V(a)*(1-V(b))
+Bhb hb 0 V=V(b)*(1-V(a))
+Xa VCC GN OA ha en forge_bipolar_leg_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xb VCC GN OB hb en forge_bipolar_leg_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL}
+Xq VCC GN forge_load IQ={IQ}
+.ends
+.subckt forge_l9110_module BIA BIB GN VCC AIA AIB AOA AOB BOA BOB VH0=0.7 RH=0.93 VL0=0.1 RL=0.47 IQ=350u
+Xa VCC GN AOA AOB AIA AIB forge_l9110 VH0={VH0} RH={RH} VL0={VL0} RL={RL} IQ={IQ}
+Xb VCC GN BOA BOB BIA BIB forge_l9110 VH0={VH0} RH={RH} VL0={VL0} RL={RL} IQ={IQ}
+.ends
+.subckt forge_l9110_module_avg BIA BIB GN VCC AIA AIB AOA AOB BOA BOB VH0=0.7 RH=0.93 VL0=0.1 RL=0.47 IQ=350u VLOGIC=3.3
+Xa VCC GN AOA AOB AIA AIB forge_l9110_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL} IQ={IQ} VLOGIC={VLOGIC}
+Xb VCC GN BOA BOB BIA BIB forge_l9110_avg VH0={VH0} RH={RH} VL0={VL0} RL={RL} IQ={IQ} VLOGIC={VLOGIC}
 .ends
 
 .subckt forge_uln2003_ch B C E COM RON=5

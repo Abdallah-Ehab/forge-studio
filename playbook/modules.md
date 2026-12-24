@@ -33,10 +33,12 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Joystick | `joystick-ky-023` | VRX and VRY analog, SW digital | x and y from 0 to 1, pressed |
 | Motion of people, PIR | `pir-hc-sr501` | OUT | active; OUT stays high for its parameter hold_time, 5 s |
 | Line sensor, TCRT5000 | `tcrt5000-module` | AO analog, DO digital, high over black | darkness of the floor in percent, threshold (its screw) |
+| Two motors, L298N | `l298n-module` | IN1 to IN4 for the direction, ENA and ENB for the speed; the motors get about 2 V less than its supply | none |
+| Two motors, L9110S | `l9110s-module` | A-IA, A-IB, B-IA, B-IB; 0.8 A per motor | none |
 | Relay module | `relay-module-5v-1ch` | IN; on when LOW | none |
 
 The outputs of the 74HC595 and the PCA9685 drive LEDs, transistors and servos in the circuit simulation, and in Motion sim > Live a
-servo at a PCA9685 turns its joint. The last seven are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
+servo at a PCA9685 turns its joint. The last nine are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
 Arduino. They answer only if the circuit gives them power and connects them well; the result says why if they don't. Their sensors have
 no noise, and real contacts bounce while these don't. Tell the user which numbers are ideal. The pin order of cheap modules differs
 between makers, so remind the user to compare the names.
@@ -497,6 +499,50 @@ void setup() {
   Wire.requestFrom(MEMORY, (byte)4);
   while (Wire.available()) Serial.write(Wire.read());
 }
+void loop() {}
+```
+
+## Two motors
+
+For the L298N. Take the jumpers off ENA and ENB, join the grounds of the motors' battery and the Arduino, and don't take the motors'
+current from the Arduino. Speeds go from -255 to 255. If a motor turns the wrong way, swap its two wires.
+
+```arduino
+const int ENA = 5, IN1 = 7, IN2 = 8;                // left motor; ENA and ENB need pins with a ~
+const int ENB = 6, IN3 = 9, IN4 = 10;               // right motor
+
+void motor(int enable, int a, int b, int speed) {
+  digitalWrite(a, speed > 0);
+  digitalWrite(b, speed < 0);
+  analogWrite(enable, abs(speed));
+}
+
+void drive(int left, int right) { motor(ENA, IN1, IN2, left); motor(ENB, IN3, IN4, right); }
+
+void setup() {
+  for (int pin = 5; pin <= 10; pin++) pinMode(pin, OUTPUT);
+  drive(255, 255); delay(300);                      // forwards
+  drive(-200, 200); delay(300);                     // turns on the spot
+  drive(0, 0);
+}
+
+void loop() {}
+```
+
+The L9110S has no enable pins: one input gets the speed and the other one LOW. All four pins need a ~.
+
+```arduino
+const int A_IA = 5, A_IB = 6, B_IA = 9, B_IB = 10;
+
+void motor(int a, int b, int speed) {
+  analogWrite(a, speed > 0 ? speed : 0);
+  analogWrite(b, speed < 0 ? -speed : 0);
+}
+
+void drive(int left, int right) { motor(A_IA, A_IB, left); motor(B_IA, B_IB, right); }
+
+void setup() { drive(255, 255); delay(300); drive(-200, 200); delay(300); drive(0, 0); }
+
 void loop() {}
 ```
 

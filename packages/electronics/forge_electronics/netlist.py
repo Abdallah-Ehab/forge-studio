@@ -28,7 +28,7 @@ from forge_parts import get_part, spice_library_path
 from forge_parts.own import base_of
 from pydantic import Field, FiniteFloat, model_validator
 
-from forge_electronics.circuit import param, quantity
+from forge_electronics.circuit import bridge_of, param, quantity
 from forge_electronics.devices import DEVICES, driven_pins
 
 AVERAGED_FROM_S = 1.0
@@ -692,17 +692,26 @@ class Builder:
 
     def _check_slow_decay(self, ref: str, pin: str) -> None:
         """The averaged bridge is only right while the motor is braked, not coasting, between pulses."""
-        partner = pin[:-1] + {"1": "2", "2": "1"}[pin[-1]]
-        net = self.nets.get((ref, partner))
-        held = net is not None and (
-            net.kind == "power"
-            or any(
-                s.kind == "high" and s.start is None
-                for p in net.pins
-                if (s := self.stimuli.get((p.ref, p.pin)))
+        bridge = bridge_of(pin)
+        if bridge is None:
+            raise ValidationFailed(
+                f"{ref}.{pin} switches the outputs off between the pulses, so the motor coasts and its "
+                "average voltage depends on its inductance. Simulate that with a transient shorter than 1 s, "
+                "or give the PWM to one of the two direction inputs"
             )
-        )
-        if not held:
+        partner = bridge[0]
+        net = self.nets.get((ref, partner))
+        levels = {"power"} if net is not None and net.kind == "power" else set[str]()
+        if net is not None:
+            stimuli = [s for p in net.pins if (s := self.stimuli.get((p.ref, p.pin)))]
+            levels |= {s.kind for s in stimuli if s.start is None} | ({"ground"} & {net.kind})
+        if self.parts[ref].params.get("brakes_when_low") is True:
+            if not levels & {"power", "high", "ground", "low"}:
+                raise ValidationFailed(
+                    f"an averaged run needs {ref}.{partner} held low or high while {ref}.{pin} gets the PWM; "
+                    "use a transient shorter than 1 s for anything else"
+                )
+        elif not levels & {"power", "high"}:
             raise ValidationFailed(
                 f"an averaged run needs {ref}.{partner} held high while {ref}.{pin} gets the PWM "
                 f"(slow decay; the motor sees 1 - duty). With {partner} low the motor coasts between pulses, "
