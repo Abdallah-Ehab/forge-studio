@@ -107,6 +107,8 @@ the user sees. It changes nothing in the circuit and is never evidence for a gat
 1. Call it when the circuit works. It takes the smallest breadboard that is enough; set `size` only if the user has a certain one.
 2. Read `warnings` to the user, all of them: too much current or voltage for a breadboard, chips that need an adapter, thick legs.
    What stays beside the breadboard is in `beside`, with the reason.
+   Sensors such as the HC-SR04 and the DHT22 stand on their own pins and look away from the breadboard. If a step says that the order
+   of the pins differs between makers, let the user read the names on their module to you before they connect the power.
 3. Send the user to the **Breadboard** view of the **Circuit** tab. It shows the drawing and one step at a time. If they ask you
    instead, go through `steps` in their order, a few at a time, with the hole names as they are. Never invent a hole or change one.
 4. `breadboard_print` writes the plan as a page. The build guide shows it too, as long as the circuit hasn't changed since.

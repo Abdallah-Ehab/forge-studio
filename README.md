@@ -219,7 +219,8 @@ the power last. It draws the colour rings of your resistors too.
 
 - Point at a step to see its holes, or click a hole to see what it is connected with. **One step at a time** adds one thing after the other.
 - Tick off what you've done, or download the plan as a page to print. The **Build guide** shows it too, if the circuit is in the design.
-- Motors, supplies, an Arduino Uno and chips without long legs stay beside the breadboard. Forge says which wires go to them.
+- Most parts of a starter kit push in, also sensors, buzzers and a 7-segment display. Motors, supplies, an Arduino Uno, LCDs and
+  chips without long legs stay beside the breadboard. Forge says why, and which wires go to them.
 
 Forge compares each plan with your circuit, by the metal strips of a real breadboard, before it shows it. It can't see what you build, so
 compare the wires once more before you switch on. A breadboard takes about 1 A. Forge warns you about more than that and about more than

@@ -125,3 +125,19 @@ test('the build guide shows the breadboard instead of the list of wires', async 
   await openTab(page, 'Circuit')
   await expect(page.getByTestId('breadboard-progress')).toContainText('1 of')
 })
+
+test('sensors of a starter kit stand on the breadboard', async ({ page }) => {
+  for (const [project, ref, words] of [
+    ['parking-sensor', 'U2', 'The two round eyes look away from the breadboard'],
+    ['night-light', 'R1', 'either way round'],
+    ['lcd-thermometer', 'U2', 'The side with the slots looks away from the breadboard'],
+  ] as const) {
+    await open(page, project)
+    const part = page.getByTestId('breadboard').locator(`.bb-item[data-ref="${ref}"]`)
+    await expect(part).toBeVisible()
+    await part.press('Enter')
+    await expect(page.locator('[data-testid=breadboard-step][data-lit=true]')).toContainText(words)
+    await part.press('Escape')
+    await page.screenshot({ path: `test-results/breadboard-${project}.png` })
+  }
+})

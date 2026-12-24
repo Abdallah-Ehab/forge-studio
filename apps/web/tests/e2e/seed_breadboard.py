@@ -1,5 +1,5 @@
 """Temporary projects for the breadboard test: a first light as the user's draft, and a traffic light with an
-Arduino Nano as the design."""
+Arduino Nano as the design. Three more examples have sensors that push into the breadboard."""
 
 import os
 import sys
@@ -24,6 +24,10 @@ def main() -> None:
     traffic = workspace.create("Traffic light")
     add_design(traffic, build(example))
     call_tool("breadboard_make", {}, ToolContext(workspace, traffic.id))
+    for example_id in ("parking-sensor", "night-light", "lcd-thermometer"):
+        project = workspace.create(example_id)
+        add_design(project, build(_examples()[example_id]))
+        call_tool("breadboard_make", {}, ToolContext(workspace, project.id))
 
 
 if __name__ == "__main__":
