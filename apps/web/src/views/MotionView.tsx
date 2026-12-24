@@ -7,12 +7,12 @@ import { Scope, useZoom } from '@/components/Scope'
 import { Transport } from '@/components/Transport'
 import { Empty, Icon, Segmented, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
-import { Track } from '@/components/FloorScene'
-import { pathBounds, placed } from '@/lib/floor'
+import { FloorScene, Track } from '@/components/FloorScene'
+import { floorBounds, pathBounds, placed } from '@/lib/floor'
 import { assemblyBounds, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { shownFrom } from '@/lib/markers'
-import { si } from '@/lib/units'
+import { si, toBase } from '@/lib/units'
 import { motionPlayback, type Playback } from '@/state/playback'
 import type { RunView } from '@/state/reducer'
 import { useStudio } from '@/state/studio'
@@ -190,7 +190,11 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
   const kin = useMemo(() => new Kinematics(assembly), [assembly])
   const still = useMemo(() => assemblyBounds(assembly, parts), [assembly, parts])
   const { count } = frames
-  const bounds = useMemo(() => pathBounds(frames, still), [frames, still, count]) // eslint-disable-line
+  const { floor } = r
+  const bounds = useMemo(() => {
+    const path = pathBounds(frames, still)
+    return floor ? path.clone().union(floorBounds(floor.floor, toBase(floor.level), still)) : path
+  }, [frames, still, count, floor]) // eslint-disable-line
   const place = useCallback((id: string) => placed(kin, assembly, frames, motionPlayback.t).get(id) ?? kin.home.get(id)!, [kin, assembly, frames])
   const tones = useMemo(() => {
     const m = new Map<string, Tone>()
@@ -202,9 +206,10 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
     return m
   }, [r.run.markers, assembly])
   return (
-    <Stage3D bounds={bounds} view={view} fitKey={fitKey} label={`Motion replay, ${r.run.title}`}>
+    <Stage3D bounds={bounds} view={view} fitKey={fitKey} snug={!!floor} label={`Motion replay, ${r.run.title}`}>
       <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={tones} clip={null} fresh={none} place={place} />
       <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} />
+      {floor && <FloorScene out={floor} places={none} move={null} />}
       {frames.index.has('floor(x)') && <Track frames={frames} playback={motionPlayback} level={still.isEmpty() ? 0 : still.min.y} />}
     </Stage3D>
   )

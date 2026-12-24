@@ -486,6 +486,124 @@ test.describe('live code', () => {
     await page.waitForTimeout(1500)
     await page.screenshot({ path: 'test-results/example-car-back.png' })
     await expect(page.getByTestId('link-U3')).toContainText('sees walls and boxes from sensor')
+    // The box stays where it was dragged to, also after a new start of the page.
+    const kept = page.waitForRequest(/tools\/machine_floor$/)
+    await page.getByRole('button', { name: 'Keep the box here' }).click()
+    const sent = JSON.stringify((await kept).postDataJSON())
+    await expect(page.getByRole('button', { name: 'Start' })).toBeEnabled({ timeout: 20_000 })
+    await expect(page.getByRole('button', { name: /^Keep the box/ })).toHaveCount(0)
+    await page.reload()
+    const read = page.waitForResponse(/tools\/machine_get$/, { timeout: 60_000 })
+    await openTab(page, 'Motion sim')
+    const box = /"boxes":\[\{"id":"[^"]+","x":\{"value":(-?[\d.]+)/
+    expect(box.exec(await (await read).text())?.[1]).toBe(box.exec(sent)![1])
+  })
+
+  test.describe('two people', () => {
+    test.use({ allowErrors: [/status of 409/] }) // the floor that somebody else changed
+    test('a person draws a track, and the robot car follows it', async ({ page }) => {
+      test.setTimeout(175_000)
+      await page.setViewportSize({ width: 1600, height: 950 })
+      const read = page.waitForRequest(/tools\/machine_get$/, { timeout: 60_000 })
+      await page.goto(BASE)
+      await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Robot car that follows/ }).click()
+      await page.getByRole('button', { name: 'Edit the floor…' }).click({ timeout: 60_000 })
+      const pad = page.getByRole('dialog', { name: 'Edit the floor' })
+      const sheet = pad.getByTestId('floor-sheet')
+      /** Where a place on the floor, in mm, is on the screen. */
+      const spot = (x: number, y: number) => sheet.evaluate((el, [u, v]) => {
+        const m = (el as SVGSVGElement).getScreenCTM()!
+        return [m.a * u! + m.e, m.d * -v! + m.f] as [number, number]
+      }, [x, y])
+      const click = async (x: number, y: number) => page.mouse.click(...await spot(x, y))
+      const drag = async (from: [number, number], to: [number, number]) => {
+        await page.mouse.move(...await spot(...from))
+        await page.mouse.down()
+        await page.mouse.move(...await spot(...to), { steps: 5 })
+        await page.mouse.up()
+      }
+      await page.screenshot({ path: 'test-results/floor-given.png' })
+      await click(460, 130)
+      await pad.getByRole('button', { name: 'Remove the line' }).click()
+      await expect(pad.getByTestId('floor-line')).toHaveCount(0)
+      await pad.getByRole('radio', { name: 'Line' }).click()
+      for (const [x, y] of [[0, -360], [420, -290], [480, 50], [250, 240], [0, 100], [-250, 240], [-480, 50], [-420, -290], [0, -360]] as const) await click(x, y)
+      await expect(pad.getByRole('checkbox', { name: /^Closed/ })).toBeChecked()
+      // One box: placed, made larger at a corner, turned, and moved by one of its sides.
+      await pad.getByRole('radio', { name: 'Box' }).click()
+      await click(0, 330)
+      const width = pad.getByLabel('Width')
+      await expect(width).toHaveValue('150')
+      await drag([75, 405], [125, 405])
+      await expect(width).toHaveValue('200')
+      await pad.getByLabel('Turned').fill('10')
+      await pad.getByLabel('Turned').press('Enter')
+      await page.screenshot({ path: 'test-results/floor-drawn.png' })
+      await pad.getByRole('button', { name: 'Undo' }).click()
+      await pad.getByRole('radio', { name: 'Wall' }).click()
+      await click(-600, 400); await click(-300, 400)
+      await page.keyboard.press('Enter')
+      await expect(pad.getByRole('group', { name: 'Wall1' })).toBeVisible()
+
+      // An agent changes the floor meanwhile. Nothing is lost without a question.
+      const asked = await read
+      const headers = await asked.allHeaders()
+      const floor = await page.evaluate(async ([get, sent]) => {
+        const kept = Object.fromEntries(Object.entries(sent).filter(([k]) => /^(content-type|authorization|x-)/.test(k)))
+        const post = async (tool: string, body: unknown) => (await fetch(get.replace('machine_get', tool), { method: 'POST', headers: kept, body: JSON.stringify(body) })).json()
+        const now = await post('machine_get', {})
+        const { floor } = (now.floor ?? now.result.floor) as { floor: Record<string, unknown> }
+        await post('machine_floor', { floor: { ...floor, grip: 0.7 } })
+        return floor
+      }, [asked.url(), headers] as const)
+      expect(floor.lines).toHaveLength(1)
+      await pad.getByRole('button', { name: 'Save the floor' }).click()
+      await expect(pad.getByRole('alert')).toContainText('has changed the floor since')
+      await page.screenshot({ path: 'test-results/floor-conflict.png' })
+      await pad.getByRole('button', { name: 'Save mine over it' }).click()
+      await expect(pad).toHaveCount(0, { timeout: 20_000 })
+
+      await page.getByRole('button', { name: 'Start' }).click()
+      await expect(page.getByTestId('live-serial')).toContainText('following the line', { timeout: 40_000 })
+      await expect(page.getByTestId('driven')).toHaveText(/^(6\d|7\d) cm$/, { timeout: 70_000 })
+      await page.screenshot({ path: 'test-results/floor-driving.png' })
+      await expect(page.getByTestId('live-serial')).not.toContainText('lost')
+    })
+  })
+
+  test('a machine is put on a floor by hand', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.goto(BASE)
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Robot car that follows/ }).click()
+    const driving = page.getByRole('region', { name: 'Driving' })
+    await driving.getByRole('button', { name: 'Wheels…' }).click({ timeout: 60_000 })
+    await driving.getByRole('button', { name: 'Remove the floor' }).click()
+    await expect(driving).toContainText('This looks like a machine with wheels')
+    await driving.getByRole('button', { name: 'Put it on a floor…' }).click()
+    await expect(driving.getByRole('checkbox', { name: /wheel/i }).first()).toBeChecked()
+    await expect(driving.getByRole('checkbox', { name: /caster/i })).toBeChecked()
+    await page.screenshot({ path: 'test-results/floor-wheels.png' })
+    await driving.getByRole('button', { name: 'Put it on the floor' }).click()
+    await driving.getByRole('button', { name: 'Edit the floor…' }).click({ timeout: 20_000 })
+    const pad = page.getByRole('dialog', { name: 'Edit the floor' })
+    await pad.getByRole('checkbox', { name: 'Walls around the floor' }).check()
+    await expect(pad.getByLabel('Width')).toHaveValue('1500')
+    await pad.getByRole('radio', { name: 'Box' }).click()
+    await pad.getByTestId('floor-sheet').click() // in the middle, where the machine starts
+    await expect(pad).toContainText('The machine starts inside box1.')
+    await page.screenshot({ path: 'test-results/floor-empty.png' })
+    await pad.getByRole('button', { name: 'Undo' }).click()
+    await expect(pad).not.toContainText('starts inside')
+    await pad.getByRole('button', { name: 'Save the floor' }).click()
+    await expect(pad).toHaveCount(0, { timeout: 20_000 })
+    // A sensor that lost its place under the car gets it back.
+    const links = page.getByRole('region', { name: 'Pressed by the machine' })
+    await links.getByRole('button', { name: 'Remove the link of U3' }).click()
+    await links.getByRole('button', { name: 'Link a switch or sensor' }).click()
+    await expect(links.getByLabel('Sits on')).toHaveValue('eye_left')
+    await links.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByTestId('link-U3')).toContainText('looks for a dark line, from eye_left')
   })
 
   test('a robot car follows a line', async ({ page }) => {

@@ -9,9 +9,10 @@ import { mockAssembly } from '@/mocks/parts'
 const mm = (value: number) => ({ value, unit: 'mm' })
 const deg = (value: number) => ({ value, unit: 'deg' })
 const floor: Floor = {
+  wheels: [], rests: [], grip: 0.6, slide: 0.2,
   start: { x: mm(100), y: mm(200), turned: deg(90) }, room: { width: mm(2000), depth: mm(1000) }, boxes: [],
   walls: [{ id: 'fence', path: { value: [[0, 0], [0, 300]], unit: 'mm' }, height: mm(80) }],
-  lines: [{ path: { value: [[0, 0], [100, 0], [100, 100]], unit: 'mm' }, width: mm(18) }],
+  lines: [{ path: { value: [[0, 0], [100, 0], [100, 100]], unit: 'mm' }, width: mm(18), smooth: false, closed: false }],
 }
 /** Rows of x, y and turn, 0.1 s apart. */
 function drive(rows: number[][]): RunFrames {

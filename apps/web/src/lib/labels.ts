@@ -33,7 +33,8 @@ export const phasesOf = (kind: ProjectKind | undefined) => PHASES.filter((p) => 
 /** A short plain summary of a tool call's inputs: "C1, demo-capacitor". */
 export function describeArgs(args: Record<string, unknown>): string {
   const parts: string[] = []
-  for (const v of Object.values(args)) {
+  for (const [key, v] of Object.entries(args)) {
+    if (key === 'revision') continue // it says nothing to a person
     if (typeof v === 'string' && v.length <= 48) parts.push(v)
     else if (typeof v === 'number') parts.push(String(v))
     else if (isQuantity(v)) parts.push(fmtQuantity(v))

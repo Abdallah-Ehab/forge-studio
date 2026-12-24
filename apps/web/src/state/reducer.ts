@@ -1,3 +1,4 @@
+import type { FloorOut } from '@/lib/floor'
 import type {
   Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, PartVariants, Project, Proposal, Question,
   Requirement, SimRun, Spot, Stage,
@@ -27,6 +28,8 @@ export interface RunView {
   /** The design as it was when the run started, so an old run replays on the design it simulated. */
   circuit: Circuit
   assembly: Assembly | null
+  /** What a machine on wheels drove over. Old recordings don't have it. */
+  floor: FloorOut | null
 }
 
 export interface StudioState {
@@ -112,7 +115,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       if (item.kind === 'tool' && item.callId === callId) { s.feed[i] = { ...item, ...patch }; return }
     }
   }
-  const setRun = (run: SimRun, seq: number, ts: string, circuit?: Circuit | null) => {
+  const setRun = (run: SimRun, seq: number, ts: string, circuit?: Circuit | null, floor?: unknown) => {
     const old = s.runs[run.id]
     if (!old) {
       s.runOrder = [...s.runOrder, run.id]
@@ -120,6 +123,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
     }
     s.runs[run.id] = {
       run, message: old?.message ?? '', circuit: old?.circuit ?? circuit ?? s.circuit, assembly: old?.assembly ?? s.assembly,
+      floor: old?.floor ?? (floor as FloorOut | null | undefined) ?? null,
       progress: run.status === 'running' ? (old?.progress ?? 0) : 1,
     }
   }
@@ -259,7 +263,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
         for (const ref of e.data.refs) mark(`draft:ref:${ref}`)
         for (const net of e.data.nets) mark(`draft:net:${net}`)
         break
-      case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts, e.data.circuit); break
+      case 'sim.started': setRun(placeholderRun(e.data, e.ts), e.seq, e.ts, e.data.circuit, e.data.floor); break
       case 'sim.progress': {
         const run = e.data.run_id ? s.runs[e.data.run_id] : undefined
         if (run) s.runs[run.run.id] = { ...run, progress: e.data.fraction, message: e.data.message }

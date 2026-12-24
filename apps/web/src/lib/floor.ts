@@ -4,16 +4,19 @@ import { Box3, Matrix4, Vector3 } from 'three'
 import type { Assembly, Quantity } from '@/types/forge'
 import type { RunFrames } from './frames'
 import { jointPositions, type Kinematics } from './kinematics'
+import { courseOf } from './track'
 import { toBase } from './units'
 
 interface Path { value: [number, number][]; unit: string }
 export interface FloorBox { id: string; x: Quantity; y: Quantity; width: Quantity; depth: Quantity; height: Quantity; turned: Quantity }
+export interface FloorWheel { joint_id: string; diameter: Quantity | null; grip: number | null }
 export interface Floor {
+  wheels: FloorWheel[]; rests: string[]; grip: number; slide: number
   start: { x: Quantity; y: Quantity; turned: Quantity }
   room: { width: Quantity; depth: Quantity } | null
   boxes: FloorBox[]
   walls: { id: string; path: Path; height: Quantity }[]
-  lines: { path: Path; width: Quantity }[]
+  lines: { path: Path; width: Quantity; smooth: boolean; closed: boolean }[]
 }
 export interface FloorOut {
   floor: Floor; works: boolean; wheels: { joint_id: string; diameter: Quantity }[]; outline: [number, number][]; level: Quantity; controls: string[]
@@ -44,7 +47,7 @@ export function wallsOf(f: Floor): Slab[] {
   return [...out, ...along('room', [[-x, -y], [x, -y], [x, y], [-x, y], [-x, -y]], THICK, ROOM_HEIGHT)]
 }
 
-export const linesOf = (f: Floor): Slab[] => f.lines.flatMap((l, n) => along(`line-${n}`, pathPoints(l.path), toBase(l.width), 0))
+export const linesOf = (f: Floor): Slab[] => f.lines.flatMap((l, n) => along(`line-${n}`, courseOf(pathPoints(l.path).map(([x, y]) => [x * 1000, y * 1000]), l.smooth, l.closed).map(([x, y]) => [x / 1000, y / 1000]), toBase(l.width), 0))
 
 /** The bright floor that dark lines need: the room, or some space around the lines. */
 export function brightFloor(f: Floor): { x: number; y: number; wide: number; deep: number } {

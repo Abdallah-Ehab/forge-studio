@@ -13,15 +13,19 @@ export type Link =
   | { kind: 'sight'; ref: string; instance_id: string; point: QuantityVec3; direction: [number, number, number] }
   | { kind: 'line'; ref: string; instance_id: string; point: QuantityVec3 }
   | { kind: 'servo'; ref: string; centre: Quantity; at_centre: Quantity; per_degree: Quantity }
+/** What became of a floor that was sent. `conflict`: somebody else has changed it since it was read. */
+export type FloorSaved = 'saved' | 'conflict' | { error: string }
 export interface MachineJoint { joint_id: string; turns: boolean; start: Quantity; lower: Quantity | null; upper: Quantity | null; by_hand: string | null }
 export interface MachineMotor { actuator_id: string; ref: string | null; joint_id: string; works: boolean; message: string }
 /** How circuit and moving parts belong together, from `machine_get`. */
 export interface Machine {
   motors: MachineMotor[]; joints: MachineJoint[]; links: Link[]; says: string[]
-  linkable: { ref: string; kind: Link['kind']; name: string }[]
+  linkable: { ref: string; kind: Link['kind']; name: string; component_id: string }[]
   lights: { ref: string; name: string; color: string; bright: number }[]
   /** What a machine on wheels drives over. */
   floor: FloorOut | null
+  /** Which floor that is, to notice when somebody else has changed it. */
+  floor_revision: string
   code: string | null; controls: Control[]; problems: string[]; assumptions: string[]
 }
 interface Started { session_id: string; channels: string[]; motion: string[]; dt: number; displays: Display[]; unfinished: string[]; machine: Machine }

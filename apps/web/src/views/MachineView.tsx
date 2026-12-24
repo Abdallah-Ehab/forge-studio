@@ -1,22 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FloorScene, FollowCamera, Sight, Track, type Places } from '@/components/FloorScene'
 import { ControlRow } from '@/components/Controls'
+import { FloorPad } from '@/components/FloorPad'
 import { LiveCodePanel } from '@/components/LiveCodePanel'
 import { Divider, GraphStack, usePaneSize } from '@/components/Panes'
 import { Instances, makeSharedView, Stage3D, type SharedView, type Tone } from '@/components/Scene3D'
 import { Scope } from '@/components/Scope'
 import { Empty, Icon, Segmented } from '@/components/ui'
-import { errorText } from '@/lib/api'
+import { WheelForm } from '@/components/Wheels'
+import { ApiError, errorText } from '@/lib/api'
 import type { ControlValue } from '@/lib/bench'
 import type { RunFrames } from '@/lib/frames'
-import { atStart, floorBounds, Odometer, placed, RESTART, speedAt, type FloorOut } from '@/lib/floor'
+import { atStart, floorBounds, Odometer, placed, RESTART, speedAt, type Floor, type FloorOut } from '@/lib/floor'
 import { assemblyBounds, Kinematics } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
-import { LiveMachine, linkText, type Link, type Machine, type MachineJoint, type MachineState } from '@/lib/machine'
+import { LiveMachine, linkText, type FloorSaved, type Link, type Machine, type MachineJoint, type MachineState } from '@/lib/machine'
+import { floorWithPlaces, MOST_FAR } from '@/lib/track'
 import { si, sig, toBase } from '@/lib/units'
+import { drives, forwards, mountOf, standOf } from '@/lib/wheels'
 import { machinePlayback } from '@/state/playback'
 import { api, useStudio } from '@/state/studio'
-import type { Assembly } from '@/types/forge'
+import type { Assembly, Part } from '@/types/forge'
 import { Driver } from './MotionView'
 import type { Group } from 'three'
 
@@ -60,11 +64,12 @@ function useMachine(projectId: string, assembly: Assembly) {
   const design = useStudio((s) => s.live.circuit)
   const code = useStudio((s) => s.live.code)
   const draft = useStudio((s) => s.live.fresh.draft)
-  const look = useCallback(async () => {
+  const look = useCallback(async (): Promise<Machine | null> => {
     try {
       const found = (await api.callTool(projectId, 'machine_get', {})) as Machine
       if (alive.current) { setMachine(found); setError(null) }
-    } catch (e) { if (alive.current) { setMachine(null); setError(errorText(e, 'The machine wasn’t read.')) } }
+      return found
+    } catch (e) { if (alive.current) { setMachine(null); setError(errorText(e, 'The machine wasn’t read.')) }; return null }
   }, [projectId])
   useEffect(() => { stop(); void look() }, [look, stop, design, code, draft, assembly])
 
@@ -107,20 +112,37 @@ function useMachine(projectId: string, assembly: Assembly) {
       return null
     } catch (e) { return errorText(e, 'The link wasn’t saved.') }
   }, [projectId, stop])
-  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link }
+  /** Without wheels and the rest of a floor, the server fills in what is usual. */
+  const saveFloor = useCallback(async (floor: Floor | Pick<Floor, 'wheels' | 'rests'> | null, revision: string): Promise<FloorSaved> => {
+    try {
+      const next = (await api.callTool(projectId, 'machine_floor', { floor, revision })) as Machine
+      stop()
+      if (alive.current) setMachine(next)
+      return 'saved'
+    } catch (e) { return e instanceof ApiError && e.code === 'Conflict' ? 'conflict' : { error: errorText(e, 'The floor wasn’t saved.') } }
+  }, [projectId, stop])
+  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor }
 }
 
 function Live({ projectId, assembly, modes }: { projectId: string; assembly: Assembly; modes: ReactNode }) {
-  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link } = useMachine(projectId, assembly)
+  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor } = useMachine(projectId, assembly)
   const [shared] = useState<SharedView>(makeSharedView)
   const [fitKey, setFitKey] = useState(0)
   const [byHand, setByHand] = useState(false)
   const [follow, setFollow] = useState(false)
   const [places, setPlaces] = useState<Places>({})
+  const [editing, setEditing] = useState<{ given: FloorOut; revision: string } | null>(null)
+  const parts = useStudio((s) => s.live.parts)
   const floor = machine?.floor?.works ? machine.floor : null
+  const canDrive = useMemo(() => drives(standOf(assembly, parts)), [assembly, parts])
+  const putFloor = async (next: Parameters<typeof saveFloor>[0]) => {
+    const r = await saveFloor(next, machine!.floor_revision)
+    if (r === 'conflict') { await look(); return 'Somebody else, such as your agent, has just changed the floor. Look at it and try again.' }
+    return r === 'saved' ? null : r.error
+  }
   useEffect(() => { setPlaces({}) }, [machine?.floor]) // a new floor, or the boxes go back where they belong
   const moveBox = useCallback((id: string, x: number, y: number) => {
-    const at = (v: number) => Math.min(MOST_FAR, Math.max(-MOST_FAR, v))
+    const at = (v: number) => Math.min(MOST_FAR / 1000, Math.max(-MOST_FAR / 1000, v))
     setPlaces((old) => ({ ...old, [id]: [at(x), at(y)] }))
     operate(`floor:${id}.x`, at(x) * 1000)
     operate(`floor:${id}.y`, at(y) * 1000)
@@ -167,7 +189,11 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
             {shown.controls.length ? shown.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
           </section>
         )}
-        {floor && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} />}
+        {machine && (floor || machine.floor || canDrive) && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} places={places}
+          edit={floor && (() => setEditing({ given: floor, revision: machine.floor_revision }))} keep={(at) => putFloor(floorWithPlaces(machine.floor!.floor, at))}
+          form={(close) => <WheelForm assembly={assembly} parts={parts} floor={machine.floor?.floor ?? null} save={putFloor} cancel={close} />} />}
+        {editing && <FloorPad {...editing} running={on} save={saveFloor} onClose={() => setEditing(null)}
+          fresh={async () => { const m = await look(); return m && { floor: m.floor, revision: m.floor_revision } }} />}
         {shown && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
           <h3 className="font-semibold">Joints</h3>
           {shown.joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} push={running === 'yes' ? operate : null} />)}
@@ -187,7 +213,7 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
           <h3 className="font-semibold">Lights</h3>
           {shown.lights.map((l) => <LightRow key={l.ref} light={l} frames={frames?.circuit ?? null} />)}
         </section>}
-        {machine && <Links machine={machine} pressed={on ? (state?.pressed ?? none) : none} link={link} />}
+        {machine && <Links machine={machine} pressed={on ? (state?.pressed ?? none) : none} link={link} assembly={assembly} parts={parts} />}
         {on && state?.machine.code && <LiveCodePanel state={{ ...state.code, speed: 1 }} send={send} playback={machinePlayback} />}
         {shown && <details className="p-3 text-soft"><summary>What this leaves out</summary><ul className="mt-1 grid gap-1.5">{shown.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>}
       </aside>
@@ -204,10 +230,16 @@ function Clock({ speed }: { speed: number }) {
   )
 }
 
-const MOST_FAR = 10 // m, where the floor ends
-
 /** How fast a machine on wheels is, and how far it has driven. */
-function Drive({ floor, frames, on }: { floor: FloorOut; frames: RunFrames | null; on: boolean }) {
+function Drive({ floor, frames, on, places, edit, keep, form }: {
+  floor: FloorOut | null; frames: RunFrames | null; on: boolean; places: Places; edit: (() => void) | null
+  /** Resolves to what went wrong, or null. */
+  keep: (places: Places) => Promise<string | null>
+  form: (close: () => void) => ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const moved = Object.keys(places).length
   const speed = useRef<HTMLSpanElement>(null)
   const far = useRef<HTMLSpanElement>(null)
   useEffect(() => {
@@ -219,13 +251,22 @@ function Drive({ floor, frames, on }: { floor: FloorOut; frames: RunFrames | nul
     if (!frames) return
     const meter = new Odometer(frames)
     return machinePlayback.onReadout((t) => show(speedAt(frames, t), meter.until(t)))
-  }, [frames])
+  }, [frames, floor])
   return (
     <section aria-label="Driving" className="grid gap-1 border-b border-edge p-3">
       <h3 className="font-semibold">Driving</h3>
-      <p className="flex justify-between gap-2"><span className="text-soft">Speed</span><span ref={speed} className="font-read text-xs" /></p>
-      <p className="flex justify-between gap-2"><span className="text-soft">Driven</span><span ref={far} className="font-read text-xs" data-testid="driven" /></p>
-      {!!floor.floor.boxes.length && <p className="text-soft">{on ? 'Drag a box to put it in the way.' : 'While it runs, you can drag the boxes.'}</p>}
+      {floor ? <>
+        <p className="flex justify-between gap-2"><span className="text-soft">Speed</span><span ref={speed} className="font-read text-xs" /></p>
+        <p className="flex justify-between gap-2"><span className="text-soft">Driven</span><span ref={far} className="font-read text-xs" data-testid="driven" /></p>
+        {!!floor.floor.boxes.length && <p className="text-soft">{on ? 'Drag a box to put it in the way.' : 'While it runs, you can drag the boxes.'}</p>}
+      </> : !open && <p className="text-soft">This looks like a machine with wheels. On a floor, it can drive.</p>}
+      {!open && <div className="mt-1 flex flex-wrap gap-1.5">
+        {edit && <button className="btn" onClick={edit}>Edit the floor…</button>}
+        {!!moved && floor && <button className="btn" title={on ? 'This stops the machine' : undefined} onClick={() => void keep(places).then(setError)}>{moved === 1 ? 'Keep the box here' : 'Keep the boxes here'}</button>}
+        <button className="btn" onClick={() => { setError(null); setOpen(true) }}>{floor ? 'Wheels…' : 'Put it on a floor…'}</button>
+      </div>}
+      {open && form(() => setOpen(false))}
+      {error && <p role="alert" className="text-bad">{error}</p>}
     </section>
   )
 }
@@ -339,10 +380,10 @@ function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Mac
 }
 
 /** Which joint presses which switch, with a form to add one. */
-function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<string, boolean | number>; link: (args: { links?: Link[]; remove?: string[] }) => Promise<string | null> }) {
+function Links({ machine, pressed, link, assembly, parts }: { assembly: Assembly; parts: Record<string, Part>; machine: Machine; pressed: Record<string, boolean | number>; link: (args: { links?: Link[]; remove?: string[] }) => Promise<string | null> }) {
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const free = machine.linkable.filter((l) => l.kind !== 'servo' && l.kind !== 'line' && !machine.links.some((x) => x.ref === l.ref))
+  const free = machine.linkable.filter((l) => l.kind !== 'servo' && (l.kind !== 'line' || machine.floor?.works) && !machine.links.some((x) => x.ref === l.ref))
   const run = async (args: { links?: Link[]; remove?: string[] }) => {
     const problem = await link(args)
     setError(problem)
@@ -367,14 +408,14 @@ function Links({ machine, pressed, link }: { machine: Machine; pressed: Record<s
         })}
       </ul>
       {!links.length && <p className="mt-1 text-soft">No joint presses a switch or turns a sensor yet.</p>}
-      {adding ? <LinkForm machine={machine} free={free} save={(l) => void run({ links: [l] })} cancel={() => setAdding(false)} />
+      {adding ? <LinkForm assembly={assembly} parts={parts} machine={machine} free={free} save={(l) => void run({ links: [l] })} cancel={() => setAdding(false)} />
         : !!free.length && <button className="btn mt-2" onClick={() => setAdding(true)}>Link a switch or sensor</button>}
       {error && <p role="alert" className="mt-1.5 text-bad">{error}</p>}
     </section>
   )
 }
 
-function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Machine['linkable']; save: (l: Link) => void; cancel: () => void }) {
+function LinkForm({ machine, free, save, cancel, assembly, parts }: { assembly: Assembly; parts: Record<string, Part>; machine: Machine; free: Machine['linkable']; save: (l: Link) => void; cancel: () => void }) {
   const [ref, setRef] = useState(free[0]?.ref ?? '')
   const part = free.find((l) => l.ref === ref)
   const joints = machine.joints.filter((j) => (part?.kind !== 'angle' || j.turns) && (part?.kind !== 'distance' || !j.turns))
@@ -383,11 +424,28 @@ function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Mac
   const [side, setSide] = useState<'above' | 'below'>('above')
   const [at, setAt] = useState('')
   const [full, setFull] = useState('')
+  const drivesNow = !!machine.floor?.works
+  const [ahead, setAhead] = useState(drivesNow)
+  const [way, setWay] = useState<'front' | 'back' | 'left' | 'right'>('front')
+  const [carrier, setCarrier] = useState('')
+  // On a machine that drives, a sensor sits on a part and looks at the floor or over it.
+  const rides = part?.kind === 'line' || (part?.kind === 'distance' && drivesNow && ahead)
+  const taken = new Set(machine.links.flatMap((l) => ('instance_id' in l ? [l.instance_id] : [])))
+  const own = assembly.instances.filter((i) => parts[i.part_id]?.component_id === part?.component_id)
+  const on = assembly.instances.find((i) => i.id === carrier) ?? own.find((i) => !taken.has(i.id)) ?? own[0] ?? assembly.instances[0]
+  const mounted = (): Link | null => {
+    const shape = on && parts[on.part_id]
+    if (!on || !shape) return null
+    const [x, y] = forwards(assembly, machine.floor?.wheels.map((w) => w.joint_id) ?? [])
+    const [dx, dy] = { front: [x, y], back: [-x, -y], left: [-y, x], right: [y, -x] }[way] as [number, number]
+    const m = mountOf(shape, on.transform, part?.kind === 'line' ? [0, 0, -1] : [dx, dy, 0])
+    return m && (part?.kind === 'line' ? { kind: 'line', ref, instance_id: on.id, point: m.point } : { kind: 'sight', ref, instance_id: on.id, ...m })
+  }
   const unit = j?.turns ? 'deg' : 'mm'
   const number = (text: string) => (text.trim() && Number.isFinite(Number(text.replace(',', '.'))) ? Number(text.replace(',', '.')) : null)
   const a = number(at)
   const b = number(full)
-  const made: Link | null = !part || !j ? null
+  const made: Link | null = rides ? mounted() : !part || !j ? null
     : part.kind === 'angle' ? { kind: 'angle', ref, joint_id: j.joint_id, at_home: { value: a ?? 0, unit: 'deg' }, turns: 1 }
     : a === null ? null
     : part.kind === 'switch' ? { kind: 'switch', ref, joint_id: j.joint_id, pressed: side, at: { value: a, unit } }
@@ -401,13 +459,18 @@ function LinkForm({ machine, free, save, cancel }: { machine: Machine; free: Mac
     <form aria-label="New link" className="mt-2 grid gap-2 rounded border border-edge2 p-2" onSubmit={(e) => { e.preventDefault(); if (made) save(made) }}>
       <label className="flex items-center justify-between gap-2"><span className="text-soft">Part</span>
         <select className="field w-40 py-1" value={ref} onChange={(e) => setRef(e.target.value)}>{free.map((l) => <option key={l.ref} value={l.ref}>{l.ref}, {l.name}</option>)}</select></label>
-      <label className="flex items-center justify-between gap-2"><span className="text-soft">Joint</span>
-        <select className="field w-40 py-1" value={j?.joint_id ?? ''} onChange={(e) => setJoint(e.target.value)}>{joints.map((x) => <option key={x.joint_id} value={x.joint_id}>{humanize(x.joint_id)}</option>)}</select></label>
+      {part?.kind === 'distance' && drivesNow && <Segmented label="What it measures" value={ahead ? 'way' : 'joint'} onChange={(v) => setAhead(v === 'way')} options={[{ value: 'way', label: 'What is ahead' }, { value: 'joint', label: 'A joint' }]} />}
+      {rides && <label className="flex items-center justify-between gap-2"><span className="text-soft">Sits on</span>
+        <select className="field w-40 py-1" value={on?.id ?? ''} onChange={(e) => setCarrier(e.target.value)}>{assembly.instances.map((i) => <option key={i.id} value={i.id}>{humanize(i.id)}</option>)}</select></label>}
+      {rides && part?.kind === 'distance' && <label className="flex items-center justify-between gap-2"><span className="text-soft">Looks to the</span>
+        <select className="field w-40 py-1" value={way} onChange={(e) => setWay(e.target.value as typeof way)}><option value="front">Front</option><option value="back">Back</option><option value="left">Left</option><option value="right">Right</option></select></label>}
+      {!rides && <label className="flex items-center justify-between gap-2"><span className="text-soft">Joint</span>
+        <select className="field w-40 py-1" value={j?.joint_id ?? ''} onChange={(e) => setJoint(e.target.value)}>{joints.map((x) => <option key={x.joint_id} value={x.joint_id}>{humanize(x.joint_id)}</option>)}</select></label>}
       {part?.kind === 'switch' && <>
         <Segmented label="Pressed" value={side} onChange={setSide} options={[{ value: 'above', label: 'Pressed above' }, { value: 'below', label: 'Pressed below' }]} />
         {field('Position', at, setAt)}
       </>}
-      {part?.kind === 'distance' && <>
+      {part?.kind === 'distance' && !rides && <>
         {field('Touches at', at, setAt)}
         <Segmented label="The distance grows" value={side} onChange={setSide} options={[{ value: 'above', label: 'Grows above' }, { value: 'below', label: 'Grows below' }]} />
       </>}
