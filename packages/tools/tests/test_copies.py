@@ -112,7 +112,9 @@ def _refused(workspace: Workspace, data: bytes, match: str | None = None) -> Non
 # --- Copies ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("example", ["first-light", "weather-station", "sliding-gate", "car-barrier", "robot-car"])
+@pytest.mark.parametrize(
+    "example", ["first-light", "weather-station", "sliding-gate", "car-barrier", "robot-car"]
+)
 def test_examples_survive_a_copy_and_a_file(
     tmp_path: Path, workspace: Workspace, monkeypatch: pytest.MonkeyPatch, example: str
 ) -> None:
