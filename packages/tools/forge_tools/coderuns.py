@@ -75,7 +75,7 @@ MAX_STEPS, STEPS_WALL_S = 250, 60.0
 _FIRST_LOOK_S = 0.05
 _PIN_GAP_S = 1e-6
 _SAME_V = 0.02
-_LEVELS = ("low", "high", "off", "pullup")  # in the order of the runner's states
+LEVELS = ("low", "high", "off", "pullup")  # in the order of the runner's states
 
 Change = tuple[float, int, int]
 """Time in seconds, pin number, state."""
@@ -113,6 +113,7 @@ class Emulator:
         cancelled: Callable[[], bool],
         parts: list[dict[str, Any]] | None = None,
         quiet: Iterable[int] = (),
+        max_changes: int = MAX_CHANGES,
     ) -> None:
         node = shutil.which("node")
         if node is None or not (RUNNER.parents[1] / "node_modules" / "avr8js").exists():
@@ -121,6 +122,7 @@ class Emulator:
                 {"reason": "no_emulator"},
             )
         self.ran = Emulated()
+        self._most = max_changes
         self._cancelled = cancelled
         self._log = tempfile.TemporaryFile()
         self._process = subprocess.Popen(
@@ -136,7 +138,7 @@ class Emulator:
                 "pause": sorted(set(pause) - still),
                 "quiet": sorted(still),
                 "parts": parts or [],
-                "max_changes": MAX_CHANGES,
+                "max_changes": max_changes,
             }
         )
 
@@ -166,7 +168,7 @@ class Emulator:
 
     @property
     def full(self) -> bool:
-        return len(self.ran.changes) >= MAX_CHANGES
+        return len(self.ran.changes) >= self._most
 
     def go(
         self, until: float, inputs: Inputs, values: Values | None = None, typed: Typed | None = None
@@ -208,7 +210,7 @@ class Emulator:
 
 
 @dataclass
-class _Board:
+class Board:
     ref: Ref
     nets: dict[int, str]
     """The net of each connected pin, by its number."""
@@ -218,7 +220,7 @@ class _Board:
 
 def _timeline(
     bench: Bench,
-    board: _Board,
+    board: Board,
     ran: Emulated,
     moments: list[tuple[float, list[BenchChange]]],
     length: float,
@@ -247,7 +249,7 @@ def _timeline(
     def pins(hand: int) -> dict[str, PinSetting]:
         key = hand, tuple(now.values())
         if key not in known:
-            own = {f"{board.ref}.{board.names[p]}": PinSetting(level=_LEVELS[s]) for p, s in now.items()}
+            own = {f"{board.ref}.{board.names[p]}": PinSetting(level=LEVELS[s]) for p, s in now.items()}
             known[key] = {**by_hand[hand], **own}
         return known[key]
 
@@ -265,12 +267,12 @@ def _timeline(
     return times, {key: [v[h] for h in hands] for key, v in values.items()}, states
 
 
-def _states(board: _Board, ran: Emulated) -> dict[int, int]:
+def _states(board: Board, ran: Emulated) -> dict[int, int]:
     """What each pin does at the end."""
     return {pin: 2 for pin in board.nets} | {p: s for _, p, s in ran.changes}
 
 
-def _listening(board: _Board, ran: Emulated) -> set[int]:
+def _listening(board: Board, ran: Emulated) -> set[int]:
     """The pins that the code uses as inputs, for more than a moment."""
     total, since_t, state = dict.fromkeys(board.nets, 0.0), dict.fromkeys(board.nets, 0.0), {}
     for t, p, s in [*ran.changes, *((ran.seconds, p, 0) for p in board.nets)]:
@@ -291,7 +293,7 @@ def _points(waves: Waveforms, volts: Any) -> Points:
     return [(max(t, 0.0), round(v, 4)) for t, v in kept]
 
 
-def _reads(board: _Board, pins: Iterable[int], parts: list[Attached], waves: Waveforms) -> Inputs:
+def _reads(board: Board, pins: Iterable[int], parts: list[Attached], waves: Waveforms) -> Inputs:
     """The voltages on these pins and across these parts."""
     out: Inputs = {pin: _points(waves, waves.channels[f"V({board.nets[pin]})"]) for pin in pins}
     return out | {p.ref: _points(waves, volts_across(p, waves)) for p in parts}
@@ -315,7 +317,7 @@ def _measured(bench: Bench, parts: list[Attached], moments: list[tuple[float, li
     return out
 
 
-def _emulated(parts: list[Attached], clock: datetime | None) -> list[dict[str, Any]]:
+def emulated_parts(parts: list[Attached], clock: datetime | None) -> list[dict[str, Any]]:
     """For `buses.mjs`."""
     start = clock.replace(tzinfo=UTC).timestamp() * 1000 if clock else None  # as the clock shows it, no zone
     return [
@@ -342,7 +344,7 @@ def _alike(a: Inputs, b: Inputs, seconds: float) -> bool:
     return all(np.mean(np.abs(on_grid(a.get(p)) - on_grid(b.get(p))) > _SAME_V) < 0.003 for p in pins)
 
 
-def _linked(circuit: Circuit, board: _Board, parts: list[Attached]) -> set[int]:
+def linked_pins(circuit: Circuit, board: Board, parts: list[Attached]) -> set[int]:
     """The pins that lead to another pin of the board through parts, not counting ground and the supplies. The
     emulator itself connects the pins of parts on a bus."""
     left_out = {board.ref, *(p.ref for p in parts)}
@@ -441,7 +443,7 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
         raise ValidationFailed("the moments must be in order, inside the run, and at least 20 us apart")
     code = code_for(ctx.project, inp.ref)
     bench = current_bench(ctx.project)
-    board = _connected(bench.circuit, inp.ref, code.pins)
+    board = connected_board(bench.circuit, inp.ref, code.pins)
     if any(c.control.startswith(f"{inp.ref}.") for m in (inp.before, *(m for _, m in moments)) for c in m):
         raise ValidationFailed(f"the code decides what the pins of {inp.ref} do, so moments can't set them")
     perform(bench, inp.before, [])
@@ -456,7 +458,7 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     parts = [p for p in every if p.problem is None]  # the others can't answer, whatever the code does
     quiet = quiet_pins(bench.circuit, inp.ref, numbers, parts) & board.nets.keys()
     values = _measured(bench, parts, moments)
-    emulated = _emulated(parts, inp.clock)
+    emulated = emulated_parts(parts, inp.clock)
 
     ctx.progress(0.05, "compiling")
     check, program = build_sketch(inp.ref, code.text, code.board, lambda: ctx.cancelled)
@@ -477,7 +479,7 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     def stop() -> bool:
         return ctx.cancelled
 
-    linked = _linked(bench.circuit, board, every)
+    linked = linked_pins(bench.circuit, board, every)
     settled, hurried = True, False
     if linked:
         # An output may lead to an input, so the circuit answers after every change of such a pin.
@@ -563,9 +565,9 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     )
 
 
-def _connected(circuit: Circuit, ref: Ref, pins: dict[str, str]) -> _Board:
+def connected_board(circuit: Circuit, ref: Ref, pins: dict[str, str]) -> Board:
     nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins if len(n.pins) > 1}
     found = {in_numbers(code): (pin, nets[ref, pin].name) for pin, code in pins.items() if (ref, pin) in nets}
     if not found:
         raise NotFound(f"no pin of {ref} is connected yet, so nobody could see what the code does")
-    return _Board(ref, {n: net for n, (_, net) in found.items()}, {n: pin for n, (pin, _) in found.items()})
+    return Board(ref, {n: net for n, (_, net) in found.items()}, {n: pin for n, (pin, _) in found.items()})

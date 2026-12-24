@@ -1,0 +1,157 @@
+"""Code and circuit side by side, while somebody presses buttons."""
+
+import base64
+import shutil
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from forge_core.errors import NotFound, ValidationFailed
+from forge_core.store import Workspace
+from forge_tools import ToolContext, call_tool, livecode
+from forge_tools.coderuns import RUNNER
+
+pytestmark = pytest.mark.skipif(
+    not shutil.which("arduino-cli")
+    or not (Path.home() / ".arduino15/packages/arduino/hardware/avr").is_dir()
+    or not (RUNNER.parents[1] / "node_modules/avr8js").exists(),
+    reason="arduino-cli with arduino:avr, or avr8js, isn't installed",
+)
+
+
+class Live:
+    """An example that runs live, and what was seen so far."""
+
+    def __init__(self, folder: Path, example: str, code: str | None = None) -> None:
+        self.workspace = Workspace(folder / "projects")
+        self.project: str | None = None
+        self.project = self.call("project_start_example", example_id=example)["project"]["id"]
+        if code:
+            old = self.call("firmware_get", ref="U1")["boards"][0]
+            self.call("firmware_set", ref="U1", code=code, revision=old["revision"])
+        self.start()
+
+    def start(self) -> None:
+        made = self.call("firmware_live_start", ref="U1")
+        self.session, self.channels, self.dt = made["session_id"], made["channels"], made["dt"]
+        self.rows = np.zeros((0, len(self.channels)))
+        self.serial, self.pictures, self.said = "", [], {}
+
+    def call(self, name: str, /, **args: Any) -> dict[str, Any]:
+        return call_tool(name, args, ToolContext(self.workspace, self.project, actor="user"))
+
+    def step(self, **args: Any) -> dict[str, Any]:
+        out = self.call("firmware_live_step", session_id=self.session, **args)
+        new = np.frombuffer(base64.b64decode(out["samples"]), "<f4").reshape(-1, len(self.channels))
+        assert out["first"] == len(self.rows)  # nothing is missing
+        self.rows = np.concatenate([self.rows, new])
+        self.serial += out["serial"]
+        self.pictures += out["pictures"]
+        self.said = out
+        return out
+
+    def watch(self, until: Callable[[], bool], seconds: float = 15) -> None:
+        end = time.monotonic() + seconds
+        while not until():
+            assert time.monotonic() < end, self.said
+            self.step()
+
+    def last(self, channel: str) -> float:
+        return float(self.rows[-1, self.channels.index(channel)]) if len(self.rows) else 0.0
+
+    @property
+    def t(self) -> float:
+        return len(self.rows) * self.dt
+
+
+@pytest.fixture
+def live(tmp_path: Path) -> Any:
+    made: list[Live] = []
+
+    def start(*args: Any) -> Live:
+        made.append(Live(tmp_path, *args))
+        return made[-1]
+
+    yield start
+    for one in made:
+        one.call("firmware_live_stop", session_id=one.session)
+    assert not livecode._sessions
+
+
+def press(value: bool) -> dict[str, Any]:
+    return {"changes": [{"control": "SW1.active", "value": value}]}
+
+
+def test_a_button_reaches_the_code_while_it_runs(live: Callable[..., Live]) -> None:
+    one = live("traffic-light")
+    one.watch(lambda: one.last("I(D3)") > 0.005)  # green, for five seconds
+    assert one.last("I(D2)") < 1e-4
+    pressed_at = one.t
+    one.step(**press(True))
+    one.watch(lambda: one.last("I(D2)") > 0.005)  # yellow, much earlier
+    assert one.t - pressed_at < 0.6 and one.t < 4
+    one.step(**press(False))
+    one.watch(lambda: one.last("I(D1)") > 0.005)
+    assert one.last("I(D2)") < 1e-4 and not one.said["problems"]
+    # The draft remembers how the controls were left.
+    one.step(**press(True))
+    one.call("firmware_live_stop", session_id=one.session)
+    draft = one.call("bench_open")
+    assert next(c for c in draft["controls"] if c["id"] == "SW1.active")["value"] is True
+
+
+def test_a_knob_is_read_and_text_arrives(live: Callable[..., Live]) -> None:
+    code = """
+    void setup() { Serial.begin(9600); }
+    void loop() {
+      while (Serial.available()) { Serial.print("got "); Serial.println((char)Serial.read()); }
+      Serial.println(analogRead(A0)); delay(100);
+    }"""
+    one = live("knob-bar", code)
+    one.watch(lambda: one.serial.count("\n") > 3)
+    assert abs(int(one.serial.split()[1]) - 511) < 5
+    one.step(changes=[{"control": "RV1.position", "value": 0.9}], text="x")
+    one.watch(lambda: "got x" in one.serial and one.serial.rstrip().endswith(("920", "921", "922")))
+    with pytest.raises(ValidationFailed, match="while the code runs"):
+        one.step(changes=[{"control": "U1.D6", "value": {"level": "high"}}])
+
+
+def test_a_display_and_a_sensor(live: Callable[..., Live]) -> None:
+    one = live("weather-station")
+    one.watch(lambda: "25.00 C" in one.serial and bool(one.pictures))
+    one.step(changes=[{"control": "U2.temperature", "value": 31}])
+    one.watch(lambda: "31.0" in one.serial)
+    assert all(p["answered"] for p in one.said["parts"]) and one.pictures[-1]["ref"] == "DS1"
+
+
+def test_a_capacitor_keeps_its_charge_between_steps(live: Callable[..., Live]) -> None:
+    code = "void setup() { pinMode(9, OUTPUT); digitalWrite(9, HIGH); } void loop() {}"
+    one = live("blink", code)
+    one.watch(lambda: one.t > 0.3)
+    column = one.rows[:, one.channels.index("I(D1)")]
+    assert column[10:].std() < 1e-5 < column[-1]  # no steps where the pieces join
+
+
+def test_it_ends_when_nobody_watches(live: Callable[..., Live], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(livecode, "LEFT_ALONE_S", 0.5)
+    one = live("blink")
+    session = livecode._sessions[one.session]
+    session.join(timeout=5)
+    assert not session.is_alive() and session.live._process.poll() is not None
+    assert "watching" in one.step()["ended"]
+    with pytest.raises(NotFound, match="start it again"):
+        one.step()
+
+
+def test_a_second_start_replaces_the_first_and_mistakes_are_refused(live: Callable[..., Live]) -> None:
+    one = live("blink")
+    first = livecode._sessions[one.session]
+    one.start()
+    assert not first.is_alive() and len(livecode._sessions) == 1
+    old = one.call("firmware_get", ref="U1")["boards"][0]
+    one.call("firmware_set", ref="U1", code="void setup() { oops } void loop() {}", revision=old["revision"])
+    with pytest.raises(ValidationFailed, match="mistakes"):
+        one.call("firmware_live_start", ref="U1")

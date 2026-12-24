@@ -156,13 +156,26 @@ class Steps:
     pins: Mapping[tuple[Ref, PinId], tuple[Stimulus | None, ...]] = field(default_factory=dict)
     """The same for changed controller pins. None is an input."""
 
-    def ramp(self, levels: Sequence[float], over: float) -> str:
-        """A source that goes from level to level. There is one more level than moments."""
+    def source(self, name: str, levels: Sequence[float], over: float) -> str:
+        """What source `name` does: go from level to level. There is one more level than moments."""
         points = [f"0 {_num(levels[0])}"]
         for at, old, new in zip(self.at, levels, levels[1:], strict=False):
             if new != old:
                 points += [f"{_num(at)} {_num(old)}", f"{_num(at + over)} {_num(new)}"]
         return f"PWL({' '.join(points)})"
+
+
+@dataclass(frozen=True)
+class OpenSteps(Steps):
+    """Settings that somebody changes while the simulation runs, so nobody knows them yet. `values` and `pins`
+    hold every state that a pin can have, and the first value of everything else."""
+
+    sources: dict[str, list[float]] = field(default_factory=dict)
+    """Filled while the netlist is made: the level of each source for each of those states."""
+
+    def source(self, name: str, levels: Sequence[float], over: float) -> str:
+        self.sources[name] = list(levels)
+        return "dc 0 external"  # a value here would be added to the one from outside
 
 
 @dataclass
@@ -180,7 +193,7 @@ def _num(value: float) -> str:
     return f"{value:.10g}"
 
 
-def _word(text: str) -> str:
+def word_of(text: str) -> str:
     text = text.lower().replace("+", "p").replace("-", "n")
     return _NOT_WORD.sub("_", text) or "x"
 
@@ -199,7 +212,7 @@ class _Names:
         return name
 
 
-class _Builder:
+class Builder:
     def __init__(
         self, circuit: Circuit, analysis: Analysis, steps: Steps | None = None, unfinished: bool = False
     ) -> None:
@@ -215,7 +228,7 @@ class _Builder:
         self.pin_channels: dict[tuple[str, str], tuple[str, float]] = {}
         self.currents: dict[str, str | None] = {}
         words = _Names()
-        self.words = {c.ref: words.take(_word(c.ref)) for c in circuit.components}
+        self.words = {c.ref: words.take(word_of(c.ref)) for c in circuit.components}
         self.parts = {c.ref: get_part(c.component_id) for c in circuit.components}
         self.nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins}
         grounds = [n for n in circuit.nets if n.kind == "ground"]
@@ -223,7 +236,7 @@ class _Builder:
             raise ValidationFailed("the circuit needs a ground net before it can be simulated")
         self.ground = grounds[0].name
         self.nodes = {
-            n.name: "0" if n.name == self.ground else self.names.take(f"n_{_word(n.name)}")
+            n.name: "0" if n.name == self.ground else self.names.take(f"n_{word_of(n.name)}")
             for n in circuit.nets
         }
         self.stimuli = {(s.ref, s.pin): s for s in analysis.stimuli}
@@ -245,7 +258,7 @@ class _Builder:
     def sense(self, instance: ComponentInstance, pin: str) -> str:
         """The node inside the 0 V source of a pin. Unconnected pins get a node of their own."""
         net = self.nets.get((instance.ref, pin))
-        base = f"{self.words[instance.ref]}_{_word(pin)}"
+        base = f"{self.words[instance.ref]}_{word_of(pin)}"
         inner = self.names.take(f"x_{base}")
         if net is None:
             self.lines.append(f"r{self.names.take(f'nc_{base}')} {inner} 0 1g")
@@ -408,13 +421,13 @@ class _Builder:
             changing = steps.values.get((instance.ref, str(source).removeprefix("$")))
             if changing and self._has_model(spice.path, f"{model}_live"):
                 setting = self.names.take(f"x_{name}_setting")
-                levels = [self._setting(instance, part, str(source).removeprefix("$"), v) for v in changing]
-                self.lines.append(f"v{setting} {setting} 0 {steps.ramp(levels, 1e-5)}")
+                levels = [self.level_of(instance, part, str(source).removeprefix("$"), v) for v in changing]
+                self.lines.append(f"v{setting} {setting} 0 {steps.source(f'v{setting}', levels, 1e-5)}")
                 model, ordered = f"{model}_live", f"{ordered} {setting}"
         settings = "".join(f" {k}={_num(v)}" for k, v in values.items())
         self.lines.append(f"{self.names.take(f'x_{name}_model')} {ordered} {model}{settings}")
 
-    def _setting(self, instance: ComponentInstance, part: Component, name: str, value: ParamValue) -> float:
+    def level_of(self, instance: ComponentInstance, part: Component, name: str, value: ParamValue) -> float:
         return self.number(
             instance.model_copy(update={"params": {**instance.params, name: value}}), part, name
         )
@@ -444,7 +457,7 @@ class _Builder:
             if pin.id not in nodes or pin.kind == "ground" or pin.id in done:
                 continue
             stimulus = self.stimuli.get((instance.ref, pin.id))
-            node, word = nodes[pin.id], f"{name}_{_word(pin.id)}"
+            node, word = nodes[pin.id], f"{name}_{word_of(pin.id)}"
             if self.steps and (instance.ref, pin.id) in self.steps.pins:
                 self._changing_pin(word, node, ground, rail, max(r_high, r_low), instance.ref, pin.id)
                 continue
@@ -473,8 +486,8 @@ class _Builder:
         weak = math.log(PULL_UP_OHM / _INPUT_OHM) / math.log(ohms / _INPUT_OHM)
         drive = [0.0 if s is None else weak if s.kind == "pullup" else 1.0 for s in states]
         self.lines += [
-            f"v_{word}_en {word}_en 0 {self.steps.ramp(drive, 1e-7)}",
-            f"v_{word}_dc {word}_dc 0 {self.steps.ramp(steady, 1e-7)}",
+            f"v_{word}_en {word}_en 0 {self.steps.source(f'v_{word}_en', drive, 1e-7)}",
+            f"v_{word}_dc {word}_dc 0 {self.steps.source(f'v_{word}_dc', steady, 1e-7)}",
         ]
         level = f"V({word}_dc)"
         waves: list[Stimulus] = []
@@ -482,7 +495,7 @@ class _Builder:
             if s and s.kind not in ("high", "low", "pullup") and s not in waves:
                 waves.append(s)
         for n, wave in enumerate(waves):
-            used = self.steps.ramp([float(s == wave) for s in states], 1e-7)
+            used = self.steps.source(f"v_{word}_use{n}", [float(s == wave) for s in states], 1e-7)
             self.lines += [
                 f"v_{word}_wave{n} {word}_wave{n} 0 {self._level(wave)}",
                 f"v_{word}_use{n} {word}_use{n} 0 {used}",
@@ -709,4 +722,4 @@ def build_netlist(
 
     Raises ValidationFailed, naming what is missing, if a part can't be simulated.
     """
-    return _Builder(circuit, analysis, steps, unfinished).build()
+    return Builder(circuit, analysis, steps, unfinished).build()

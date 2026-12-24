@@ -434,6 +434,20 @@ class BenchChange(Model):
     )
 
 
+def remember_controls(ctx: ToolContext, changes: list[BenchChange]) -> None:
+    """Leave the switches and knobs of the draft as somebody left them elsewhere."""
+    store = ctx.project
+    with store.lock("bench"):
+        bench = _load(store)
+        if bench is None or not changes:
+            return
+        known = {c.id for c in controls(bench.circuit, bench.pins)}
+        for change in changes:
+            if change.control in known:
+                operate(bench.circuit, bench.pins, change.control, change.value)
+        _save(store, bench)
+
+
 class BenchSimulateIn(Model):
     changes: list[BenchChange] = Field(default_factory=list, description="Controls to operate first")
     duration: Duration | None = Field(default=None, description="Length of the run, at most 500 ms")
@@ -513,7 +527,7 @@ def _shorts(circuit: Circuit, waves: Waveforms, start: float) -> list[str]:
     return out
 
 
-def _describe(check: SimCheck) -> str:
+def describe_check(check: SimCheck) -> str:
     limit = "but the design needs" if check.name.endswith(" rail") else "where the limit is"
     got = "couldn't be measured" if check.actual is None else f"{check.actual}, {limit} {check.expected}"
     return f"{check.name}: {got}" + (f" ({check.message})" if check.message else "")
@@ -635,7 +649,7 @@ def _run(ctx: ToolContext, play: Play | None, out: BenchRunOut, frames: bool) ->
     except (SimFailed, ValidationFailed) as exc:
         return out.model_copy(update={"error": exc.message})
     visible = since(waves, play.hidden)
-    failed = [_describe(c) for c in checks if not c.passed]
+    failed = [describe_check(c) for c in checks if not c.passed]
     shorts = _shorts(play.circuit, waves, play.hidden)
     return out.model_copy(
         update={

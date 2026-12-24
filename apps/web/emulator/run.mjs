@@ -24,7 +24,7 @@ const HZ = 16e6
 const VOLTS = 5
 const HIGH = 0.6 * VOLTS // read as high from here
 const LOW = 0.3 * VOLTS // and as low from here
-const MAX_SERIAL = 20_000
+const MAX_SERIAL = 20_000 // characters in each answer
 const LASTING_S = 0.05
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
 const job = JSON.parse((await lines.next()).value)
@@ -167,5 +167,6 @@ for await (const line of lines) {
   process.stdout.write(`${JSON.stringify({ changes, serial, unheard, now: Math.min(cpu.cycles, end) / HZ, parts: buses.report() })}\n`)
   changes = []
   serial = ''
+  printed = 0
   unheard = 0
 }

@@ -1,0 +1,89 @@
+import numpy as np
+import pytest
+from forge_core.errors import SimFailed
+from forge_core.schemas import Circuit, Net, PinRef
+from forge_core.units import q
+from forge_electronics.circuit import add_component
+from forge_electronics.live import SAMPLE_S, LiveCircuit
+from forge_electronics.netlist import Analysis, Stimulus
+from forge_electronics.simulation import simulate
+
+
+def circuit() -> Circuit:
+    """A pin charges a capacitor through a resistor, and a button connects another resistor."""
+    c = Circuit()
+    add_component(c, "arduino-uno-r3", "U1")
+    add_component(c, "resistor-generic", "R1", q("10 kohm"))
+    add_component(c, "capacitor-ceramic-generic", "C1", q("10 uF"))
+    add_component(c, "pushbutton-generic", "SW1")
+    add_component(c, "resistor-generic", "R2", q("1 kohm"))
+    for name, pins in {
+        "PIN": "U1.D9 R1.1", "OUT": "R1.2 C1.1 SW1.1", "DOWN": "SW1.2 R2.1", "GND": "U1.GND C1.2 R2.2",
+    }.items():  # fmt: skip
+        ends = [PinRef(ref=p.split(".")[0], pin=p.split(".")[1]) for p in pins.split()]
+        c.nets.append(Net(name=name, pins=ends, kind="ground" if name == "GND" else "signal"))
+    return c
+
+
+def test_it_agrees_with_an_ordinary_run() -> None:
+    with LiveCircuit(circuit(), {}, [("U1", "D9")]) as live:
+        rows = [live.step(0.02, live.pin_edges(0.01, "U1", "D9", "high"))]
+        while live.t < 0.3:
+            rows.append(live.step(round(live.t + 0.02, 6), []))
+        out = np.concatenate(rows)[:, live.channels.index("V(OUT)")]
+    high = Stimulus(ref="U1", pin="D9", kind="high", start=q("10 ms"))
+    waves = simulate(circuit(), Analysis(stop_time=q("0.3 s"), stimuli=[high]))
+    times = np.arange(len(out)) * SAMPLE_S
+    exact = np.interp(times, waves.axis, waves.channels["V(OUT)"])
+    assert len(out) == round(0.3 / SAMPLE_S)
+    assert np.abs(out - exact)[4:].max() < 0.03 and out[-1] > 4.5
+
+
+def test_changes_while_it_runs() -> None:
+    with LiveCircuit(circuit(), {("SW1", "active"): False}, [("U1", "D9")]) as live:
+        live.step(1.0, live.pin_edges(0.0, "U1", "D9", "high"))
+        assert live.last["V(OUT)"] == pytest.approx(5, abs=0.02)
+        live.step(1.5, live.value_edges(1.1, "SW1", "active", True))
+        assert live.last["V(OUT)"] == pytest.approx(5 / 11, rel=0.02)  # 1 of 11 kohm
+        live.step(2.0, live.pin_edges(1.5, "U1", "D9", "off"))
+        assert live.last["V(OUT)"] == pytest.approx(0, abs=0.01)
+        live.step(
+            3.0, [*live.value_edges(2.0, "SW1", "active", False), *live.pin_edges(2.0, "U1", "D9", "pullup")]
+        )
+        assert live.last["V(OUT)"] == pytest.approx(5 * (1 - np.exp(-1 / 0.46)), rel=0.03)  # 46 kohm, 10 uF
+
+
+def test_a_knob_and_a_supply_start_where_they_are() -> None:
+    c = Circuit()
+    add_component(c, "generic-dc-source", "PS1")
+    add_component(c, "potentiometer-generic", "RV1", q("10 kohm"))
+    for name, pins in {"IN": "PS1.V+ RV1.2", "W": "RV1.W", "GND": "PS1.V- RV1.1"}.items():
+        ends = [PinRef(ref=p.split(".")[0], pin=p.split(".")[1]) for p in pins.split()]
+        c.nets.append(Net(name=name, pins=ends, kind="ground" if name == "GND" else "signal"))
+    with LiveCircuit(c, {("RV1", "position"): 0.25, ("PS1", "output_voltage"): q("4 V")}, []) as live:
+        assert live.last["V(IN)"] == pytest.approx(4, abs=0.01)
+        assert live.last["V(W)"] == pytest.approx(1, abs=0.01)
+        live.step(0.1, live.value_edges(0.05, "PS1", "output_voltage", q("8 V")))
+        live.step(0.2, live.value_edges(0.15, "RV1", "position", 0.75))
+        assert live.last["V(W)"] == pytest.approx(6, abs=0.01)
+
+
+def test_a_fast_signal_shows_its_mean() -> None:
+    with LiveCircuit(circuit(), {}, [("U1", "D9")]) as live:
+        rows = []
+        for _ in range(50):
+            edges = []
+            for k in range(20):
+                edges += live.pin_edges(live.t + k * 1e-3, "U1", "D9", "high")
+                edges += live.pin_edges(live.t + k * 1e-3 + 3e-4, "U1", "D9", "low")
+            rows.append(live.step(round(live.t + 0.02, 6), edges))
+        table = np.concatenate(rows)
+    assert table[20:, live.channels.index("V(PIN)")] == pytest.approx(1.5, abs=0.02)
+    assert table[-1, live.channels.index("V(OUT)")] == pytest.approx(1.5, abs=0.02)
+
+
+def test_a_closed_circuit_says_so() -> None:
+    live = LiveCircuit(circuit(), {}, [])
+    live.close()
+    with pytest.raises(SimFailed):
+        live.step(0.1, [])
