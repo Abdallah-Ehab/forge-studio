@@ -378,6 +378,7 @@ class SimKind(StrEnum):
     MUJOCO = "mujoco"
     COSIM = "cosim"
     GEOMETRY = "geometry"
+    STRENGTH = "strength"
 
 
 class SimCheck(Model):

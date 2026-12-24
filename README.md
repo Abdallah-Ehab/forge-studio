@@ -167,6 +167,11 @@ For any other change, press **Point and ask**, click the place you mean, such as
 measures what is there and sends it with your message. The built-in agent answers by itself. Tell an agent in another program: "Read
 my messages in Forge."
 
+**Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
+Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.
+It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
+doesn't check impacts, heat or loads that last for months, so never rely on it where somebody could get hurt.
+
 New parts and wires draw themselves while the agent works, and a 3D model that is new to you comes together once. A click
 skips it. The menu at the top sets how much moves on the screen: full, few or no effects.
 

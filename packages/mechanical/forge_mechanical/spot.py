@@ -55,6 +55,38 @@ def _whole(shape: Shape, face: Face, kind: str, point: np.ndarray) -> Cylinder |
     return None
 
 
+def faces_at(shape: Shape, at: np.ndarray) -> list[Face]:
+    """The face at a point, or every face of the hole or shaft there."""
+    where = Vertex(*(float(v) for v in at))
+    face = min(shape.faces(), key=lambda f: float(f.distance_to(where)))
+    distance = float(face.distance_to(where))
+    if distance > _NEAR:
+        raise ValidationFailed(f"there is no surface at this point; the nearest is {distance:.2f} mm away")
+    axis = face.axis_of_rotation
+    if face.geom_type != GeomType.CYLINDER or face.radius is None or axis is None:
+        return [face]
+    d, middle = np.array(tuple(axis.direction)), np.array(tuple(axis.position))
+
+    def same(f: Face) -> bool:
+        other = f.axis_of_rotation
+        if f.geom_type != GeomType.CYLINDER or f.radius is None or other is None:
+            return False
+        away = np.array(tuple(other.position)) - middle
+        return (
+            abs(f.radius - (face.radius or 0)) < 1e-3
+            and bool(np.linalg.norm(np.cross(np.array(tuple(other.direction)), d)) < 1e-6)
+            and bool(np.linalg.norm(away - d * (away @ d)) < 0.01)
+        )
+
+    found = [f for f in shape.faces() if same(f)]
+    # Of two holes in one line, only the one that was meant: the faces that touch it, directly or in a chain.
+    chain, rest = [face], [f for f in found if not f.is_same(face)]
+    while near := [f for f in rest if any(float(f.distance_to(c)) < 1e-3 for c in chain)]:
+        chain += near
+        rest = [f for f in rest if f not in near]
+    return chain
+
+
 def surface_spot(shape: Shape, at: np.ndarray) -> SurfaceSpot:
     """The face at a point. Refuses a point that isn't on the surface."""
     where = Vertex(*(float(v) for v in at))

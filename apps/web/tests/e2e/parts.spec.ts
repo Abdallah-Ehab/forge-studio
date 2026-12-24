@@ -11,7 +11,7 @@ let server: ForgeServer
 test.beforeAll(async () => {
   test.setTimeout(START_MS + 90_000)
   server = await ForgeServer.create()
-  await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed_parts.py'), 'Plates', 'Finished', 'Versions', 'Pointing', 'Splitting'], { env: server.env })
+  await promisify(execFile)(join(BIN, 'python'), [join(import.meta.dirname, 'seed_parts.py'), 'Plates', 'Finished', 'Versions', 'Pointing', 'Splitting', 'Strength'], { env: server.env })
   await server.start()
 })
 test.afterAll(async () => { await server?.remove() })
@@ -219,4 +219,47 @@ test('a part that is too large is split in the Print tab, changed, and put back 
   await piece.getByRole('button', { name: 'Put Side plate back together' }).click()
   await expect(whole).toContainText('90 × 60', { timeout: 60_000 })
   await expect(piece).toHaveCount(0)
+})
+
+test('the user pushes on a part and sees where it would break', async ({ page }) => {
+  await open(page, 'strength', 'Arm')
+  await page.getByRole('button', { name: 'Test strength' }).click()
+  const panel = page.getByRole('region', { name: 'Strength test' })
+  await expect(panel).toContainText('Click the screw holes')
+  const test_ = panel.getByRole('button', { name: 'Test it' })
+  await expect(test_).toBeDisabled()
+  await page.waitForTimeout(300) // the camera makes room for the panel
+  const box = (await page.locator('[data-testid=cad-scene] canvas').boundingBox())!
+  // Near the two ends of the arm, on its top.
+  const end = (side: 1 | -1) => page.mouse.click(box.x + box.width / 2 + side * 0.2 * box.width, box.y + box.height / 2 + side * 0.067 * box.width)
+  await end(-1)
+  await panel.getByRole('checkbox', { name: 'Held 1 only near the point' }).check()
+  await panel.getByRole('button', { name: 'Add: 2. What pushes on it?' }).click()
+  await end(1)
+  await panel.getByRole('checkbox', { name: 'Push 1 only near the point' }).check()
+  await panel.getByRole('textbox', { name: 'Push 1' }).fill('0,5')
+  await panel.getByLabel('Unit of push 1').selectOption('kg')
+  await expect(page.getByTestId('scene-label').filter({ hasText: '0,5 kg' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/strength-setup.png' })
+  await test_.click()
+  const result = panel.getByTestId('strength-result')
+  await expect(result).toContainText(/Holds about [\d.]+ times this load/, { timeout: 45_000 })
+  const before = Number(await result.getAttribute('data-holds'))
+  await expect(page.getByTestId('scene-label').filter({ hasText: 'Weakest place' })).toBeVisible()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: 'test-results/strength-result.png' })
+
+  // Ten times the load, from the same setup.
+  await panel.getByRole('button', { name: 'Change the test' }).click()
+  await panel.getByRole('textbox', { name: 'Push 1' }).fill('5')
+  await test_.click()
+  await expect.poll(async () => Number(await result.getAttribute('data-holds').catch(() => 0)), { timeout: 45_000 }).toBeCloseTo(before / 10, 1)
+  await page.screenshot({ path: 'test-results/strength-weak.png' })
+  await panel.getByRole('button', { name: 'Close the strength test' }).click()
+  await expect(panel).toHaveCount(0)
+
+  // It stays in the activity list, and a click shows it again.
+  await openTab(page, 'Requirements')
+  await page.getByRole('log').getByRole('button', { name: /Strength of Arm/ }).first().click()
+  await expect(result).toHaveAttribute('data-holds', String(before))
 })

@@ -96,6 +96,10 @@ Starting points only. State the ones you use as assumptions. If the user has cho
 `print_check_parts` gives their own limits and checks each part against them, at any stage. Use it before gate G4, because a
 part that is too large or too thin is easy to change now and needs a reopened gate later.
 
+Test every part that carries something with `cad_test_strength`: say what holds it and what pushes on it, with the largest load that is
+likely. Printed parts are two to four times weaker between their layers, so also read the advice about how to lay the part. Tell the user
+that it's an estimate. It is no evidence for a gate, and it says nothing about safety for people, impacts, or loads that last for months.
+
 A part that is too large can be split into glued pieces with `print_split_part`, if the user agrees. See the page `outputs`. Split
 before you join the part to others with `fasten_parts`. A split part keeps its script and dimensions: change the whole with
 `cad_update_part`, and its pieces follow. In `fasten_parts`, name the piece that lies there.

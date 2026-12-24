@@ -1,0 +1,38 @@
+# How stiff and strong printed plastics are, from the makers' data sheets of printed test pieces.
+# along: tensile yield strength in the layers. across: what holds the layers together.
+# Other brands and other print settings can differ a lot, above all in `across`.
+pla:
+  stiffness: 2.3 GPa
+  along: 51 MPa
+  across: 17 MPa
+  softens: 55 degC
+  source: https://www.matterhackers.com/r/xFvGl8
+  title: Prusament PLA data sheet 1.1, 2022
+petg:
+  stiffness: 1.5 GPa
+  along: 47 MPa
+  across: 18 MPa
+  softens: 68 degC
+  source: https://storage.googleapis.com/prusa3d-content-prod-14e8-wordpress-prusament-prod/2023/10/9f8d2165-tds_prusament-petg_n_en.pdf
+  title: Prusament PETG data sheet 1.1, 2022
+asa:
+  stiffness: 1.6 GPa
+  along: 42 MPa
+  across: 11 MPa
+  softens: 93 degC
+  source: https://storage.googleapis.com/prusa3d-content-prod-14e8-wordpress-prusament-prod/2024/05/86987011-tds_prusament-asa_2024_de.pdf
+  title: Prusament ASA data sheet 1.1, 2024
+abs:
+  stiffness: 1.7 GPa
+  along: 38 MPa
+  across: 19 MPa
+  softens: 86 degC
+  source: https://www.alloys.com.au/Documents/Ultimaker-ABS-TDS-v5.00.pdf
+  title: UltiMaker ABS data sheet 5.00
+nylon:
+  stiffness: 2.3 GPa
+  along: 63 MPa
+  across: 23 MPa
+  softens: 89 degC
+  source: https://um-support-files.ultimaker.com/materials/2.85mm/tds/NYLON/Ultimaker-Nylon-TDS-v5.00.pdf
+  title: UltiMaker Nylon data sheet 5.00

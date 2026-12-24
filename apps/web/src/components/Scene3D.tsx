@@ -87,17 +87,18 @@ function Lights() {
 function Rig({ bounds, view, fitKey }: { bounds: Box3; view?: SharedView; fitKey: number }) {
   const controls = useRef<Controls>(null)
   const { camera, invalidate, size } = useThree()
-  const last = useRef({ key: -1, radius: 0, touched: false })
+  const last = useRef({ key: -1, radius: 0, aspect: 0, touched: false })
   useEffect(() => {
     if (bounds.isEmpty() || !controls.current) return
     const r = Math.max(0.01, bounds.getSize(new Vector3()).length() / 2)
-    // Refit on request, and while parts are added, but never after the user has moved the camera.
-    const grown = Math.abs(r / last.current.radius - 1) > 0.05
+    // Refit on request, while parts are added, and when a panel makes the view narrower, but never after the user has moved the camera.
+    const aspect = Math.min(1, size.width / size.height)
+    const grown = Math.abs(r / last.current.radius - 1) > 0.05 || Math.abs(aspect / last.current.aspect - 1) > 0.05
     if (last.current.key === fitKey && (last.current.touched || !grown)) return
-    last.current = { key: fitKey, radius: r, touched: false }
+    last.current = { key: fitKey, radius: r, aspect, touched: false }
     const c = bounds.getCenter(new Vector3())
     const cam = camera as PerspectiveCamera
-    const half = Math.tan((cam.fov * Math.PI) / 360) * Math.min(1, size.width / size.height)
+    const half = Math.tan((cam.fov * Math.PI) / 360) * aspect
     cam.position.copy(c).add(new Vector3(0.85, 0.55, 1).normalize().multiplyScalar((r / half) * 1.15))
     controls.current.target.copy(c)
     controls.current.update()
@@ -331,12 +332,14 @@ export function Assembling({ order, offsets, joints, place, groups, calm, begin,
 
 export type Groups = RefObject<Map<string, Group>>
 
-export function Instances({ instances, parts, versions, groups, tones, clip, fresh, onPick, place }: {
+export function Instances({ instances, parts, versions, groups, tones, clip, fresh, onPick, place, instead }: {
   instances: PartInstance[]; parts: Record<string, Part>; versions: Record<string, number>; groups: Groups
   tones: Map<string, Tone>; clip: Plane | null; fresh: Record<string, number>
   /** `point` is where it was clicked, in the part's own frame. */
   onPick?: (id: string, point: Vector3) => void
   place: (id: string) => Matrix4
+  /** Something else to draw in the place of one part. The others are then only hinted at. */
+  instead?: { id: string; node: ReactNode }
 }) {
   const invalidate = useThree((s) => s.invalidate)
   useEffect(() => {
@@ -355,7 +358,8 @@ export function Instances({ instances, parts, versions, groups, tones, clip, fre
           const hit = firstVisible(e.intersections, clip) // a click passes through what is cut away
           if (hit) onPick(hit.instanceId, hit.group.worldToLocal(hit.point.clone()))
         })}>
-        <PartMesh part={part} version={versions[i.part_id] ?? 0} tone={tones.get(i.id) ?? 'none'} clip={clip} fresh={fresh[`inst:${i.id}`]} />
+        {instead?.id === i.id ? instead.node
+          : <PartMesh part={part} version={versions[i.part_id] ?? 0} tone={tones.get(i.id) ?? 'none'} clip={clip} fresh={fresh[`inst:${i.id}`]} ghost={!!instead} />}
       </group>
     )
   })

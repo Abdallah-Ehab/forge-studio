@@ -581,7 +581,7 @@ export interface SimFrameBatch {
   frames: string;
 }
 
-export type SimKind = "spice_op" | "spice_tran" | "spice_ac" | "engcalc" | "mujoco" | "cosim" | "geometry";
+export type SimKind = "spice_op" | "spice_tran" | "spice_ac" | "engcalc" | "mujoco" | "cosim" | "geometry" | "strength";
 
 /** A point of interest on the timeline. */
 export interface SimMarker {

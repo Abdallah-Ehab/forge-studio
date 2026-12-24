@@ -331,7 +331,7 @@ def _mm(values: object) -> str:
     return " × ".join(f"{v:.4g}" for v in np.atleast_1d(np.asarray(values, dtype=float))) + " mm"
 
 
-def _side(down: np.ndarray) -> str:
+def side_name(down: np.ndarray) -> str:
     x, y, z = (float(v) for v in down)
     known = _SIDES.get((round(x), round(y), round(z))) if max(abs(x), abs(y), abs(z)) > 0.9999 else None
     return known or f"flat side that faces ({x:.2f}, {y:.2f}, {z:.2f})"
@@ -339,7 +339,7 @@ def _side(down: np.ndarray) -> str:
 
 def _orientation(best: Resting, drawn: Resting) -> PrintOrientation:
     same = best is drawn
-    text = "Print it as it is drawn." if same else f"Lay it on its {_side(best.down)}."
+    text = "Print it as it is drawn." if same else f"Lay it on its {side_name(best.down)}."
     if best.fits and best.turn:
         text += f" Turn it {best.turn}° on the bed, or it doesn't fit."
     reasons = []

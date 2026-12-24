@@ -46,6 +46,7 @@ TOOL_MODULES = (
     "printing",
     "plates",
     "splitting",
+    "strength",
 )
 MAX_RESULT_EVENT_BYTES = 8 * 1024
 _PROGRESS_EVENT_INTERVAL_S = 0.1

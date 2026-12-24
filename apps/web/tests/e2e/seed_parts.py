@@ -45,6 +45,11 @@ def parts(workspace: Workspace, name: str) -> None:
     for gate, stage in (("G1", "CONCEPT"), ("G2", "ELECTRONICS_SIM"), ("G3", "ACTUATION_SELECTION")):
         approve(gate, stage)
 
+    if name == "Strength":
+        arm = "from build123d import Box\ndef build(thickness=6):\n    return Box(100, 24, thickness)"
+        call("cad_create_part", part_id="arm", name="Arm", script=arm, parameters={"thickness": {"value": 6, "unit": "mm"}})
+        call("assembly_add_part", id="arm", part_id="arm")
+        return
     script = "from build123d import Box\ndef build():\n    return Box(30, 30, 30)"
     call("cad_create_part", part_id="plate", name="Side plate", generator="plate")
     call("cad_create_part", part_id="cube", name="Cube", script=script)

@@ -38,6 +38,8 @@ interface UiState {
   draft: Circuit | null
   /** The marked place in the 3D model. */
   spot: Pointer | null
+  /** The strength test that the 3D model shows. */
+  strengthRun: string | null
   spiceRun: string | null
   motionRun: string | null
   compareRun: string | null
@@ -47,14 +49,14 @@ interface UiState {
   setTab: (t: Tab) => void
   setFollow: (f: boolean) => void
   select: (s: Selection | null) => void
-  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
+  set: (p: Partial<Pick<UiState, 'circuitMode' | 'draft' | 'spot' | 'strengthRun' | 'spiceRun' | 'motionRun' | 'compareRun' | 'focusProposal' | 'tab' | 'scope'>>) => void
   openRun: (run: SimRun) => void
   showSpot: (s: Spot) => void
   reset: () => void
 }
 
 const blank = {
-  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, spiceRun: null, motionRun: null, compareRun: null,
+  tab: 'requirements' as Tab, follow: true, selection: null, circuitMode: 'edit' as const, draft: null, spot: null, strengthRun: null, spiceRun: null, motionRun: null, compareRun: null,
   focusProposal: null, scope: null,
 }
 
@@ -73,6 +75,7 @@ export const useUi = create<UiState>()((set) => ({
     else if (run.kind === 'mujoco' || run.kind === 'cosim') {
       set({ tab: 'motion', motionRun: run.id, compareRun: null, selection, follow: false })
     } else if (run.kind === 'geometry') set({ tab: 'cad', selection, follow: false })
+    else if (run.kind === 'strength') set({ tab: 'cad', strengthRun: run.id, selection, follow: false })
     else set({ selection, follow: false })
   },
   reset: () => set(blank),
@@ -86,7 +89,7 @@ export function tabFor(e: ForgeEvent): Tab | null {
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed' || e.type === 'variants.changed') return 'cad'
   if (e.type === 'print.changed') return e.actor === 'user' ? null : 'print'
   if (e.type === 'sim.started' && e.data.circuit) return null // the user saved a run of their draft
-  if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : e.data.kind === 'geometry' ? 'cad' : null
+  if (e.type === 'sim.started') return isSpice(e.data) ? 'circuit' : e.data.kind === 'mujoco' ? 'motion' : e.data.kind === 'geometry' || e.data.kind === 'strength' ? 'cad' : null
   if (e.type === 'proposal.created') {
     return e.data.gate === 'G1' ? 'requirements' : e.data.gate === 'G3' ? 'mechanism' : null
   }

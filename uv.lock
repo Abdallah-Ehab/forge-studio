@@ -702,6 +702,7 @@ dependencies = [
     { name = "forge-parts" },
     { name = "numpy" },
     { name = "pillow" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -716,6 +717,7 @@ requires-dist = [
     { name = "forge-parts", editable = "packages/parts" },
     { name = "numpy", specifier = ">=2" },
     { name = "pillow", specifier = ">=11" },
+    { name = "scipy", specifier = ">=1.14" },
 ]
 
 [package.metadata.requires-dev]

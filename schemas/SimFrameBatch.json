@@ -8,7 +8,8 @@
         "engcalc",
         "mujoco",
         "cosim",
-        "geometry"
+        "geometry",
+        "strength"
       ],
       "title": "SimKind",
       "type": "string"
