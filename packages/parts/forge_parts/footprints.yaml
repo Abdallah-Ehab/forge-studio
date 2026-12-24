@@ -1,0 +1,427 @@
+# Footprints of the parts in `data/`: where the holes and pads go on a circuit board, seen from above, in mm.
+# x points right and y down. `packages` are shapes; `parts` say which shapes fit a part and which pin each pad is.
+#
+# One of these places the pads:
+#   row: [count, pitch, x or y]       pads 1, 2, ... in a line, from (0, 0)
+#   dual: [per side, pitch, width]    down the left side and up the right side, like a DIP; pad 1 at (0, 0)
+#   pads: ["<number> <x> <y> <w> <h>"]   one by one; a number may come back
+# `pad` is the size, `drill` the hole (0: on the surface), `body` and `courtyard` are x0, y0, x1, y1 boxes. A part
+# may not enter another one's courtyard. `outline: round` draws the body as a circle, `flat` as one with a flat
+# side at the bottom. `lines` are more lines to draw, such as the band of a diode or the metal tab of a TO-220.
+packages:
+  axial-10.16:
+    name: Lying resistor, 1/4 W, 10.16 mm between the holes
+    row: [2, 10.16, x]
+    pad: [1.6, 1.6]
+    drill: 0.8
+    body: [1.93, -1.25, 8.23, 1.25]
+    courtyard: [-1.05, -1.5, 11.21, 1.5]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Resistor_THT.pretty/R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal.kicad_mod]
+  chip-0805:
+    name: Surface chip 0805, pads for hand soldering
+    pads: [1 -1 0 1.2 1.4, 2 1 0 1.2 1.4]
+    body: [-1, -0.625, 1, 0.625]
+    courtyard: [-1.85, -0.95, 1.85, 0.95]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Resistor_SMD.pretty/R_0805_2012Metric_Pad1.20x1.40mm_HandSolder.kicad_mod]
+  chip-0603:
+    name: Surface chip 0603, pads for hand soldering
+    pads: [1 -0.9125 0 0.975 0.95, 2 0.9125 0 0.975 0.95]
+    body: [-0.8, -0.4125, 0.8, 0.4125]
+    courtyard: [-1.65, -0.73, 1.65, 0.73]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Resistor_SMD.pretty/R_0603_1608Metric_Pad0.98x0.95mm_HandSolder.kicad_mod]
+  disc-5.0:
+    name: Ceramic disc or small box, 5 mm between the holes
+    row: [2, 5, x]
+    pad: [1.6, 1.6]
+    drill: 0.8
+    body: [0, -1.25, 5, 1.25]
+    courtyard: [-1.05, -1.5, 6.05, 1.5]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Capacitor_THT.pretty/C_Disc_D5.0mm_W2.5mm_P5.00mm.kicad_mod]
+  can-5:
+    name: Round can, 5 mm wide, 2 mm between the holes
+    row: [2, 2, x]
+    pad: [1.6, 1.6]
+    drill: 0.8
+    outline: round
+    body: [-1.5, -2.5, 3.5, 2.5]
+    courtyard: [-1.75, -2.75, 3.75, 2.75]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Capacitor_THT.pretty/CP_Radial_D5.0mm_P2.00mm.kicad_mod]
+  can-8:
+    name: Round can, 8 mm wide, 3.5 mm between the holes
+    row: [2, 3.5, x]
+    pad: [1.6, 1.6]
+    drill: 0.8
+    outline: round
+    body: [-2.25, -4, 5.75, 4]
+    courtyard: [-2.5, -4.25, 6, 4.25]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Capacitor_THT.pretty/CP_Radial_D8.0mm_P3.50mm.kicad_mod]
+  can-10:
+    name: Round can, 10 mm wide, 5 mm between the holes
+    row: [2, 5, x]
+    pad: [2, 2]
+    drill: 1.0
+    outline: round
+    body: [-2.5, -5, 7.5, 5]
+    courtyard: [-2.75, -5.25, 7.75, 5.25]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Capacitor_THT.pretty/CP_Radial_D10.0mm_P5.00mm.kicad_mod]
+  coil-12:
+    name: Round coil, 12 mm wide, 5 mm between the holes (Fastron 11P)
+    row: [2, 5, x]
+    pad: [2.6, 2.6]
+    drill: 1.3
+    outline: round
+    body: [-3.5, -6, 8.5, 6]
+    courtyard: [-3.75, -6.25, 8.75, 6.25]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Inductor_THT.pretty/L_Radial_D12.0mm_P5.00mm_Fastron_11P.kicad_mod]
+  led-5:
+    name: Round LED, 5 mm
+    row: [2, 2.54, x]
+    pad: [1.8, 1.8]
+    drill: 0.9
+    outline: round
+    body: [-1.63, -2.9, 4.17, 2.9]
+    lines: [[-0.96, -2.1, -0.96, 2.1]]
+    courtyard: [-1.94, -3.21, 4.49, 3.21]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/LED_THT.pretty/LED_D5.0mm.kicad_mod]
+  do-35:
+    name: Small glass diode DO-35, 7.62 mm between the holes
+    row: [2, 7.62, x]
+    pad: [1.6, 1.6]
+    drill: 0.8
+    body: [1.81, -1, 5.81, 1]
+    lines: [[2.41, -1, 2.41, 1]]
+    courtyard: [-1.05, -1.25, 8.67, 1.25]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Diode_THT.pretty/D_DO-35_SOD27_P7.62mm_Horizontal.kicad_mod]
+  do-41:
+    name: Diode DO-41, 10.16 mm between the holes
+    row: [2, 10.16, x]
+    pad: [2.2, 2.2]
+    drill: 1.1
+    body: [2.48, -1.35, 7.68, 1.35]
+    lines: [[3.26, -1.35, 3.26, 1.35]]
+    courtyard: [-1.35, -1.6, 11.51, 1.6]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Diode_THT.pretty/D_DO-41_SOD81_P10.16mm_Horizontal.kicad_mod]
+  do-201ad:
+    name: Large diode DO-201AD, 15.24 mm between the holes
+    row: [2, 15.24, x]
+    pad: [3.2, 3.2]
+    drill: 1.6
+    body: [2.87, -2.6, 12.37, 2.6]
+    lines: [[4.295, -2.6, 4.295, 2.6]]
+    courtyard: [-1.85, -2.85, 17.09, 2.85]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Diode_THT.pretty/D_DO-201AD_P15.24mm_Horizontal.kicad_mod]
+  to-92:
+    name: TO-92 with its legs spread to 2.54 mm, flat side at the bottom of the drawing
+    row: [3, 2.54, x]
+    pad: [1.5, 1.5]
+    drill: 0.8
+    body: [0.06, -2.48, 5.02, 1.75]
+    outline: flat
+    courtyard: [-1.01, -2.73, 6.09, 2.01]
+    sources: [https://raw.githubusercontent.com/KiCad/kicad-footprints/master/Package_TO_SOT_THT.pretty/TO-92_Inline_Wide.kicad_mod]
+  to-220:
+    name: TO-220, standing, metal tab at the top of the drawing
+    row: [3, 2.54, x]
+    pad: [1.905, 2]
+    drill: 1.1
+    body: [-2.46, -3.15, 7.54, 1.25]
+    lines: [[-2.46, -1.88, 7.54, -1.88]]
+    courtyard: [-2.71, -3.4, 7.79, 1.5]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_TO_SOT_THT.pretty/TO-220-3_Vertical.kicad_mod]
+  multiwatt-15:
+    name: Multiwatt15, standing, legs in two rows
+    pads: [1 0 0, 2 1.27 -5.08, 3 2.54 0, 4 3.81 -5.08, 5 5.08 0, 6 6.35 -5.08, 7 7.62 0, 8 8.89 -5.08, 9 10.16 0,
+           10 11.43 -5.08, 11 12.7 0, 12 13.97 -5.08, 13 15.24 0, 14 16.51 -5.08, 15 17.78 0]
+    pad: [1.8, 1.8]
+    drill: 1.0
+    body: [-1.21, -9.58, 18.99, -5.08]
+    lines: [[-1.21, -8.3, 18.99, -8.3]]
+    courtyard: [-1.46, -9.83, 19.24, 1.15]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_TO_SOT_THT.pretty/TO-220-15_P2.54x5.08mm_StaggerOdd_Lead4.58mm_Vertical.kicad_mod]
+  dip-16:
+    name: DIP-16, also for a socket
+    dual: [8, 2.54, 7.62]
+    pad: [1.6, 1.6]
+    drill: 0.8
+    body: [0.635, -1.27, 6.985, 19.05]
+    courtyard: [-1.06, -1.52, 8.67, 19.3]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_DIP.pretty/DIP-16_W7.62mm.kicad_mod]
+  sot-23:
+    name: SOT-23, on the surface
+    pads: [1 -0.9375 -0.95 1.475 0.6, 2 -0.9375 0.95 1.475 0.6, 3 0.9375 0 1.475 0.6]
+    body: [-0.65, -1.45, 0.65, 1.45]
+    courtyard: [-1.93, -1.7, 1.93, 1.7]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_TO_SOT_SMD.pretty/SOT-23.kicad_mod]
+  sot-23-8:
+    name: SOT-23-8, on the surface
+    pads: [1 -1.1375 -0.975, 2 -1.1375 -0.325, 3 -1.1375 0.325, 4 -1.1375 0.975,
+           5 1.1375 0.975, 6 1.1375 0.325, 7 1.1375 -0.325, 8 1.1375 -0.975]
+    pad: [1.325, 0.4]
+    body: [-0.8, -1.45, 0.8, 1.45]
+    courtyard: [-2.05, -1.7, 2.05, 1.7]
+    notes: ["Pads are 0.4 mm wide instead of the source's 0.5 mm, to keep 0.2 mm or more between them."]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_TO_SOT_SMD.pretty/SOT-23-8.kicad_mod]
+  sot-223:
+    name: SOT-223, on the surface
+    pads: [1 -3.15 -2.3 2 1.5, 2 -3.15 0 2 1.5, 3 -3.15 2.3 2 1.5, 2 3.15 0 2 3.8]
+    body: [-1.85, -3.35, 1.85, 3.35]
+    courtyard: [-4.4, -3.6, 4.4, 3.6]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_TO_SOT_SMD.pretty/SOT-223-3_TabPin2.kicad_mod]
+  to-263-5:
+    name: TO-263-5, on the surface with a large cooling pad
+    pads: [1 -7.65 -3.4 4.6 1.1, 2 -7.65 -1.7 4.6 1.1, 3 -7.65 0 4.6 1.1, 4 -7.65 1.7 4.6 1.1,
+           5 -7.65 3.4 4.6 1.1, 3 1.5 0 9.4 10.8]
+    body: [-4.625, -5, 5.625, 5]
+    courtyard: [-10.2, -5.65, 6.45, 5.65]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_TO_SOT_SMD.pretty/TO-263-5_TabPin3.kicad_mod]
+  soic-8:
+    name: SOIC-8, on the surface
+    pads: [1 -2.475 -1.905, 2 -2.475 -0.635, 3 -2.475 0.635, 4 -2.475 1.905,
+           5 2.475 1.905, 6 2.475 0.635, 7 2.475 -0.635, 8 2.475 -1.905]
+    pad: [1.95, 0.6]
+    body: [-1.95, -2.45, 1.95, 2.45]
+    courtyard: [-3.7, -2.7, 3.7, 2.7]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_SO.pretty/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod]
+  hsop-8:
+    name: SO-8 with a cooling pad below, on the surface
+    pads: [1 -2.65 -1.905, 2 -2.65 -0.635, 3 -2.65 0.635, 4 -2.65 1.905,
+           5 2.65 1.905, 6 2.65 0.635, 7 2.65 -0.635, 8 2.65 -1.905, 9 0 0 2.41 3.1]
+    pad: [1.6, 0.6]
+    body: [-1.95, -2.45, 1.95, 2.45]
+    courtyard: [-3.7, -2.7, 3.7, 2.7]
+    notes: ["The cooling pad can't be soldered with an ordinary iron; use hot air or have it assembled."]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Package_SO.pretty/HSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.41x3.1mm.kicad_mod]
+  button-6:
+    name: Push button, 6 x 6 mm
+    pads: [1 0 0, 1 6.5 0, 2 0 4.5, 2 6.5 4.5]
+    pad: [2, 2]
+    drill: 1.1
+    body: [0.25, -0.75, 6.25, 5.25]
+    courtyard: [-1.5, -1.5, 8, 6]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Button_Switch_THT.pretty/SW_PUSH_6mm.kicad_mod]
+  trimmer-3296w:
+    name: Trimmer Bourns 3296W, turned with a screwdriver from above
+    pads: [1 0 0, 2 -2.54 0, 3 -5.08 0]
+    pad: [1.44, 1.44]
+    drill: 0.8
+    body: [-7.305, -2.41, 2.225, 2.42]
+    courtyard: [-7.56, -2.66, 2.48, 2.67]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Potentiometer_THT.pretty/Potentiometer_Bourns_3296W_Vertical.kicad_mod]
+
+  # --- Modules on 2.54 mm pin headers. Pads and holes are those of an ordinary pin header.
+  module-nano:
+    name: Two 15-pin headers for an Arduino Nano
+    dual: [15, 2.54, 15.24]
+    pad: &hp [1.7, 1.7]
+    drill: 1.0
+    body: [-1.27, -3.81, 16.51, 39.37]
+    courtyard: [-1.53, -4.06, 16.75, 42.16]
+    texts: [7.62 37.5 USB]
+    sources:
+      - https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf
+      - https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Module.pretty/Arduino_Nano.kicad_mod
+      - &header https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Connector_PinHeader_2.54mm.pretty/PinHeader_1x04_P2.54mm_Vertical.kicad_mod
+  module-uno:
+    name: Headers of a shield that sits on top of an Arduino Uno
+    pads: [1 0 0, 2 0 2.54, 3 0 5.08, 4 0 7.62, 5 0 10.16, 6 0 12.7, 7 0 15.24, 8 0 17.78, 9 0 22.86, 10 0 25.4,
+           11 0 27.94, 12 0 30.48, 13 0 33.02, 14 0 35.56, 15 48.26 35.56, 16 48.26 33.02, 17 48.26 30.48,
+           18 48.26 27.94, 19 48.26 25.4, 20 48.26 22.86, 21 48.26 20.32, 22 48.26 17.78, 23 48.26 13.72,
+           24 48.26 11.18, 25 48.26 8.64, 26 48.26 6.1, 27 48.26 3.56, 28 48.26 1.02, 29 48.26 -1.52,
+           30 48.26 -4.06, 31 48.26 -6.6, 32 48.26 -9.14]
+    pad: *hp
+    drill: 1.0
+    body: [-1.27, -10.41, 49.53, 36.83]
+    courtyards: [[-1.77, -1.77, 1.77, 37.33], [46.49, -10.91, 50.03, 37.33]]
+    texts: [24.13 -8.5 USB END]
+    notes:
+      - "The headers point down from the bottom of your board into the Uno below it. Other parts may stand between them; keep the Uno's USB socket and power socket clear."
+      - "KiCad's own Arduino_UNO_R3 footprint is the mirror image, for an Uno lying upside down. This one follows the TOP VIEW in Arduino's pinout; hole distances are KiCad's."
+    sources:
+      - https://docs.arduino.cc/resources/pinouts/A000066-full-pinout.pdf
+      - https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Module.pretty/Arduino_UNO_R3.kicad_mod
+      - *header
+  module-pico:
+    name: Two 20-pin headers for a Raspberry Pi Pico
+    dual: [20, 2.54, 17.78]
+    pad: *hp
+    drill: 1.0
+    body: [-1.61, -2.67, 19.39, 49.63]
+    courtyard: [-2.65, -3.17, 20.43, 50.68]
+    texts: [8.89 1 USB]
+    sources:
+      - https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Module.pretty/RaspberryPi_Pico_Common_THT.kicad_mod
+      - https://gitlab.com/kicad/libraries/kicad-symbols/-/raw/master/MCU_Module.kicad_symdir/RaspberryPi_Pico.kicad_sym
+      - *header
+  module-esp32-devkitc:
+    name: Two 19-pin headers for an ESP32-DevKitC V4
+    dual: [19, 2.54, 25.4]
+    pad: *hp
+    drill: 1.0
+    body: [-1.27, -1.27, 26.67, 46.99]
+    courtyard: [-1.77, -1.77, 27.17, 47.49]
+    texts: [12.7 45 USB END]
+    notes: ["The board is longer than its headers: the antenna sticks out at the end of pin 3V3 and the USB socket at the other. The source doesn't give by how much, so keep both ends free."]
+    sources:
+      - https://raw.githubusercontent.com/espressif/kicad-libraries/main/footprints/Espressif.pretty/ESP32-DevKitC.kicad_mod
+      - https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32/esp32-devkitc/user_guide.html
+      - *header
+  module-stepstick:
+    name: Two 8-pin headers for a stepper driver module, 15.2 x 20.3 mm
+    dual: [8, 2.54, 12.7]
+    pad: *hp
+    drill: 1.0
+    body: [-1.27, -1.27, 13.97, 19.05]
+    courtyard: [-1.77, -1.77, 14.47, 19.55]
+    sources:
+      - https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/Module.pretty/Pololu_Breakout-16_15.2x20.3mm.kicad_mod
+      - *header
+  module-drv8833:
+    name: Two 8-pin headers for the DRV8833 carrier, 12.7 x 20.3 mm
+    dual: [8, 2.54, 10.16]
+    pad: *hp
+    drill: 1.0
+    body: [-1.27, -1.27, 11.43, 19.05]
+    courtyard: [-1.77, -1.77, 11.93, 19.55]
+    sources:
+      - https://www.pololu.com/file/0J1615/drv8833-dual-motor-driver-carrier-dimensions.pdf
+      - *header
+
+  # --- For wires that leave the board. `count` pads, one per wire, with the names of the pins next to them.
+  terminal:
+    name: Screw terminal, 5.08 mm between the wires
+    wires: 5.08
+    pad: [2.6, 2.6]
+    drill: 1.3
+    body: [-2.54, -5.2, 2.54, 4.6]
+    courtyard: [-3.04, -5.71, 3.05, 5.1]
+    notes: ["Dimensions are those of the Phoenix MKDS 1,5 series, read for the 2-way block. Compare the block you buy."]
+    sources: [https://gitlab.com/kicad/libraries/kicad-footprints/-/raw/master/TerminalBlock_Phoenix.pretty/TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal.kicad_mod]
+  header:
+    name: Pin header, 2.54 mm between the pins
+    wires: 2.54
+    pad: *hp
+    drill: 1.0
+    body: [-1.27, -1.27, 1.27, 1.27]
+    courtyard: [-1.77, -1.77, 1.77, 1.77]
+    sources: [*header]
+
+# `use`: shapes that fit, best for beginners first. `pins`: "<pad>": <pin>; `number` means that the pads are the
+# numbers in the parts library. `wires`: the part isn't on the board, so it gets a terminal or header with its pins
+# in this order. `marks`: pads whose pin name or sign is printed next to them.
+parts:
+  resistor-generic: {use: [axial-10.16, chip-0805, chip-0603], pins: &same {"1": "1", "2": "2"}}
+  capacitor-ceramic-generic: {use: [disc-5.0, chip-0805, chip-0603], pins: *same}
+  capacitor-electrolytic-generic:
+    use: [can-8, can-5, can-10]
+    pins: {"1": +, "2": "-"}
+    marks: {"1": +}
+    notes: ["The size of electrolytic capacitors differs. Forge guesses it from the capacitance; compare it with yours."]
+  inductor-generic:
+    use: [coil-12]
+    pins: *same
+    notes: ["Coils differ much in size. Compare the holes with the coil you buy, or connect it with a screw terminal."]
+  potentiometer-generic: {use: [trimmer-3296w, terminal, header], pins: {"1": "1", "2": W, "3": "2"}}
+
+  2n7000: {use: [to-92], pins: number}
+  2n3904: {use: [to-92], pins: number}
+  irlz44n: {use: [to-220], pins: number}
+  ao3400a: {use: [sot-23], pins: number}
+  1n4007: {use: [do-41], pins: &diode {"1": K, "2": A}, marks: &k1 {"1": K}}
+  1n5819: {use: [do-41], pins: *diode, marks: *k1}
+  1n5822: {use: [do-201ad], pins: *diode, marks: *k1}
+  1n4148: {use: [do-35], pins: *diode, marks: *k1}
+  kingbright-wp7113id: {use: [led-5], pins: *diode, marks: *k1}
+
+  lm2596s-5.0: {use: [to-263-5], pins: number}
+  lm2596s-adj: {use: [to-263-5], pins: number}
+  ams1117-3.3: {use: [sot-223], pins: number}
+  ams1117-5.0: {use: [sot-223], pins: number}
+  l298n: {use: [multiwatt-15], pins: number}
+  uln2003a: {use: [dip-16], pins: number, notes: ["For the ULN2003AN, the version in a DIP housing."]}
+  drv8871:
+    use: [hsop-8]
+    pins: {"1": GND, "2": IN2, "3": IN1, "4": ILIM, "5": VM, "6": OUT1, "7": PGND, "8": OUT2, "9": PGND}
+  drv5023bi: {use: [sot-23], pins: number}
+  as5600: {use: [soic-8], pins: number}
+  ina219: {use: [sot-23-8], pins: number}
+
+  arduino-nano:
+    use: [module-nano]
+    pins: {"1": D1, "2": D0, "3": RESET, "4": GND, "5": D2, "6": D3, "7": D4, "8": D5, "9": D6, "10": D7, "11": D8,
+           "12": D9, "13": D10, "14": D11, "15": D12, "16": D13, "17": 3V3, "18": null, "19": A0, "20": A1, "21": A2,
+           "22": A3, "23": A4, "24": A5, "25": A6, "26": A7, "27": 5V, "28": RESET, "29": GND, "30": VIN}
+    marks: {"1": D1, "15": D12, "16": D13, "30": VIN}
+  arduino-uno-r3:
+    use: [module-uno]
+    pins: {"1": null, "2": IOREF, "3": RESET, "4": 3V3, "5": 5V, "6": GND, "7": GND, "8": VIN, "9": A0, "10": A1,
+           "11": A2, "12": A3, "13": A4, "14": A5, "15": D0, "16": D1, "17": D2, "18": D3, "19": D4, "20": D5,
+           "21": D6, "22": D7, "23": D8, "24": D9, "25": D10, "26": D11, "27": D12, "28": D13, "29": GND, "30": AREF,
+           "31": A4, "32": A5}
+    marks: {"8": VIN, "14": A5, "15": D0, "32": SCL}
+  raspberry-pi-pico:
+    use: [module-pico]
+    pins: {"1": GP0, "2": GP1, "3": GND, "4": GP2, "5": GP3, "6": GP4, "7": GP5, "8": GND, "9": GP6, "10": GP7,
+           "11": GP8, "12": GP9, "13": GND, "14": GP10, "15": GP11, "16": GP12, "17": GP13, "18": GND, "19": GP14,
+           "20": GP15, "21": GP16, "22": GP17, "23": GND, "24": GP18, "25": GP19, "26": GP20, "27": GP21, "28": GND,
+           "29": GP22, "30": RUN, "31": GP26, "32": GP27, "33": AGND, "34": GP28, "35": ADC_VREF, "36": 3V3,
+           "37": 3V3_EN, "38": GND, "39": VSYS, "40": VBUS}
+    marks: {"1": GP0, "20": GP15, "21": GP16, "40": VBUS}
+  esp32-devkitc-32e:
+    use: [module-esp32-devkitc]
+    pins: {"1": 3V3, "2": EN, "3": VP, "4": VN, "5": IO34, "6": IO35, "7": IO32, "8": IO33, "9": IO25, "10": IO26,
+           "11": IO27, "12": IO14, "13": IO12, "14": GND, "15": IO13, "16": D2, "17": D3, "18": CMD, "19": 5V,
+           "20": CLK, "21": D0, "22": D1, "23": IO15, "24": IO2, "25": IO0, "26": IO4, "27": IO16, "28": IO17,
+           "29": IO5, "30": IO18, "31": IO19, "32": GND, "33": IO21, "34": RX, "35": TX, "36": IO22, "37": IO23,
+           "38": GND}
+    marks: {"1": 3V3, "19": 5V, "20": CLK, "38": GND}
+  pololu-a4988-carrier:
+    use: [module-stepstick]
+    pins: {"1": GND, "2": VDD, "3": 1B, "4": 1A, "5": 2A, "6": 2B, "7": GND, "8": VMOT, "9": ENABLE, "10": MS1,
+           "11": MS2, "12": MS3, "13": RESET, "14": SLEEP, "15": STEP, "16": DIR}
+    marks: {"8": VMOT, "16": DIR}
+    sources: [https://gitlab.com/kicad/libraries/kicad-symbols/-/raw/master/Driver_Motor.kicad_symdir/Pololu_Breakout_A4988.kicad_sym]
+  pololu-drv8825-carrier:
+    use: [module-stepstick]
+    pins: {"1": GND, "2": FAULT, "3": A2, "4": A1, "5": B1, "6": B2, "7": GND, "8": VMOT, "9": ENBL, "10": MODE0,
+           "11": MODE1, "12": MODE2, "13": RESET, "14": SLEEP, "15": STEP, "16": DIR}
+    marks: {"8": VMOT, "16": DIR}
+    sources: [https://gitlab.com/kicad/libraries/kicad-symbols/-/raw/master/Driver_Motor.kicad_symdir/Pololu_Breakout_DRV8825.kicad_sym]
+  tmc2209-stepstick:
+    use: [module-stepstick]
+    pins: {"1": GND, "2": VIO, "3": B2, "4": B1, "5": A1, "6": A2, "7": GND, "8": VM, "9": EN, "10": MS1, "11": MS2,
+           "12": PDN_UART, "13": PDN_UART, "14": null, "15": STEP, "16": DIR}
+    marks: {"8": VM, "16": DIR}
+    notes: ["This is the pin order of the BIGTREETECH TMC2209 V1.2. Modules of other makers can differ, mostly in the UART and MS pins; compare yours."]
+    sources: [https://www.mikrocontroller.net/attachment/558584/TMC2209-V1.2-manual.pdf]
+  pololu-drv8833-carrier:
+    use: [module-drv8833]
+    pins: {"1": GND, "2": VMM, "3": BIN1, "4": BIN2, "5": AIN2, "6": AIN1, "7": SLP, "8": FLT, "9": BISEN, "10": AISEN,
+           "11": AOUT1, "12": AOUT2, "13": BOUT2, "14": BOUT1, "15": VIN, "16": GND}
+    marks: {"8": FLT, "15": VIN}
+
+  pushbutton-generic: {use: [button-6, terminal, header], pins: *same, notes: ["For the common 6 x 6 mm button with four legs."]}
+  screw-terminal-2-generic: {wires: ["1", "2"]}
+  omron-ss-5gl: {wires: [COM, NO, NC]}
+  meanwell-gst60a12: {wires: &supply [V+, V-]}
+  meanwell-gst25a05: {wires: *supply}
+  meanwell-lrs-50-12: {wires: *supply, notes: &mains ["Only the low-voltage output goes to this board. Never bring the mains wires near it."]}
+  meanwell-lrs-50-24: {wires: *supply, notes: *mains}
+  usb-c-5v-supply: {wires: *supply}
+  generic-dc-source: {wires: *supply}
+  stepperonline-17hs19-2004s1: {wires: &stepper [A+, A-, B+, B-]}
+  pololu-1200: {wires: *stepper}
+  pololu-1474: {wires: *stepper}
+  pololu-1209: {wires: *stepper}
+  28byj-48-5v: {wires: [COM, A, B, C, D], notes: ["The motor's own plug has another shape and order. Connect its wires by their names."]}
+  pololu-1101: {wires: &dc [M1, M2]}
+  pololu-998: {wires: *dc}
+  pololu-994: {wires: *dc}
+  towerpro-mg996r: &servo
+    use: [header, terminal]
+    wires: [SIG, VCC, GND]
+    notes: ["A servo plug fits on this header with the plus wire in the middle. Put the signal wire (orange, white or yellow) at SIG; turned around it won't work."]
+    sources: [https://pololu.com/blog/13/gettin-all-up-in-your-servos]
+  towerpro-sg90: *servo
+  robotis-xl430-w250-t: {wires: [GND, VDD, DATA]}
+  iflight-gm4108h-120t: {wires: [U, V, W]}
+  actuonix-l16-100-63-12-p: {wires: [POT-, POTW, M+, M-, POT+]}
