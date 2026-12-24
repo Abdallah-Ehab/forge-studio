@@ -48,7 +48,14 @@ from forge_electronics.sketch import runnable
 from forge_parts import get_part
 from forge_parts.own import base_of
 from forge_physics.live import LiveJoints
-from pydantic import AwareDatetime, Field, FiniteFloat, NaiveDatetime
+from pydantic import (
+    AwareDatetime,
+    Field,
+    FiniteFloat,
+    NaiveDatetime,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from forge_tools.bench import Bench, BenchChange, BenchMoment, current_bench, describe_check
 from forge_tools.busparts import BusPart, Display, describe, seen, shown, strangers
@@ -216,6 +223,11 @@ class Links(Model):
     items: list[Link] = Field(default_factory=list)
     floor: Floor | None = None
 
+    @model_serializer(mode="wrap")
+    def _short(self, make: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """A machine without a floor is saved as it always was."""
+        return {k: v for k, v in make(self).items() if k != "floor" or v is not None}
+
 
 def load_links(store: ProjectStore) -> Links:
     path = store.resolve(*FILE)
@@ -223,7 +235,7 @@ def load_links(store: ProjectStore) -> Links:
 
 
 def _save(store: ProjectStore, links: Links) -> None:
-    text = links.model_dump_json(indent=2, exclude={"floor"} if links.floor is None else None) + "\n"
+    text = links.model_dump_json(indent=2) + "\n"
     write_text_atomic(store.artifact_path(*FILE), text)
 
 

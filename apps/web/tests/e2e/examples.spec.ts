@@ -490,6 +490,7 @@ test.describe('live code', () => {
 
   test('a robot car follows a line', async ({ page }) => {
     test.setTimeout(170_000)
+    const read = page.waitForRequest(/tools\/machine_get$/, { timeout: 60_000 })
     await drive(page, /Robot car that follows/)
     await page.setViewportSize({ width: 1600, height: 950 })
     await expect(page.getByTestId('live-serial')).toContainText('following the line', { timeout: 30_000 })
@@ -500,6 +501,20 @@ test.describe('live code', () => {
     await page.getByRole('button', { name: 'Follow it' }).click()
     await expect(page.getByTestId('link-U3')).toHaveAttribute('data-pressed', 'true', { timeout: 30_000 })
     await page.screenshot({ path: 'test-results/example-line-follow.png' })
+    // A run that an agent asked for shows the car driving, too.
+    await page.getByRole('button', { name: 'Stop' }).click()
+    const asked = await read
+    const url = asked.url().replace('machine_get', 'machine_run')
+    const headers = await asked.allHeaders()
+    const answer = await page.evaluate(async ([to, sent]) => {
+      const kept = Object.fromEntries(Object.entries(sent).filter(([k]) => /^(content-type|authorization|x-)/.test(k)))
+      return (await fetch(to, { method: 'POST', headers: kept, body: JSON.stringify({ length: { value: 1.5, unit: 's' } }) })).status
+    }, [url, headers] as const)
+    expect(answer).toBe(200)
+    await page.getByRole('radio', { name: 'Recordings' }).click()
+    await expect(page.getByTestId('motion-pane')).toBeVisible({ timeout: 20_000 })
+    await page.waitForTimeout(1500)
+    await page.screenshot({ path: 'test-results/example-line-recorded.png' })
   })
 
   test('a joystick turns a camera, and its button centres it', async ({ page }) => {
