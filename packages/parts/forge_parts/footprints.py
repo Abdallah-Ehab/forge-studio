@@ -63,6 +63,16 @@ class Footprint(Model):
     verified: bool = Field(description="The dimensions and the pin order come from sources that were read")
 
 
+class RowModule(Model):
+    """A small board with one row of pins that pushes into a breadboard."""
+
+    pins: list[str] = Field(description="From left to right, seen from above with the row at `pins_at`")
+    size: tuple[float, float] = Field(description="Width along the row and depth, in mm")
+    pins_at: Literal["top", "bottom"]
+    sources: list[str]
+    note: str = ""
+
+
 @functools.cache
 def _data() -> dict[str, Any]:
     return yaml.load(_DATA.read_text(), Loader=_Loader)  # noqa: S506 - _Loader is a SafeLoader
@@ -76,6 +86,17 @@ def _entry(part_id: str) -> dict[str, Any] | None:
 
 def known_parts() -> list[str]:
     return list(_data()["parts"])
+
+
+def row_module(part_id: str) -> RowModule | None:
+    """How a small board with one row of pins sits on a breadboard, or None if the part isn't one."""
+    found = _data()["breadboard"]["modules"].get(part_id)
+    return RowModule(pins=[str(p) for p in _data()["parts"][part_id]["wires"]], **found) if found else None
+
+
+def beside_breadboard(part_id: str) -> str | None:
+    """Why a part stays next to a breadboard although its pins would fit, or None."""
+    return _data()["breadboard"]["beside"].get(part_id)
 
 
 def footprint_choices(part_id: str) -> list[str]:

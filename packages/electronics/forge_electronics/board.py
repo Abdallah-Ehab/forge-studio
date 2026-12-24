@@ -259,6 +259,15 @@ def _supply_load(
     return total if math.isfinite(total) else None
 
 
+def motor_amps(c: ComponentInstance) -> float | None:
+    """The largest current of a motor that its data gives. None for other parts too."""
+    part = get_part(c.component_id)
+    names = ("stall_current", "load_current", "rated_current", "running_current")
+    if part.category != "motor":
+        return None
+    return next((a for name in names if (a := quantity(c, part, name, "A"))), None)
+
+
 def net_needs(board: Board) -> dict[str, NetNeed]:
     """The current and width of every net. Estimates are worst cases from the parts' data, not
     measurements."""
@@ -290,8 +299,7 @@ def net_needs(board: Board) -> dict[str, NetNeed]:
         part = get_part(c.component_id)
         if part.category != "motor":
             continue
-        names = ("stall_current", "load_current", "rated_current", "running_current")
-        amps = next((a for name in names if (a := quantity(c, part, name, "A"))), None)
+        amps = motor_amps(c)
         for net in circuit.nets:
             pins = {p.pin for p in net.pins if p.ref == c.ref}
             if (

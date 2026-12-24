@@ -447,4 +447,26 @@ parts:
   adafruit-3013:
     use: [header]
     wires: [VIN, GND, SCL, SDA, BAT, 32K, SQW, RST]
-    notes: ["The order of the pins isn't confirmed. Compare the names on the board with those on your module."]
+    sources: [https://github.com/adafruit/Adafruit-DS3231-Precision-RTC-Breakout-PCB]
+
+# What a solderless breadboard needs to know besides the footprints.
+# `modules`: small boards with one row of pins, that push straight into the holes: their size in mm, and at which
+# edge the pins are when you look at them from above with the first pin of `wires` on the left.
+# `beside`: parts that stay next to the breadboard although their pins would fit, and why.
+breadboard:
+  modules:
+    adafruit-2652:
+      size: [17.78, 19.05]
+      pins_at: bottom
+      sources: [https://github.com/adafruit/Adafruit-BME280-Breakout-PCB]
+    adafruit-3013:
+      size: [22.86, 17.78]
+      pins_at: bottom
+      sources: [https://github.com/adafruit/Adafruit-DS3231-Precision-RTC-Breakout-PCB]
+    oled-ssd1306-128x64-generic:
+      size: [27, 27]
+      pins_at: top
+      sources: []
+      note: The size and the order of the pins differ between makers. Go by the names printed on your module.
+  beside:
+    led-matrix-max7219-8x8-generic: Its pins point sideways, so connect it with wires that have a socket at one end.
