@@ -1305,6 +1305,24 @@ def _frames(run_id: str, names: list[str], rows: Any) -> Iterator[SimFrameBatch]
         )
 
 
+def _moves(inp: "RunIn") -> list[dict[str, Any]]:
+    """Where somebody put boxes during a run, in m, so that the page can show it again."""
+    all_of = [(0.0, inp.before), *((m.at.m_as("s"), m.changes) for m in inp.moments)]
+    return [
+        {
+            "at": at,
+            "id": c.control.removeprefix(FLOOR)[:-2],
+            "axis": c.control[-1],
+            "to": float(c.value) / 1000,
+        }
+        for at, changes in all_of
+        for c in changes
+        if c.control.startswith(FLOOR)
+        and c.control.endswith((".x", ".y"))
+        and isinstance(c.value, int | float)
+    ]
+
+
 @tool(name="machine_run", title="Run the whole machine", read_only=True, destructive=False, long_running=True)
 def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     """Run the whole machine for a given time without anybody watching: the code of an Arduino Uno or Nano
@@ -1419,7 +1437,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     stands = _floor_out(machine.ground.floor, machine.ground) if machine.ground else None
     ctx.emit("sim.started", SimStarted(
         run_id=run.id, kind=run.kind, title=run.title, circuit=bench.circuit,
-        floor=stands.model_dump(mode="json") if stands else None,
+        floor=stands.model_dump(mode="json") | {"moves": _moves(inp)} if stands else None,
     ))  # fmt: skip
     for batch in _frames(run.id, [*engine.names, *channels], kept):
         ctx.emit("sim.frame_batch", batch)

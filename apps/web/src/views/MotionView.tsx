@@ -8,7 +8,7 @@ import { Transport } from '@/components/Transport'
 import { Empty, Icon, Segmented, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
 import { FloorScene, Track } from '@/components/FloorScene'
-import { floorBounds, pathBounds, placed } from '@/lib/floor'
+import { floorBounds, pathBounds, placed, placesAt, type RecordedFloor } from '@/lib/floor'
 import { assemblyBounds, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { shownFrom } from '@/lib/markers'
@@ -209,10 +209,20 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
     <Stage3D bounds={bounds} view={view} fitKey={fitKey} snug={!!floor} label={`Motion replay, ${r.run.title}`}>
       <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={tones} clip={null} fresh={none} place={place} />
       <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} />
-      {floor && <FloorScene out={floor} places={none} move={null} />}
+      {floor && <RecordedScene floor={floor} />}
       {frames.index.has('floor(x)') && <Track frames={frames} playback={motionPlayback} level={still.isEmpty() ? 0 : still.min.y} />}
     </Stage3D>
   )
+}
+
+/** The floor of a recording, with its boxes where they stood at the time that is shown. */
+function RecordedScene({ floor }: { floor: RecordedFloor }) {
+  const [places, setPlaces] = useState(() => placesAt(floor, motionPlayback.t))
+  useEffect(() => {
+    if (!floor.moves?.length) { setPlaces({}); return }
+    return motionPlayback.onTick((t) => { const now = placesAt(floor, t); setPlaces((old) => (JSON.stringify(old) === JSON.stringify(now) ? old : now)) })
+  }, [floor])
+  return <FloorScene out={floor} places={places} move={null} />
 }
 
 const G = 9.81

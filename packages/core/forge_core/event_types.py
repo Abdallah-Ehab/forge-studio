@@ -141,7 +141,9 @@ class SimStarted(Model):
     title: str = ""
     circuit: Circuit | None = Field(default=None, description="What is simulated, if it isn't the design")
     floor: dict[str, Any] | None = Field(
-        default=None, description="What a machine on wheels drives over, as machine_get gives it"
+        default=None,
+        description="What a machine on wheels drives over, as machine_get gives it. `moves`: "
+        "the boxes that somebody moved meanwhile",
     )
 
 

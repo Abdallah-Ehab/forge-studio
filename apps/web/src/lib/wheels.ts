@@ -1,7 +1,7 @@
 // Which joints of a machine are probably its wheels, what else stands on the floor, and where a sensor on it looks from.
 import { Box3, Quaternion, Vector3 } from 'three'
 import type { Assembly, Part, QuantityVec3, Transform } from '@/types/forge'
-import { partBox, toScene, transformMatrix } from './kinematics'
+import { metres, partBox, toScene, transformMatrix } from './kinematics'
 import { toBase } from './units'
 
 export interface Stand {
@@ -15,23 +15,46 @@ const ROUND = 0.12
 const LOOSE = 0.003 // m
 const NEAR = 0.02
 
+/** The radius of a part around an axle, from its own box: the box around the turned part would grow and shrink with the angle.
+ * `round`: both sizes across the axle agree. Null if the part lies askew to the axle. `_round` in driving.py does the same. */
+function around(part: Part | undefined, t: Transform, origin: Vector3, axis: Vector3): { radius: number; round: boolean } | null {
+  const own = partBox(part)
+  if (!own) return null
+  const back = transformMatrix(t).invert()
+  const at = origin.clone().applyMatrix4(back)
+  const way = axis.clone().transformDirection(back)
+  const along = (['x', 'y', 'z'] as const).find((k) => Math.abs(way[k]) > 0.9999)
+  if (!along) return null
+  const size = own.getSize(new Vector3())
+  const [a, b] = (['x', 'y', 'z'] as const).filter((k) => k !== along) as ['x' | 'y' | 'z', 'x' | 'y' | 'z']
+  const radius = Math.max(...[a, b].flatMap((k) => [Math.abs(own.min[k] - at[k]), Math.abs(own.max[k] - at[k])]))
+  return { radius, round: Math.abs(size[a] / size[b] - 1) < ROUND }
+}
+
 export function standOf(a: Assembly, parts: Record<string, Part>): Stand {
-  const box = new Map<string, Box3>()
-  for (const i of a.instances) { const b = partBox(parts[i.part_id]); if (b) box.set(i.id, b.applyMatrix4(transformMatrix(i.transform))) }
-  const lowest = Math.min(...[...box.values()].map((b) => b.min.y))
-  const wheels = a.joints.flatMap((j) => {
-    const b = j.child ? box.get(j.child) : undefined
+  const low = new Map<string, number>()
+  for (const i of a.instances) { const b = partBox(parts[i.part_id]); if (b) low.set(i.id, b.applyMatrix4(transformMatrix(i.transform)).min.y) }
+  const placed = new Map(a.instances.map((i) => [i.id, i]))
+  /** A part and what is fixed to it, such as a tyre. */
+  const group = (id: string, seen = new Set<string>()): Set<string> => {
+    if (!seen.has(id)) { seen.add(id); for (const j of a.joints) if (j.kind === 'fixed' && j.parent === id && j.child) group(j.child, seen) }
+    return seen
+  }
+  const found = a.joints.flatMap((j) => {
+    if (j.kind !== 'revolute' || !j.child || !low.has(j.child)) return []
     const axis = toScene(j.axis).normalize()
-    if (j.kind !== 'revolute' || !j.child || !b || Math.abs(axis.y) > FLAT) return []
-    const size = b.getSize(new Vector3())
-    // Seen along the axle, a wheel is as high as it is long.
-    const along = Math.abs(axis.x) > Math.abs(axis.z) ? size.z : size.x
-    const round = Math.abs(size.y / along - 1) < ROUND
-    return [{ joint: j.id, part: j.child, likely: round && !j.limits && b.min.y - lowest < LOOSE }]
+    if (Math.abs(axis.y) > FLAT) return []
+    const origin = metres(j.origin)
+    const shapes = [...group(j.child)].flatMap((id) => { const i = placed.get(id); const s = i && around(parts[i.part_id], i.transform, origin, axis); return s ? [{ id, ...s }] : [] })
+    const largest = shapes.reduce<(typeof shapes)[number] | null>((m, s) => (!m || s.radius > m.radius ? s : m), null)
+    if (largest?.round) for (const s of shapes) low.set(s.id, origin.y - s.radius)
+    return [{ j, part: j.child, round: largest?.round ?? false, bottom: largest ? origin.y - largest.radius : low.get(j.child)! }]
   })
-  const turning = new Set(wheels.map((w) => w.part))
-  const rests = [...box].filter(([id, b]) => !turning.has(id) && b.min.y - lowest < NEAR).sort((x, y) => x[1].min.y - y[1].min.y)
-    .map(([part, b]) => ({ part, likely: b.min.y - lowest < LOOSE }))
+  const lowest = Math.min(...low.values())
+  const wheels = found.map((f) => ({ joint: f.j.id, part: f.part, likely: f.round && !f.j.limits && f.bottom - lowest < LOOSE }))
+  const turning = new Set(found.flatMap((f) => [...group(f.part)]))
+  const rests = [...low].filter(([id, y]) => !turning.has(id) && y - lowest < NEAR).sort((x, y) => x[1] - y[1])
+    .map(([part, y]) => ({ part, likely: y - lowest < LOOSE }))
   return { wheels, rests }
 }
 

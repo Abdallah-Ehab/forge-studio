@@ -324,11 +324,14 @@ def test_nobody_loses_the_floor_of_somebody_else(car: Car) -> None:
 
 def test_a_recording_keeps_the_floor_it_was_made_on(car: Car) -> None:
     car.floor(boxes=[{"id": "crate", "x": mm(300), "y": mm(0), "width": mm(100), "depth": mm(200)}])
-    run = car.run(0.1)["run"]["id"]
+    put = [{"control": "floor:crate.x", "value": 450.0}, {"control": "floor:crate.y", "value": -80.0}]
+    run = car.run(0.1, moments=[{"at": {"value": 50, "unit": "ms"}, "changes": put}])["run"]["id"]
     car.floor()
     [event] = [e for e in car.store.events.of_type("sim.started") if e.data["run_id"] == run]
     kept = event.data["floor"]
     assert kept["works"] and [b["id"] for b in kept["floor"]["boxes"]] == ["crate"]
+    x, y = kept["moves"]
+    assert x == {"at": 0.05, "id": "crate", "axis": "x", "to": 0.45} and (y["axis"], y["to"]) == ("y", -0.08)
 
 
 def test_the_way_out_of_a_box() -> None:

@@ -466,7 +466,7 @@
         }
       ],
       "default": null,
-      "description": "What a machine on wheels drives over, as machine_get gives it",
+      "description": "What a machine on wheels drives over, as machine_get gives it. `moves`: the boxes that somebody moved meanwhile",
       "title": "Floor"
     },
     "kind": {

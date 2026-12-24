@@ -21,6 +21,22 @@ export interface Floor {
 export interface FloorOut {
   floor: Floor; works: boolean; wheels: { joint_id: string; diameter: Quantity }[]; outline: [number, number][]; level: Quantity; controls: string[]
 }
+/** A box that somebody moved during a recording: when, and where to along one axis, in m. */
+export interface Move { at: number; id: string; axis: 'x' | 'y'; to: number }
+/** What a recording keeps. Older ones have no moves. */
+export type RecordedFloor = FloorOut & { moves?: Move[] }
+
+/** Where the moved boxes stand at a time of a recording, in m. */
+export function placesAt(out: RecordedFloor, t: number): Record<string, [number, number]> {
+  const places: Record<string, [number, number]> = {}
+  for (const m of out.moves ?? []) {
+    const box = m.at <= t && out.floor.boxes.find((b) => b.id === m.id)
+    if (!box) continue
+    const at = (places[m.id] ??= [toBase(box.x), toBase(box.y)])
+    at[m.axis === 'x' ? 0 : 1] = m.to
+  }
+  return places
+}
 export const RESTART = 'floor:restart'
 const THICK = 0.01
 /** In metres: what no small machine does in one sample of 5 ms. Then somebody has put it back at the start. */

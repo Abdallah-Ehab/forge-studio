@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import type { FloorOut } from '@/lib/floor'
 import { humanize } from '@/lib/labels'
 import { angleTo, cornersOf, CORNERS, courseOf, doubts, floorWith, into, isIn, MOST, MOST_FAR, MOST_POINTS, nearest, newName, out, paper, resized, snap, trackOf, within, type Box, type Place, type Point, type Track } from '@/lib/track'
@@ -78,7 +79,15 @@ export function FloorPad({ given, revision, running, save, fresh, onClose }: {
     return { p: [(e.clientX - m.e) / m.a, -(e.clientY - m.f) / m.d], reach: 10 / m.a }
   }
   const hold = (grip: Held, saved = false) => { held.current = { grip, saved } }
+  // A number that somebody has just typed belongs to what is picked now. So the field is finished, and only then the click counts,
+  // with the drawing as it is after that.
+  const press = useRef<(e: PointerEvent) => void>(() => undefined)
   const down = (e: PointerEvent) => {
+    const field = document.activeElement
+    if (field instanceof HTMLInputElement && dialog.current?.contains(field)) flushSync(() => field.blur())
+    press.current(e)
+  }
+  press.current = (e) => {
     if (e.button !== 0 || state !== 'open') return
     e.currentTarget.setPointerCapture(e.pointerId)
     const { p, reach } = where(e)
@@ -180,12 +189,14 @@ export function FloorPad({ given, revision, running, save, fresh, onClose }: {
   }
   const after = async (mine: boolean) => {
     const now = await fresh()
-    if (!now?.floor) { setState('open'); setError('Somebody has taken the floor away. Close this and put the machine on a floor again.'); return }
+    if (!now) { setState('open'); setError('The floor couldn’t be read, so nothing was saved. Your drawing is still here. Try it again.'); return }
+    if (!now.floor) { setState('open'); setError('Somebody has taken the floor away. Close this and put the machine on a floor again.'); return }
     const next = { out: now.floor, revision: now.revision }
     setBase(next)
     if (mine) { await send(next); return }
     const theirs = trackOf(now.floor.floor)
-    change(theirs)
+    setTrack(theirs)
+    setPast([]) // with Undo, the old drawing would come back and be saved over theirs without a question
     setPicked(null)
     fit(theirs)
     setState('open')
@@ -234,13 +245,13 @@ export function FloorPad({ given, revision, running, save, fresh, onClose }: {
           <h2 className="text-base font-semibold">Edit the floor</h2>
           <div className="flex"><Segmented label="Tool" value={pen} onChange={choose} options={PENS} /></div>
           <p className="min-h-10 text-soft">{HELP[pen]}{(pen === 'line' || pen === 'wall') && !!stroke && ' Press Enter when it is finished.'}</p>
-          {line && <Card title="Line">
+          {line && picked && 'index' in picked && <Card key={`line-${picked.index}`} title="Line">
             <Num label="Width" value={line.width} least={5} most={200} set={(width) => change({ ...track, lines: swap(track.lines, picked!.kind === 'line' ? picked!.index : -1, { ...line, width }) })} />
             <Tick label="Smooth, without corners" on={line.smooth} set={(smooth) => change({ ...track, lines: track.lines.map((l) => (l === line ? { ...l, smooth } : l)) })} />
             <Tick label="Closed, like a race track" on={line.closed} set={(closed) => change({ ...track, lines: track.lines.map((l) => (l === line ? { ...l, closed } : l)) })} />
           </Card>}
-          {wall && <Card title={humanize(wall.id)}><Num label="Height" value={wall.height} least={10} most={2000} set={(height) => change({ ...track, walls: track.walls.map((w) => (w === wall ? { ...w, height } : w)) })} /></Card>}
-          {box && <Card title={humanize(box.id)}>
+          {wall && <Card key={wall.id} title={humanize(wall.id)}><Num label="Height" value={wall.height} least={10} most={2000} set={(height) => change({ ...track, walls: track.walls.map((w) => (w === wall ? { ...w, height } : w)) })} /></Card>}
+          {box && <Card key={box.id} title={humanize(box.id)}>
             <Num label="Width" value={box.width} least={10} most={5000} set={(width) => setBox({ ...box, width })} />
             <Num label="Depth" value={box.depth} least={10} most={5000} set={(depth) => setBox({ ...box, depth })} />
             <Num label="Height" value={box.height} least={10} most={2000} set={(height) => setBox({ ...box, height })} />

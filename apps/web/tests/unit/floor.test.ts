@@ -1,7 +1,7 @@
 import { Box3, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { snugDistance } from '@/components/Scene3D'
-import { driven, floorBounds, linesOf, Odometer, onFloor, placed, speedAt, wallsOf, type Floor } from '@/lib/floor'
+import { driven, floorBounds, linesOf, Odometer, onFloor, placed, placesAt, speedAt, wallsOf, type Floor } from '@/lib/floor'
 import { encodeFrames, RunFrames } from '@/lib/frames'
 import { Kinematics } from '@/lib/kinematics'
 import { mockAssembly } from '@/mocks/parts'
@@ -22,6 +22,14 @@ function drive(rows: number[][]): RunFrames {
   return run
 }
 const near = (v: Vector3, x: number, y: number, z: number) => { expect(v.x).toBeCloseTo(x, 5); expect(v.y).toBeCloseTo(y, 5); expect(v.z).toBeCloseTo(z, 5) }
+
+it('knows where a recording moved the boxes', () => {
+  const box = { id: 'crate', x: mm(300), y: mm(-50), width: mm(100), depth: mm(100), height: mm(100), turned: deg(0) }
+  const out = { floor: { ...floor, boxes: [box] }, works: true, wheels: [], outline: [], level: mm(0), controls: [] }
+  expect(placesAt(out, 9)).toEqual({}) // a recording from before moves were kept
+  const moved = { ...out, moves: [{ at: 0.5, id: 'crate', axis: 'x' as const, to: 0.45 }, { at: 1, id: 'crate', axis: 'y' as const, to: 0.1 }, { at: 1, id: 'gone', axis: 'x' as const, to: 1 }] }
+  expect([0, 0.5, 2].map((t) => placesAt(moved, t))).toEqual([{}, { crate: [0.45, -0.05] }, { crate: [0.45, 0.1] }])
+})
 
 it('turns the machine from x towards y, which is into the scene', () => {
   // 50 mm in front of a machine that looks along y is 50 mm further along y.

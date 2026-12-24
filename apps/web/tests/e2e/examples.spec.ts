@@ -500,7 +500,7 @@ test.describe('live code', () => {
   })
 
   test.describe('two people', () => {
-    test.use({ allowErrors: [/status of 409/] }) // the floor that somebody else changed
+    test.use({ allowErrors: [/status of (409|500)/] }) // the floor that somebody else changed, and a server that fails
     test('a person draws a track, and the robot car follows it', async ({ page }) => {
       test.setTimeout(175_000)
       await page.setViewportSize({ width: 1600, height: 950 })
@@ -557,9 +557,17 @@ test.describe('live code', () => {
         return floor
       }, [asked.url(), headers] as const)
       expect(floor.lines).toHaveLength(1)
-      await pad.getByRole('button', { name: 'Save the floor' }).click()
+      const save = pad.getByRole('button', { name: 'Save the floor' })
+      await save.click()
       await expect(pad.getByRole('alert')).toContainText('has changed the floor since')
       await page.screenshot({ path: 'test-results/floor-conflict.png' })
+      // The server fails just then: nothing is said about somebody else, and the drawing stays.
+      await page.route(/tools\/machine_get$/, (r) => r.fulfill({ status: 500, json: { code: 'Internal', message: 'broken', details: {} } }))
+      await pad.getByRole('button', { name: 'Save mine over it' }).click()
+      await expect(pad.getByRole('alert')).toContainText('couldn’t be read, so nothing was saved')
+      await expect(pad.getByTestId('floor-box1')).toBeVisible()
+      await page.unroute(/tools\/machine_get$/)
+      await save.click()
       await pad.getByRole('button', { name: 'Save mine over it' }).click()
       await expect(pad).toHaveCount(0, { timeout: 20_000 })
 
@@ -623,6 +631,51 @@ test.describe('live code', () => {
     await page.keyboard.up('ArrowRight')
     await page.getByRole('button', { name: 'Start' }).click()
     await expect(side).toHaveValue('0.5', { timeout: 40_000 })
+  })
+
+  test.describe('the floor pad', () => {
+    test.use({ allowErrors: [/status of 409/] })
+    test('finishes a number before something else is picked, and never saves over theirs unasked', async ({ page }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize({ width: 1366, height: 768 })
+      const read = page.waitForRequest(/tools\/machine_get$/, { timeout: 60_000 })
+      await page.goto(BASE)
+      await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Car with a joystick/ }).click()
+      await page.getByRole('button', { name: 'Edit the floor…' }).click({ timeout: 60_000 })
+      const pad = page.getByRole('dialog', { name: 'Edit the floor' })
+      const width = pad.getByLabel('Width')
+      const [box1, box2] = [pad.getByTestId('floor-box1'), pad.getByTestId('floor-box2')]
+      await box1.click()
+      await width.fill('300')
+      await box2.click()
+      await expect(pad.getByRole('group', { name: 'Box2' })).toBeVisible()
+      await expect(width).toHaveValue('160')
+      await width.fill('220')
+      await box1.click()
+      await expect(width).toHaveValue('300')
+      // The same when the click places something new.
+      await width.fill('250')
+      await pad.getByRole('radio', { name: 'Box' }).click()
+      await pad.getByTestId('floor-sheet').click({ position: { x: 300, y: 80 } })
+      await expect(pad.getByRole('group', { name: 'Box3' })).toBeVisible()
+      await box1.click()
+      await expect(width).toHaveValue('250')
+
+      const asked = await read
+      await page.evaluate(async ([get, sent]) => {
+        const kept = Object.fromEntries(Object.entries(sent).filter(([k]) => /^(content-type|authorization|x-)/.test(k)))
+        const post = async (tool: string, body: unknown) => (await fetch(get.replace('machine_get', tool), { method: 'POST', headers: kept, body: JSON.stringify(body) })).json()
+        const now = await post('machine_get', {})
+        const { floor } = (now.floor ?? now.result.floor) as { floor: Record<string, unknown> }
+        await post('machine_floor', { floor: { ...floor, boxes: [] } })
+      }, [asked.url(), await asked.allHeaders()] as const)
+      await pad.getByRole('button', { name: 'Save the floor' }).click()
+      await pad.getByRole('button', { name: 'Show theirs' }).click()
+      await expect(box1).toHaveCount(0)
+      await expect(pad.getByRole('button', { name: 'Undo' })).toBeDisabled()
+      await page.keyboard.press('Control+z')
+      await expect(box1).toHaveCount(0)
+    })
   })
 
   test('a machine is put on a floor by hand', async ({ page }) => {

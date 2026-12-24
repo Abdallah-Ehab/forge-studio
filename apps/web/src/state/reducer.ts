@@ -1,4 +1,4 @@
-import type { FloorOut } from '@/lib/floor'
+import type { RecordedFloor } from '@/lib/floor'
 import type {
   Assembly, Circuit, Decision, ErrorInfo, EventPayloads, ForgeEvent, Gate, Interference, Part, PartVariants, Project, Proposal, Question,
   Requirement, SimRun, Spot, Stage,
@@ -29,7 +29,7 @@ export interface RunView {
   circuit: Circuit
   assembly: Assembly | null
   /** What a machine on wheels drove over. Old recordings don't have it. */
-  floor: FloorOut | null
+  floor: RecordedFloor | null
 }
 
 export interface StudioState {
@@ -123,7 +123,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
     }
     s.runs[run.id] = {
       run, message: old?.message ?? '', circuit: old?.circuit ?? circuit ?? s.circuit, assembly: old?.assembly ?? s.assembly,
-      floor: old?.floor ?? (floor as FloorOut | null | undefined) ?? null,
+      floor: old?.floor ?? (floor as RecordedFloor | null | undefined) ?? null,
       progress: run.status === 'running' ? (old?.progress ?? 0) : 1,
     }
   }
