@@ -162,6 +162,46 @@ test.describe('code', () => {
   }
 })
 
+  test('code: upload to a real board, step by step', async ({ page }) => {
+    const id = await newProject('Upload')
+    await agent.call('bench_open', { project_id: id })
+    await agent.call('bench_edit', { project_id: id, operations: [
+      { op: 'add', part_id: 'arduino-uno-r3', x: 0, y: 0 }, { op: 'add', part_id: 'resistor-generic', x: 20, y: 0, value: { value: 220, unit: 'ohm' } }, { op: 'connect', a: 'U1.D9', b: 'R1.1' },
+    ] })
+    // The tests have no Arduino on a cable, so its answers are made up here. Python tests upload to a pretend board.
+    const none = { port: '/dev/ttyUSB0', name: null, board: null }
+    let boards: object[] = []
+    const sent: { ref: string; port: string; revision: string }[] = []
+    await page.route('**/tools/firmware_ports', (r) => r.fulfill({ json: { boards } }))
+    await page.route('**/tools/firmware_upload', async (r) => {
+      sent.push(r.request().postDataJSON())
+      await new Promise((done) => setTimeout(done, 400))
+      await r.fulfill({ json: { port: '/dev/ttyACM0', message: 'The program is on the board at /dev/ttyACM0, and it runs now.' } })
+    })
+    await page.goto(`${BASE}/?project=${id}`)
+    await openTab(page, 'Code')
+    await page.getByRole('button', { name: 'Upload', exact: true }).click()
+    const panel = page.getByTestId('uploader')
+    await expect(panel).toContainText('No board found')
+    boards = [{ ...none, problem: 'Your user account may not use /dev/ttyUSB0 yet.' }, { port: '/dev/ttyACM0', name: 'Arduino Uno', board: 'arduino:avr:uno', problem: null }]
+    await panel.getByRole('button', { name: 'Look again' }).click()
+    await expect(panel.getByLabel('Board')).toHaveValue('/dev/ttyACM0') // the one that works comes first
+    await expect(panel).toContainText('This replaces the program on the board')
+    await page.screenshot({ path: 'test-results/code-upload.png' })
+    await panel.getByLabel('Board').selectOption('/dev/ttyUSB0')
+    await expect(panel.getByRole('alert')).toContainText('may not use')
+    const go = panel.getByRole('button', { name: 'Upload', exact: true })
+    await expect(go).toBeDisabled()
+    await panel.getByLabel('Board').selectOption('/dev/ttyACM0')
+    await go.click()
+    await expect(panel).toContainText('it runs now')
+    const { boards: [code] } = (await agent.call('firmware_get', { project_id: id, ref: 'U1' })).data as { boards: { revision: string }[] }
+    expect(sent).toEqual([{ ref: 'U1', port: '/dev/ttyACM0', revision: code!.revision }]) // the starter was saved first
+    await page.getByRole('textbox', { name: 'Code of U1' }).press('Control+End')
+    await page.keyboard.type('// new')
+    await expect(panel).not.toContainText('it runs now') // the board has the older code
+  })
+
   test('code: a display and a sensor answer, and Serial gets text', async ({ page }) => {
     const id = await newProject('Weather')
     await agent.call('bench_open', { project_id: id })

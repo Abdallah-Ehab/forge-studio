@@ -45,6 +45,7 @@ TOOL_MODULES = (
     "spots",
     "examples",
     "firmware",
+    "upload",
     "livecode",
     "machine",
     "busparts",

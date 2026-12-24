@@ -18,6 +18,9 @@ export interface CodeCheck {
   program_used: number | null; program_max: number | null; memory_used: number | null; memory_max: number | null
 }
 
+/** A real board on a USB cable, from `firmware_ports`. `problem` says why it can't be used yet. */
+export interface ConnectedBoard { port: string; name: string | null; board: string | null; problem: string | null }
+
 /** What `firmware_run` returns. */
 export interface CodeRun {
   run: { id: string }; serial: string; seconds: number; settled: boolean; notes: string[]
@@ -48,6 +51,9 @@ export class CodeFile {
     this.revision = board.revision
     this.state = { kind: board.code === null ? 'new' : 'saved' }
   }
+
+  /** The revision of what is in the project. */
+  get saved(): string | null { return this.revision }
 
   private set(state: SaveState): void { this.state = state; this.onChange() }
 
