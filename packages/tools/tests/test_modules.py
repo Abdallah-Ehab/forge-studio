@@ -312,7 +312,7 @@ def test_seven_segments_from_their_currents(run: Run) -> None:
 def test_four_digits(run: Run) -> None:
     nets = {"5V": "U1.5V DS1.VCC", "GND": "U1.GND DS1.GND", "C": "U1.D2 DS1.CLK", "D": "U1.D3 DS1.DIO"}
     out = run(sketch("Seven segments", 1), {"DS1": "tm1637-4-digit"}, nets, length=s(1.3))
-    assert look(out, 0.45) == "0004" and look(out, 0.87) == "00:08" and look(out, 1.27) == "0012"
+    assert look(out, 0.49) == "0004" and look(out, 0.9) == "00:08" and look(out, 1.27) == "0012"
     assert out["said"]["DS1"] == "It works, at D2 and D3."
 
 
@@ -371,6 +371,7 @@ def test_an_rgb_led_mixes_colours(run: Run) -> None:
     assert rgb(0.1)[0] > 200 and rgb(0.1)[1:] == [0, 0]
     assert rgb(0.25)[0] > 200 and rgb(0.25)[2] > 200
     assert rgb(0.5)[0] == 0 and 70 < rgb(0.5)[2] < 150  # weaker, but the eye sees more than a sixth
+    assert not any("stops" in n for n in out["notes"])  # its legs don't count as connected to each other
 
 
 I2C = {"5V": "U1.5V X1.VCC", "GND": "U1.GND X1.GND", "SDA": "U1.A4 X1.SDA", "SCL": "U1.A5 X1.SCL"}

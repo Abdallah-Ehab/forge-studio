@@ -34,10 +34,11 @@ from forge_core.schemas import Circuit, ImageRef, Model, Net, ParamValue, Ref, S
 from forge_core.units import Duration, Quantity
 from forge_electronics.bench import PinSetting
 from forge_electronics.circuit import find_component, param
-from forge_electronics.devices import Attached, attached, loud_pins, quiet_pins
+from forge_electronics.devices import SEEN, Attached, attached, loud_pins, quiet_pins
 from forge_electronics.netlist import MIN_GAP_S
 from forge_electronics.simulation import Waveforms
 from forge_parts import get_part
+from forge_parts.own import base_of
 from pydantic import AwareDatetime, Field, NaiveDatetime
 
 from forge_tools.arduino import build_sketch
@@ -362,10 +363,14 @@ def linked_pins(circuit: Circuit, board: Board, parts: list[Attached]) -> set[in
     pins of parts on a bus."""
     left_out = {board.ref, *(p.ref for p in parts)}
     kinds = {(c.ref, p.id): p.kind for c in circuit.components for p in c.pins}
+    fixed = {n.name for n in circuit.nets if n.kind in ("ground", "power") or _is_supply(circuit, n)}
+    # Each light in one of these is on its own when the leg they share is at ground or a supply.
+    lights = {c.ref for c in circuit.components if base_of(c.component_id) in SEEN}
+    left_out |= {p.ref for n in circuit.nets if n.name in fixed for p in n.pins if p.ref in lights}
     into: dict[str, set[Ref]] = {}
     out_of: dict[Ref, set[str]] = {}
     for net in circuit.nets:
-        if net.kind in ("ground", "power") or _is_supply(circuit, net):
+        if net.name in fixed:
             continue
         for p in net.pins:
             if p.ref in left_out:
