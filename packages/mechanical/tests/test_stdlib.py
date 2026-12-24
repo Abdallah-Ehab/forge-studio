@@ -54,7 +54,7 @@ def overlap(a, b) -> float:
 @pytest.mark.parametrize("name", sorted(GENERATORS))
 def test_defaults_build_one_valid_solid(name: str):
     part = GENERATORS[name].fn()
-    assert len(part.solids()) == 1
+    assert len(part.solids()) == (5 if name == "letters" else 1)
     assert part.is_valid
     assert part.volume > 0
     assert GENERATORS[name].description

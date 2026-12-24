@@ -267,6 +267,27 @@ def hook(width: Mm = 20, height: Mm = 60, reach: Mm = 30, thickness: Mm = 6, hol
     return as_part(body)
 
 
+def _checked(text: str) -> str:
+    if not text.strip() or len(text) > 60:
+        raise ValueError("write 1 to 60 letters")
+    if missing := _missing(text):
+        raise ValueError(f"there are no letters for {missing}, only Latin ones, digits and common signs")
+    return text.strip()
+
+
+@generator("Letters", "everyday")
+def letters(text: str = "Forge", size: Mm = 8, height: Mm = 2) -> Part:
+    """Separate letters, without a plate, to join to another part or to cut out of it. The size is that of a
+    capital H. cad_write_on_part puts them on a face. Latin letters, digits and common signs only."""
+    positive(height=height)
+    if not 2 <= size <= 200:
+        raise ValueError("the size goes from 2 to 200 mm")
+    flat = _letters(_checked(text))
+    flat = flat.scale(size / _letters("H").bounding_box().size.Y)
+    middle = flat.bounding_box().center()
+    return solid(extrude(flat.moved(Location((-middle.X, -middle.Y, 0))), amount=height))
+
+
 @generator("Name plate", "everyday")
 def name_plate(
     text: str = "Forge",
@@ -279,19 +300,16 @@ def name_plate(
     """Plate with raised letters that fill it as well as they can. A hole_diameter above 0 adds a hole at the
     left for a key ring or a screw. Latin letters, digits and common signs only."""
     positive(length=length, width=width, thickness=thickness, letter_height=letter_height)
-    if not text.strip() or len(text) > 60:
-        raise ValueError("write 1 to 60 letters")
+    text = _checked(text)
     edge = min(3.0, width * 0.12)
     room = hole_diameter + 2 * edge if hole_diameter else 0
     space_x, space_y = length - 2 * edge - room, width - 2 * edge
     if min(space_x, space_y) < 4 or hole_diameter > width - 2 * edge:
         raise ValueError("there is no room for letters")
-    if missing := _missing(text):
-        raise ValueError(f"there are no letters for {missing}, only Latin ones, digits and common signs")
-    letters = _letters(text.strip())
-    box = letters.bounding_box()
+    flat = _letters(text)
+    box = flat.bounding_box()
     factor = min(space_x / box.size.X, space_y / box.size.Y)
-    placed = letters.scale(factor)  # before moving, because it scales around the place of the text
+    placed = flat.scale(factor)  # before moving, because it scales around the place of the text
     middle = placed.bounding_box().center()
     placed = placed.moved(Location((-middle.X, -middle.Y, 0)))
     raised = extrude(placed, amount=letter_height + 0.2)

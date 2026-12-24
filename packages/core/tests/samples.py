@@ -97,6 +97,8 @@ def build() -> dict[str, Any]:
         choice, question, s.Answer(text="neither"), printer, plastic, printing, plan,
         s.PartHole(fastening="lid", diameter=q(3, "mm"), start=mm, end=mm),
         s.PartSnap(fastening="lid", add=True, outline=[mm, mm, mm], sweep=mm),
+        s.EdgeWork(which="top", size=q(2, "mm")),
+        s.Combined(way="cut", first="plate", second="pen", place=transform, gap=q(0, "mm"), kept=False),
         s.Piece(of="arm", number=1, count=2, axis="x", high=q(10, "mm")),
         s.Spot(part_id="p", part_name="P", kind="flat", description="flat face", point=mm, normal=[0, 0, 1]),
          s.Circuit(components=[instance], nets=[net], rails=[rail], subcircuits=[sub]),
