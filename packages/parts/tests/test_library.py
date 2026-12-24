@@ -68,8 +68,8 @@ def test_search_words_category_and_max() -> None:
 
 
 def test_parts_without_the_parameter_do_not_match() -> None:
-    found = search_parts("servo", constraints=[ParamConstraint(name="stall_current", max=q("5 A"))])
-    assert ids(found) == {"towerpro-mg996r", "robotis-xl430-w250-t"}  # not the SG90
+    found = search_parts("servo", constraints=[ParamConstraint(name="torque_voltage", max=q("5 V"))])
+    assert ids(found) == {"towerpro-mg996r"}  # the other servos don't say
 
 
 def test_verified_first_and_only() -> None:

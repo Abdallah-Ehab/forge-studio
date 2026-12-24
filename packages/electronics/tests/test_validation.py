@@ -80,9 +80,9 @@ def test_power_over_budget_through_the_buck() -> None:
 
 def test_unknown_loads_are_reported_not_ignored() -> None:
     c = rc()
-    add_component(c, "towerpro-sg90", "M1")
+    add_component(c, "joystick-ky-023", "U2")
     add_component(c, "esp32-devkitc-32e", "U1")
-    wire(c, {"IN": "M1.VCC U1.5V", "GND": "M1.GND U1.GND", "SIG": "U1.IO25 M1.SIG"})
+    wire(c, {"IN": "U2.+5V U1.5V", "GND": "U2.GND U1.GND", "SIG": "U1.IO25 U2.SW"})
     assert {"unknown_load", "unverified_part"} <= codes(c, "warning")
 
 

@@ -307,12 +307,12 @@ def test_servo_current(run: Run) -> None:
     assert last(running, "I(M1.VCC)") == pytest.approx(0.9, rel=0.02)
     measured = servo("towerpro-sg90", running_current=q("0.2 A"), stall_current=q("0.7 A"))
     assert last(run(measured), "I(M1.VCC)") == pytest.approx(0.7 * 6 / 4.8, rel=0.02)
+    # Without a measurement, Forge takes the high end of what sources say.
+    assert last(run(servo("towerpro-sg90")), "I(M1.VCC)") == pytest.approx(0.75 * 6 / 4.8, rel=0.02)
 
 
 def test_parts_without_data_say_what_is_missing() -> None:
     op = Analysis(kind="op")
-    with pytest.raises(ValidationFailed, match="towerpro-sg90.*running_current"):
-        build_netlist(servo("towerpro-sg90"), op)
     c = build(
         {"PS1": supply("12 V"), "U1": ("tmc2209-stepstick", {})},
         {"VM": "PS1.V+ U1.VM", "GND": "PS1.V- U1.GND"},

@@ -206,15 +206,21 @@
     speed: !q 600 deg/s
     travel: !q 180 deg
     mass: !q 9 g
+    running_current: !q 0.25 A
+    stall_current: !q 0.75 A
     load_fraction: 1.0
   pins: [SIG input, VCC power_in, GND ground]
   spice: *servo
   verification: unverified
   datasheet_url: https://www.rcscomponents.kiev.ua/datasheets/SG90_Digital-info.pdf
-  source_urls: ["https://www.brain.rcast.u-tokyo.ac.jp/aad/wp-content/uploads/2024/12/SG90_a.pdf"]
+  source_urls:
+    - https://www.brain.rcast.u-tokyo.ac.jp/aad/wp-content/uploads/2024/12/SG90_a.pdf
+    - https://protosupplies.com/product/servo-motor-micro-sg90/
+    - https://www.yorku.ca/professor/drsmith/2026/06/03/microservotests/
   notes:
-    - "Unverified: no source gives running or stall current. Set running_current and stall_current on the instance (measure them) before simulating."
+    - "Unverified: the maker gives no currents, and sold servos differ a lot. Forge uses the high end: 0.25 A moving (Proto Supplies measured 0.1 to 0.25 A) and 0.75 A stalled (York University quotes 0.5 to 0.75 A from a data sheet of a generic SG90; Proto Supplies measured 0.36 A). Set running_current and stall_current on the instance if you measured yours."
     - "Sources disagree on torque: some list 1.2 kg*cm. Travel is from the second source."
+    - "load_fraction sets the simulated current: 0 is running unloaded, 1 (the default) is stalled, the worst case."
     - "Assumed: the servo is a current load proportional to supply voltage; its position loop isn't simulated."
 
 - id: pololu-1474
