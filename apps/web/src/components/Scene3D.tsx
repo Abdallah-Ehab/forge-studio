@@ -27,12 +27,37 @@ export function Stage3D({ children, bounds, view, fitKey, onMiss, label }: {
     <Canvas frameloop="demand" dpr={[1, 2]} camera={{ fov: 35, near: 0.005, far: 50 }} onPointerMissed={onMiss} aria-label={label} role="img"
       gl={{ antialias: true }} className="table-light" onCreated={({ gl }) => { gl.localClippingEnabled = true }}
       fallback={<p className="p-6">This browser can’t show 3D graphics. Turn on hardware acceleration and reload.</p>}>
+      <Camera />
       <Lights />
       <Table bounds={bounds} />
       <Rig bounds={bounds} view={view} fitKey={fitKey} />
       {children}
     </Canvas>
   )
+}
+
+/** Makes a picture of the 3D view that was opened last. */
+export const picture: { take: (() => Promise<Blob | null>) | null } = { take: null }
+
+function Camera() {
+  const { gl, scene, camera } = useThree()
+  useEffect(() => {
+    const take = () => {
+      gl.render(scene, camera) // the browser forgets the pixels after it has shown them
+      const from = gl.domElement
+      const to = document.createElement('canvas')
+      to.width = from.width
+      to.height = from.height
+      const paper = to.getContext('2d')!
+      paper.fillStyle = '#061018' // the view itself is see-through
+      paper.fillRect(0, 0, to.width, to.height)
+      paper.drawImage(from, 0, 0)
+      return new Promise<Blob | null>((done) => to.toBlob(done, 'image/png'))
+    }
+    picture.take = take
+    return () => { if (picture.take === take) picture.take = null }
+  }, [gl, scene, camera])
+  return null
 }
 
 /** The lit table under the work. One square is 20 mm, and every fifth line is stronger. */

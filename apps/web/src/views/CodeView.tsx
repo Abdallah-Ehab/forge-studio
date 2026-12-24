@@ -6,6 +6,7 @@ import { Divider, usePaneSize } from '@/components/Panes'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
 import { CodeFile, type BoardCode, type CodeCheck, type CodeProblem, type MissingLibrary } from '@/lib/code'
+import { saveFile } from '@/lib/save'
 import { useUi } from '@/state/ui'
 import { api, useStudio } from '@/state/studio'
 
@@ -88,11 +89,7 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
   }
   const download = async () => {
     await file.flush()
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([file.text], { type: 'text/plain' }))
-    link.download = `${board.ref}.ino`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    saveFile(`${board.ref}.ino`, new Blob([file.text], { type: 'text/plain' }))
   }
   return (
     <div className="flex h-full flex-col">

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { markerTime } from '@/lib/markers'
+import { saveFile, toCsv } from '@/lib/save'
 import { si } from '@/lib/units'
 import type { Playback } from '@/state/playback'
 import type { SimMarker } from '@/types/forge'
@@ -59,6 +60,8 @@ export function Transport({ playback, markers = [], jumpTo = markerTime }: { pla
         {playback.rate ? `1 s here is ${si(playback.rate, 's', 2)}` : ''}
       </span>
       <button className={`btn px-2 ${s.loop ? 'btn-on' : ''}`} aria-pressed={s.loop} aria-label="Repeat" onClick={() => playback.setLoop(!s.loop)}><Icon name="loop" /></button>
+      <button className="btn px-2" aria-label="Save the numbers as a table" title="Save the numbers as a table (CSV) for a spreadsheet" disabled={!playback.run}
+        onClick={() => { if (playback.run) saveFile('recording.csv', new Blob([toCsv(playback.run)], { type: 'text/csv' })) }}><Icon name="download" /></button>
     </div>
   )
 }

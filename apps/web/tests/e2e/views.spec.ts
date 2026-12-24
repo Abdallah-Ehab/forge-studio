@@ -1,3 +1,4 @@
+import { copyFileSync, readFileSync, statSync } from 'node:fs'
 import { expect, openCircuit, openTab, painted, test } from './helpers'
 
 const mock = (until: string, extra = '') => `/?mock=1&until=${until}${extra}`
@@ -27,6 +28,9 @@ test('circuit sim: playback, slow motion, scope and check badges', async ({ page
   await page.goto(mock('G2'))
   await openCircuit(page, 'Recordings')
   await expect(page.getByTestId('transport')).toHaveAttribute('data-run', 'spice-2')
+  const table = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save the numbers as a table' }).click()
+  expect(readFileSync(await (await table).path(), 'utf8')).toMatch(/^Time in s,.*V\(.*in V.*\n0,/)
   const time = page.getByTestId('time')
   const first = await time.textContent()
   await expect(time).not.toHaveText(first!)
@@ -88,6 +92,11 @@ test('3D model: parts, explode, section, dimensions and overlaps', async ({ page
   await expect(scene).toHaveAttribute('data-instances', '8')
   await expect.poll(() => painted(page, canvas)).toBeGreaterThan(0.1)
   const whole = await page.locator(canvas).screenshot()
+  const saved = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save a picture' }).click()
+  const file = await (await saved).path()
+  copyFileSync(file, 'test-results/model-saved.png')
+  expect(statSync(file).size).toBeGreaterThan(20_000) // an empty picture is much smaller
   await expect(page.getByTestId('overlaps')).toContainText('Pan yoke and Gear, 36 teeth overlap by 214 mm³')
   await expect(page.getByTestId('scene-label').filter({ hasText: 'Overlap 214 mm³' })).toBeVisible()
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Box3, Matrix4, Plane, Vector3, type Group } from 'three'
-import { Assembling, Dimensions, Instances, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
+import { Assembling, Dimensions, Instances, picture, SceneLabel, Stage3D, type Tone } from '@/components/Scene3D'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { AddShape, StartByHand, useByHand } from '@/components/ByHand'
 import { SpotCard } from '@/components/SpotCard'
@@ -11,6 +11,7 @@ import { assemblyBounds, assemblyOrder, coupled, explodeOffsets, fasteningPoints
 import { humanize } from '@/lib/labels'
 import type { Pointer } from '@/lib/spot'
 import { exaggeration, newtons, readResult } from '@/lib/strength'
+import { saveFile } from '@/lib/save'
 import { fmtQuantity, sig, toBase } from '@/lib/units'
 import { usePreviewed } from '@/lib/variants'
 import { api, useStudio } from '@/state/studio'
@@ -264,7 +265,8 @@ export default function CadView() {
           onClick={() => { if (setup) closeTest(); else { setPointing(false); mark(null); setSetup(emptySetup) } }}>Test strength</button>
         {byHand.open && canPoint && <button className={`btn ${adding ? 'btn-on' : ''}`} aria-pressed={adding} onClick={() => { closeTest(); setAdding(!adding) }}>Add a part…</button>}
         {!past && <UndoButton />}
-        <button className="btn ml-auto" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
+        <button className="btn ml-auto px-2" aria-label="Save a picture" title="Save a picture of the model" onClick={() => void picture.take?.().then((p) => { if (p) saveFile('model.png', p) })}><Icon name="camera" /></button>
+        <button className="btn" onClick={() => { stop(); setFitKey(fitKey + 1) }}><Icon name="fit" />Fit</button>
       </div>
       <div className="flex min-h-0 flex-1">
       <div className={`relative min-w-0 flex-1 ${(pointing || (setup && !tested)) && canPoint ? 'cursor-crosshair' : ''}`} onPointerDown={stop} onWheel={stop} data-testid="cad-scene" data-assembling={!!assembling} data-instances={assembly.instances.length}>
