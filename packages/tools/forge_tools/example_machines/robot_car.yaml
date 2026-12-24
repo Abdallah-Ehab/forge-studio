@@ -1,0 +1,162 @@
+# Tool calls that build the machine, in order. The floor is at z = 0 and the car looks along +X. Its axle is at x = 0,
+# z = 30 mm. The sizes of bought parts are typical ones; measure yours before you print.
+- cad_create_part:
+    part_id: plate
+    name: Chassis plate
+    material: pla
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          body = Pos(-19, 0, 1.5) * Box(162, 84, 3)
+          for x, y in ((-60, 24), (-60, -24), (-14, 20), (-14, -20), (38, 20), (38, -20)):
+              body -= Pos(x, y, 1.5) * Cylinder(1.6, 3)
+          return body - Pos(-19, 0, 1.5) * Box(16, 10, 3)  # for the wires
+- cad_create_part: &motor
+    part_id: motor_left
+    name: Gear motor, left
+    mass: {value: 10, unit: g}
+    component_id: pololu-994
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          # The shaft points along +Y and begins at the origin.
+          return Pos(0, -4.5, 0) * Box(12, 9, 10) + Pos(0, -16.5, 0) * Rot(90, 0, 0) * Cylinder(5, 15) + Pos(0, 4.5, 0) * Rot(90, 0, 0) * Cylinder(1.5, 9)
+- cad_create_part: {<<: *motor, part_id: motor_right, name: "Gear motor, right"}
+- cad_create_part:
+    part_id: wheel
+    name: Wheel with rubber tyre
+    mass: {value: 16, unit: g}
+    script: |
+      from build123d import Cylinder, Pos, Rot
+      def build():
+          body = Cylinder(30, 8) - Cylinder(1.5, 8)
+          for n in range(5):
+              body -= Rot(0, 0, 72 * n) * Pos(16, 0, 0) * Cylinder(6, 8)
+          return Rot(90, 0, 0) * body
+- cad_create_part:
+    part_id: caster
+    name: Ball caster
+    mass: {value: 12, unit: g}
+    script: |
+      from build123d import Cylinder, Pos, Sphere
+      def build():
+          return Pos(0, 0, 10) * Sphere(10) + Pos(0, 0, 23.5) * Cylinder(12, 23)
+- cad_create_part:
+    part_id: battery_motors
+    name: Battery holder 4 x AA
+    mass: {value: 107, unit: g}
+    component_id: battery-4xaa
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Box(57, 63, 15)
+          for x in (-21, -7, 7, 21):
+              body -= Pos(x, 0, -6) * Box(12, 52, 3)
+          return body
+- cad_create_part:
+    part_id: battery_board
+    name: 9 V battery
+    mass: {value: 46, unit: g}
+    component_id: battery-9v-block
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          return Box(17, 46, 26) + [Pos(0, 24, z) * Rot(90, 0, 0) * Cylinder(3, 2) for z in (-6, 6)]
+- cad_create_part:
+    part_id: board
+    name: Arduino Uno on spacers
+    mass: {value: 27, unit: g}
+    component_id: arduino-uno-r3
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          body = Pos(0, 0, 5.8) * Box(68.6, 53.4, 1.6)
+          body += Pos(-31, 14, 11.5) * Box(16, 12, 11) + Pos(-30, -19, 11.5) * Box(14, 9, 11)
+          body += Pos(8, 24, 10.8) * Box(44, 2.5, 8.5) + Pos(12, -24, 10.8) * Box(38, 2.5, 8.5)
+          body += Pos(12, -8, 8.5) * Box(35, 7, 4)
+          return body + [Pos(x, y, 2.5) * Cylinder(3, 5) for x in (-26, 26) for y in (-20, 20)]
+- cad_create_part:
+    part_id: driver
+    name: Motor driver on a small breadboard
+    mass: {value: 20, unit: g}
+    script: |
+      from build123d import Box, Pos
+      def build():
+          return Pos(0, 0, 4.5) * Box(35, 47, 9) + Pos(0, 4, 11) * Box(20, 13, 4) + Pos(0, -16, 11) * Box(6, 6, 4)
+- cad_create_part:
+    part_id: sensor
+    name: Distance sensor
+    mass: {value: 9, unit: g}
+    component_id: hc-sr04
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          eyes = [Pos(-6, y, 0) * Rot(0, 90, 0) * Cylinder(8, 12) for y in (-13, 13)]
+          return Pos(-12.8, 0, 0) * Box(1.6, 45, 20) + eyes
+- assembly_add_part: {id: plate, part_id: plate, transform: {translation: {value: [0, 0, 35], unit: mm}}}
+- assembly_add_part: {id: motor_left, part_id: motor_left, transform: {translation: {value: [0, 42, 30], unit: mm}}}
+- assembly_add_part:
+    id: motor_right
+    part_id: motor_right
+    transform: {translation: {value: [0, -42, 30], unit: mm}, rotation: [0, 0, 0, 1]}
+- assembly_add_part: {id: wheel_left, part_id: wheel, transform: {translation: {value: [0, 50, 30], unit: mm}}}
+- assembly_add_part: {id: wheel_right, part_id: wheel, transform: {translation: {value: [0, -50, 30], unit: mm}}}
+- assembly_add_part: {id: caster, part_id: caster, transform: {translation: {value: [-80, 0, 0], unit: mm}}}
+- assembly_add_part:
+    id: battery_motors
+    part_id: battery_motors
+    transform: {translation: {value: [-37, 0, 27.5], unit: mm}}
+- assembly_add_part:
+    id: battery_board
+    part_id: battery_board
+    transform: {translation: {value: [-88, 0, 51], unit: mm}}
+- assembly_add_part: {id: board, part_id: board, transform: {translation: {value: [12, 0, 38], unit: mm}}}
+- assembly_add_part: {id: driver, part_id: driver, transform: {translation: {value: [-50, 0, 38], unit: mm}}}
+- assembly_add_part: {id: sensor, part_id: sensor, transform: {translation: {value: [62, 0, 48], unit: mm}}}
+- assembly_add_joint: {id: motor_left_fixed, kind: fixed, parent: plate, child: motor_left}
+- assembly_add_joint: {id: motor_right_fixed, kind: fixed, parent: plate, child: motor_right}
+- assembly_add_joint: {id: caster_fixed, kind: fixed, parent: plate, child: caster}
+- assembly_add_joint: {id: battery_motors_fixed, kind: fixed, parent: plate, child: battery_motors}
+- assembly_add_joint: {id: battery_board_fixed, kind: fixed, parent: plate, child: battery_board}
+- assembly_add_joint: {id: board_fixed, kind: fixed, parent: plate, child: board}
+- assembly_add_joint: {id: driver_fixed, kind: fixed, parent: plate, child: driver}
+- assembly_add_joint: {id: sensor_fixed, kind: fixed, parent: plate, child: sensor}
+- assembly_add_joint:
+    id: left_wheel
+    kind: revolute
+    parent: motor_left
+    child: wheel_left
+    axis: [0, 1, 0]
+    origin: {value: [0, 50, 30], unit: mm}
+- assembly_add_joint:
+    id: right_wheel
+    kind: revolute
+    parent: motor_right
+    child: wheel_right
+    axis: [0, 1, 0]
+    origin: {value: [0, -50, 30], unit: mm}
+- assembly_set_actuator:
+    {id: left-motor, joint_id: left_wheel, kind: dc_brushed, component_id: pololu-994, circuit_ref: M1}
+- assembly_set_actuator:
+    {id: right-motor, joint_id: right_wheel, kind: dc_brushed, component_id: pololu-994, circuit_ref: M2}
+- machine_link:
+    links:
+      - {kind: sight, ref: U3, instance_id: sensor, direction: [1, 0, 0]}
+- machine_floor:
+    floor:
+      wheels: [{joint_id: left_wheel}, {joint_id: right_wheel}]
+      rests: [caster]
+      start: {x: {value: -500, unit: mm}, y: {value: -150, unit: mm}}
+      room: {width: {value: 1500, unit: mm}, depth: {value: 1000, unit: mm}}
+      boxes:
+        - id: box1
+          x: {value: 180, unit: mm}
+          y: {value: -200, unit: mm}
+          width: {value: 160, unit: mm}
+          depth: {value: 200, unit: mm}
+          turned: {value: 20, unit: deg}
+        - id: box2
+          x: {value: -150, unit: mm}
+          y: {value: 260, unit: mm}
+          width: {value: 200, unit: mm}
+          depth: {value: 120, unit: mm}

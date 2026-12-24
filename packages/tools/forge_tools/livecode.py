@@ -109,6 +109,8 @@ class Engine:
         self.pins: dict[int, tuple[Ref, str]] = {}
         self._by_hand: dict[str, PinSetting] = {}
         self._now: dict[str, str] = {}
+        self.library = {c.ref: get_part(c.component_id) for c in self.circuit.components}
+        """The library's data of each part. To ask for it again at every step would take long."""
         changing, hand = {}, []
         for control in controls(self.circuit, bench.pins):
             name = control.id.removeprefix(f"{control.ref}.")
@@ -229,7 +231,7 @@ class Engine:
         for p in program.parts:
             instance = find_component(self.circuit, p.ref)
             for r in p.device.readings:
-                value = param(instance, get_part(instance.component_id), r.name)
+                value = param(instance, self.library[p.ref], r.name)
                 if value is not None:
                     out.setdefault(p.ref, {})[r.name] = [(self.live.t, plain(value, r.unit))]
         return out

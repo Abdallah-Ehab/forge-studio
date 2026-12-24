@@ -138,9 +138,10 @@ def test_wheels_slip_on_ice_and_the_floor_gives_no_more_than_its_grip() -> None:
 @pytest.mark.parametrize("grip", [0.1, 0.3])
 def test_it_stops_as_far_away_as_friction_says(grip: float) -> None:
     fast = 0.6
-    still = standing(grip) | {"low": [0, 0], "high": [0, 0]}
+    still = standing(grip)
+    still |= {"low": [0, 0], "high": [0, 0]}
     with Car(0, 0, still) as car:
-        body: dict[str, Any] = still["body"]
+        body = still["body"]
         body["speed"] = [fast, 0, 0]  # pushed, with locked wheels
         car.go(0.0025)
         del body["speed"]

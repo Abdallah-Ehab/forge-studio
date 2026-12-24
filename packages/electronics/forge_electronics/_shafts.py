@@ -29,6 +29,8 @@ _HAND_S = 5e-3
 """How long a hand needs to change its speed."""
 _PUSHED = 0.2
 """How fast something that was put into a machine pushes it away, in m/s."""
+_SLIPS = 2e-3
+"""From this speed on, in m/s, a wheel counts as slipping."""
 _OUT_S = 0.05
 """How long that takes if it is only a little way in. Faster would throw it back."""
 _APART_S = 0.3
@@ -253,6 +255,30 @@ class Body:
             self.forces = [[0.0, 0.0] for _ in self.points]
         self._weigh(height)
 
+    def felt(self, inverse: list[list[float]]) -> list[float]:
+        """How easily each joint turns while its wheel rolls, because it then moves the whole machine too."""
+        n = len(inverse)
+        weights = [1 / self.mass, 1 / self.mass, 1 / self.inertia]
+        rows = [r for (j, *_), pair in ((p[0], p) for p in self.rows) if j >= 0 for r in pair]
+
+        def meet(a: tuple[Any, ...], b: tuple[Any, ...]) -> float:
+            out = sum(w * x * y for w, x, y in zip(weights, a[2:], b[2:], strict=True))
+            return out + (a[1] * b[1] * inverse[a[0]][b[0]] if a[0] >= 0 and b[0] >= 0 else 0.0)
+
+        table = [[meet(a, b) for b in rows] for a in rows]
+        for k in range(len(rows)):  # two wheels on one axle hold sideways twice, so it needs a little give
+            table[k][k] *= 1.001
+        back = invert(table) if rows else []
+        out = []
+        for j in range(n):
+            pull = [r[1] * inverse[j][r[0]] if r[0] >= 0 else 0.0 for r in rows]
+            held = sum(a * back[i][k] * b for i, a in enumerate(pull) for k, b in enumerate(pull) if a and b)
+            out.append(max(inverse[j][j] - held, 1e-3 * inverse[j][j]))
+        return out
+
+    def slipping(self, joint: int) -> bool:
+        return any(s > _SLIPS and p["joint"] == joint for s, p in zip(self.slips, self.points, strict=True))
+
     def _row(self, at: list[float], way: list[float], joint: int, roll: float) -> tuple[Any, ...]:
         """How fast this point moves this way: factors for the speeds of the body and of one joint."""
         x, y = at[0] - self.centre[0], at[1] - self.centre[1]
@@ -324,6 +350,7 @@ class Shafts:
         self.inverse = invert(self.mass) if self.mass else []
         if self.body and now.get("body"):
             self.body.frozen(now["body"])
+            self.easy = self.body.felt(self.inverse)
             if now["body"].get("put"):
                 self.v, self.a = [0.0] * len(self.x), [0.0] * len(self.x)
         self.damped = any(any(row) for row in self.damping)
@@ -344,7 +371,8 @@ class Shafts:
         for m in self.motors:
             j = m.joint
             if self.v[j] or self.a[j] or isinstance(m, Stepper):
-                out = min(out, m.longest(self.inverse[j][j], self.v[j]))
+                rolls = self.body and not self.body.slipping(j)
+                out = min(out, m.longest(self.easy[j] if rolls else self.inverse[j][j], self.v[j]))
         return max(out, 1e-6)
 
     def go(self, t: float, old: dict[str, float], new: dict[str, float]) -> None:

@@ -11,10 +11,10 @@ import base64
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from itertools import pairwise
-from math import degrees, pi, radians
+from math import degrees, isfinite, pi, radians
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -33,11 +33,12 @@ from forge_core.schemas import (
     SimCheck,
     SimKind,
     SimRun,
+    Vec3,
     content_hash,
     utcnow,
 )
 from forge_core.store import ProjectStore
-from forge_core.units import Current, Duration, Quantity, q
+from forge_core.units import Current, Duration, LengthVec3, Quantity, QuantityVec3, q
 from forge_electronics.bench import Control, ControlValue, controls, operate
 from forge_electronics.breadboard import led_color
 from forge_electronics.circuit import find_component, param, quantity
@@ -52,6 +53,21 @@ from pydantic import AwareDatetime, Field, FiniteFloat, NaiveDatetime
 from forge_tools.bench import Bench, BenchChange, BenchMoment, current_bench, describe_check
 from forge_tools.busparts import BusPart, Display, describe, seen, shown, strangers
 from forge_tools.coderuns import TypedText, Values
+from forge_tools.driving import (
+    CONTROL as FLOOR,
+)
+from forge_tools.driving import (
+    DriveFacts,
+    Eye,
+    Floor,
+    Ground,
+    drive_facts,
+    drive_problems,
+    eye_of,
+    ground_of,
+)
+from forge_tools.driving import channels as floor_channels
+from forge_tools.driving import row as floor_row
 from forge_tools.firmware import code_for, sketches
 from forge_tools.livecode import (
     Engine,
@@ -146,6 +162,19 @@ class DistanceLink(Model):
     )
 
 
+class SightLink(Model):
+    """A distance sensor sits on a machine that drives, and sees the walls and boxes of machine_floor."""
+
+    kind: Literal["sight"]
+    ref: Ref = Field(description="The sensor in the circuit, such as U2")
+    instance_id: Id = Field(description="The part of the assembly that is this sensor, or carries it")
+    point: LengthVec3 = Field(
+        default_factory=lambda: QuantityVec3.of(0, 0, 0, "mm"),
+        description="Where its front is, in the part's own frame",
+    )
+    direction: Vec3 = Field(description="Where it looks, in the part's own frame, such as [1, 0, 0]")
+
+
 class ServoLink(Model):
     """How a hobby servo is mounted on its joint. Only needed where it differs from the usual."""
 
@@ -164,16 +193,24 @@ class ServoLink(Model):
     )
 
 
-Link = Annotated[SwitchLink | KnobLink | AngleLink | DistanceLink | ServoLink, Field(discriminator="kind")]
+Link = Annotated[
+    SwitchLink | KnobLink | AngleLink | DistanceLink | SightLink | ServoLink, Field(discriminator="kind")
+]
 
 
 class Links(Model):
     items: list[Link] = Field(default_factory=list)
+    floor: Floor | None = None
 
 
-def load_links(store: ProjectStore) -> list[Link]:
+def load_links(store: ProjectStore) -> Links:
     path = store.resolve(*FILE)
-    return Links.model_validate_json(path.read_text()).items if path.exists() else []
+    return Links.model_validate_json(path.read_text()) if path.exists() else Links()
+
+
+def _save(store: ProjectStore, links: Links) -> None:
+    text = links.model_dump_json(indent=2, exclude={"floor"} if links.floor is None else None) + "\n"
+    write_text_atomic(store.artifact_path(*FILE), text)
 
 
 def _unit(joint: Joint) -> str:
@@ -188,7 +225,7 @@ def _length(joint: Joint, value: float) -> Quantity:
     return q(round(q(value, _unit(joint)).m_as(_shown(joint)), 2) + 0.0, _shown(joint))
 
 
-Kind = Literal["switch", "knob", "angle", "distance", "servo"]
+Kind = Literal["switch", "knob", "angle", "distance", "sight", "servo"]
 
 
 def _seen_from(part: Component) -> Reading | None:
@@ -208,22 +245,29 @@ def _linkable(part: Component) -> Kind | None:
     return "knob" if part.id.startswith("potentiometer") else "angle" if part.id == "as5600" else None
 
 
-def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint]) -> str | None:
+def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint], assembly: Assembly) -> str | None:
     """Why a link can't work, in words."""
     part = next((get_part(c.component_id) for c in circuit.components if c.ref == link.ref), None)
     if part is None:
         return f"{link.ref} isn't in the circuit"
     words = {
         "switch": "a switch, a button or a Hall sensor", "knob": "a potentiometer",
-        "angle": "an AS5600 angle sensor", "distance": "a distance sensor", "servo": "a hobby servo",
+        "angle": "an AS5600 angle sensor", "distance": "a distance sensor", "sight": "a distance sensor",
+        "servo": "a hobby servo",
     }  # fmt: skip
-    if link.kind != _linkable(part):
+    if ("distance" if link.kind == "sight" else link.kind) != _linkable(part):
         return f"{link.ref} is {part.name}, not {words[link.kind]}"
     if isinstance(link, ServoLink):
         if not link.per_degree.is_compatible("s") or link.per_degree.value == 0:
             return f"{link.ref}: per_degree must be a time, such as 10.3 us, and not zero"
         if not link.at_centre.is_compatible("rad"):
             return f"{link.ref}: at_centre must be an angle, such as 45 deg"
+        return None
+    if isinstance(link, SightLink):
+        try:
+            eye_of(assembly, link.ref, link.instance_id, link.point, link.direction)
+        except ValidationFailed as exc:
+            return exc.message
         return None
     joint = joints.get(link.joint_id)
     if joint is None:
@@ -251,6 +295,8 @@ def _link_words(link: Link) -> str:
         return f"{link.ref} measures the angle of {link.joint_id}"
     if isinstance(link, DistanceLink):
         return f"{link.ref} measures how far {link.joint_id} is from {link.at_zero}"
+    if isinstance(link, SightLink):
+        return f"{link.ref} on {link.instance_id} sees the walls and boxes on the floor"
     return f"{link.ref} holds its joint at {link.at_centre} with pulses of {link.centre}"
 
 
@@ -279,6 +325,9 @@ class Machine:
     start: list[float]
     hands: list[Id]
     """Joints without a motor, which a person can push from one end to the other."""
+    ground: Ground | None = None
+    """The floor, for a machine on wheels."""
+    eyes: dict[Ref, Eye] = field(default_factory=dict)
 
 
 def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link], notes: list[str]) -> Drive:
@@ -372,10 +421,11 @@ def machine_of(
     joints = LiveJoints(assembly, assembly_parts(store, assembly))
     by_id = {j.id: j for j in joints.joints}
     circuit, _ = runnable(bench.circuit)
-    links = load_links(store) if links is None else links
+    kept = load_links(store)
+    links = kept.items if links is None else links
     problems, works = [], []
     for link in links:
-        problem = _link_problem(link, circuit, by_id)
+        problem = _link_problem(link, circuit, by_id, assembly)
         if problem:
             problems.append(f"{problem}. This link is left out")
         else:
@@ -426,6 +476,26 @@ def machine_of(
             "A distance sensor sees only the part of its joint, at any angle and without errors. Walls and "
             "other parts don't disturb it"
         )
+    ground, eyes = None, dict[Ref, Eye]()
+    if kept.floor:
+        try:
+            told = list[str]()
+            ground = ground_of(kept.floor, assembly, assembly_parts(store, assembly), joints, told)
+            notes += told
+            problems += ground.problems
+        except ForgeError as exc:
+            problems.append(f"It can't drive: {exc.message}. It stands still in the air")
+    for link in [x for x in works if isinstance(x, SightLink)]:
+        if ground:
+            eyes[link.ref] = eye_of(assembly, link.ref, link.instance_id, link.point, link.direction)
+            continue
+        works.remove(link)
+        problems.append(f"{link.ref} has nothing to look at; give the machine a floor with machine_floor")
+    if eyes:
+        notes.append(
+            f"{' and '.join(eyes)} hears an echo from everything within 7.5 degrees to each side that is as "
+            "high as it is, also from slanted and soft surfaces, where a real one often hears nothing"
+        )
     if bare := [j.id for j in joints.joints if j.damping is None and j.friction is None]:
         notes.append(f"No bearing friction was given for {', '.join(bare)}, so it is taken as zero")
     if any(d.kind == "dc_brushed" for d in drives):
@@ -435,7 +505,7 @@ def machine_of(
         for d in drives:
             part = get_part(find_component(circuit, d.motor.ref).component_id)
             notes += [f"{d.motor.ref}: {n}" for n in part.notes if n.startswith("Assumed: ")]
-    return Machine(circuit, joints, drives, works, still, problems, notes, begins, hands)
+    return Machine(circuit, joints, drives, works, still, problems, notes, begins, hands, ground, eyes)
 
 
 @dataclass
@@ -463,6 +533,8 @@ class MachineEngine(Engine):
         ids = [j.id for j in machine.joints.joints]
         self.names = [*(f"q({n})" for n in ids), *(f"qd({n})" for n in ids)]
         self.names += [f"tau({d.actuator.id})" for d in machine.drives]
+        self.ground = machine.ground
+        self.names += floor_channels(self.ground) if self.ground else []
         self.where = {n: k for k, n in enumerate(ids)}
         self.told: dict[str, Any] = {}
         self.hands: dict[Id, float] = {}
@@ -470,8 +542,9 @@ class MachineEngine(Engine):
         self._impulse = [0.0] * len(machine.drives)
         if any(isinstance(link, KnobLink | AngleLink) for link in machine.links):
             self.step_s = EXCHANGE_S  # code that steers by what it measures needs to know sooner
-        self.sent: tuple[int, int, int] = (0, 0, 0)
-        """How much of `motion`, `happened` and `hits` the page has."""
+        self.sent: tuple[int, int, int, int] = (0, 0, 0, 0)
+        """How much of `motion`, `happened`, `hits` and the bumps the page has."""
+        self.library = {c.ref: get_part(c.component_id) for c in machine.circuit.components}
         bench = bench.model_copy(deep=True)
         for control, value in self._linked().items():
             operate(bench.circuit, {}, control, value)
@@ -480,8 +553,16 @@ class MachineEngine(Engine):
 
     def open(self, changing: dict[tuple[Ref, str], Any], pins: list[tuple[Ref, str]]) -> LiveCircuit:
         m = self.machine
-        frozen = m.joints.frozen(self.x, self.v, 0)
-        return LiveCircuit(self.circuit, changing, pins, [d.motor for d in m.drives], self.x, frozen)
+        at = m.ground.at if m.ground else None
+        return LiveCircuit(
+            self.circuit, changing, pins, [d.motor for d in m.drives], self.x, self._frozen(0), at
+        )
+
+    def _frozen(self, ahead: float) -> dict[str, Any]:
+        out = self.machine.joints.frozen(self.x, self.v, ahead)
+        if self.machine.ground:
+            out["body"] = self.machine.ground.frozen()
+        return out
 
     def controls(self) -> list[Control]:
         """Without those that a joint operates, and the load of motors that have a real one."""
@@ -492,6 +573,9 @@ class MachineEngine(Engine):
         if change.control.startswith(_HAND):
             self._goal(change.control, change.value)
             return
+        if self.ground and change.control.startswith(FLOOR):
+            self.ground.check(change.control, change.value)
+            return
         ref = change.control.partition(".")[0]
         for link in self.machine.links:
             if link.ref == ref and not isinstance(link, ServoLink):
@@ -499,6 +583,9 @@ class MachineEngine(Engine):
         super().refuse(change)
 
     def operate(self, control: str, value: ControlValue) -> list[list[Any]]:
+        if self.ground and control.startswith(FLOOR):
+            self.ground.operate(control, value)
+            return []
         if not control.startswith(_HAND):
             return super().operate(control, value)
         self.hands[control.removeprefix(_HAND)] = self._goal(control, value)
@@ -541,7 +628,7 @@ class MachineEngine(Engine):
             grid = (int(start / EXCHANGE_S + 1e-6) + 1) * EXCHANGE_S
             end = until if grid > until - 1e-6 else round(grid, 9)
             edges = edges + self._press()
-            frozen = self.machine.joints.frozen(self.x, self.v, end - start)
+            frozen = self._frozen(end - start)
             frozen["hands"] = self._pushes()
             last = end == until
             rows.append(self.live.step(end, edges, frozen, calm=not last))
@@ -549,6 +636,8 @@ class MachineEngine(Engine):
             state = self.live.shafts
             self.x, self.v = state.x, state.v
             self.hits += [(t, int(j), v) for t, j, v in state.hits]
+            if self.ground and state.body:
+                self.ground.heard(state.body, end)
             if len(self.motion) * SAMPLE_S <= end + 1e-6:
                 self._log()
             if last:
@@ -563,7 +652,8 @@ class MachineEngine(Engine):
         ratios = [d.motor.ratio for d in self.machine.drives]
         turned = [(a - b) / SAMPLE_S * r for a, b, r in zip(now, before, ratios, strict=True)]
         self._impulse = now
-        self.motion.append([*joints.positions(self.x), *joints.positions(self.v), *turned])
+        there = floor_row(self.ground) if self.ground else []
+        self.motion.append([*joints.positions(self.x), *joints.positions(self.v), *turned, *there])
 
     def _linked(self) -> dict[str, Any]:
         """The controls that joints operate, with their values now."""
@@ -571,6 +661,11 @@ class MachineEngine(Engine):
         by_id = {j.id: j for j in self.machine.joints.joints}
         for link in self.machine.links:
             if isinstance(link, ServoLink):
+                continue
+            if isinstance(link, SightLink):
+                assert self.machine.ground
+                far = self.machine.ground.distance(self.machine.eyes[link.ref])
+                out[f"{link.ref}.distance"] = self._sensed(link.ref, far)
                 continue
             x, unit = float(at[self.where[link.joint_id]]), _unit(by_id[link.joint_id])
             if isinstance(link, SwitchLink):
@@ -580,16 +675,32 @@ class MachineEngine(Engine):
                 zero, full = link.at_zero.m_as(unit), link.at_full.m_as(unit)
                 out[f"{link.ref}.position"] = min(max((x - zero) / (full - zero), 0.0), 1.0)
             elif isinstance(link, DistanceLink):
-                part = get_part(find_component(self.machine.circuit, link.ref).component_id)
-                seen_from = _seen_from(part)
-                assert seen_from is not None
                 far = (x - link.at_zero.m_as("m")) * (1 if link.grows == "above" else -1)
-                far = q(far, "m").m_as(seen_from.unit)
-                out[f"{link.ref}.distance"] = min(max(far, seen_from.low), seen_from.high)
+                out[f"{link.ref}.distance"] = self._sensed(link.ref, far)
             else:
                 angle = (link.at_home.m_as("rad") + link.turns * x) % (2 * pi)
                 out[f"{link.ref}.angle"] = degrees(angle)
         return out
+
+    def _read(self, control: str, value: Any) -> bool:
+        """Sets what a sensor on a data line measures. Only the code sees it, so the circuit needn't know."""
+        ref, _, name = control.partition(".")
+        device = DEVICES.get(base_of(self.library[ref].id))
+        reading = next((r for r in device.readings if r.name == name), None) if device else None
+        if reading is None:
+            return False
+        if reading.step:
+            value = round(value / reading.step) * reading.step
+        instance = find_component(self.circuit, ref)
+        instance.params = {**instance.params, name: q(value, reading.unit) if reading.unit else value}
+        return True
+
+    def _sensed(self, ref: Ref, far: float) -> float:
+        """What a distance sensor makes of a distance in m, in its own unit."""
+        seen_from = _seen_from(self.library[ref])
+        assert seen_from is not None
+        far = q(far, "m").m_as(seen_from.unit) if isfinite(far) else seen_from.high
+        return min(max(far, seen_from.low), seen_from.high)
 
     def _readings(self, program: Program) -> Values:
         """An angle sensor follows its joint also between two steps, at the speed that the joint has now."""
@@ -613,6 +724,8 @@ class MachineEngine(Engine):
                 continue
             self.told[control] = value
             if old is None:
+                continue
+            if self._read(control, value):
                 continue
             self.soon = _CALM_S
             edges += self.operate(control, value)
@@ -670,6 +783,27 @@ class Light(Model):
     bright: float = Field(description="Current in A at which it is about as bright as it gets")
 
 
+class FloorWheelOut(Model):
+    joint_id: Id
+    diameter: Quantity
+
+
+class FloorOut(Model):
+    """The floor as the machine stands on it."""
+
+    floor: Floor
+    works: bool
+    wheels: list[FloorWheelOut]
+    outline: list[tuple[float, float]] = Field(
+        description="The machine from above, in mm in the frame of the assembly. This is what bumps"
+    )
+    level: Quantity = Field(description="Height of the floor in the assembly")
+    controls: list[str] = Field(
+        description="For the `moments` of machine_run: floor:restart (true puts the machine back at the "
+        "start), and the place of each box in mm"
+    )
+
+
 class MachineOut(Model):
     motors: list[MachineMotor]
     joints: list[MachineJoint]
@@ -681,6 +815,26 @@ class MachineOut(Model):
     controls: list[Control] = Field(description="What a person can operate; joints operate the others")
     problems: list[str] = Field(description="What isn't simulated, by name and with the reason")
     assumptions: list[str]
+    floor: FloorOut | None = Field(default=None, description="For a machine on wheels")
+
+
+def _floor_out(floor: Floor | None, ground: Ground | None) -> FloorOut | None:
+    if floor is None:
+        return None
+    if ground is None:
+        return FloorOut(floor=floor, works=False, wheels=[], outline=[], level=q(0, "mm"), controls=[])
+    return FloorOut(
+        floor=floor,
+        works=True,
+        wheels=[
+            FloorWheelOut(joint_id=w.name, diameter=q(round(w.radius * 2000, 2), "mm"))
+            for w in ground.wheels
+            if w.radius
+        ],
+        outline=[(round(x * 1000, 1), round(y * 1000, 1)) for x, y in ground.outline],
+        level=q(round(ground.level * 1000, 2) + 0.0, "mm"),
+        controls=ground.controls(),
+    )
 
 
 class NoArgs(Model):
@@ -762,6 +916,7 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
         ],
         problems=machine.problems,
         assumptions=machine.assumptions,
+        floor=_floor_out(load_links(store).floor, machine.ground),
     )  # fmt: skip
 
 
@@ -783,17 +938,40 @@ def machine_link(ctx: ToolContext, inp: LinkIn) -> MachineOut:
     part of what the gates approve."""
     store, bench = ctx.project, current_bench(ctx.project)
     with store.lock("machine"):
-        items = {link.ref: link for link in load_links(store)}
+        kept = load_links(store)
+        items = {link.ref: link for link in kept.items}
         for ref in inp.remove:
             if items.pop(ref, None) is None:
                 raise NotFound(f"no joint operates {ref}", {"known": sorted(items)})
-        joints = {j.id: j for j in store.load_assembly().joints if j.kind in ("revolute", "prismatic")}
+        assembly = store.load_assembly()
+        joints = {j.id: j for j in assembly.joints if j.kind in ("revolute", "prismatic")}
         for link in inp.links:
-            if problem := _link_problem(link, bench.circuit, joints):
+            if problem := _link_problem(link, bench.circuit, joints, assembly):
                 raise ValidationFailed(problem)
             items[link.ref] = link
-        text = Links(items=list(items.values())).model_dump_json(indent=2) + "\n"
-        write_text_atomic(store.artifact_path(*FILE), text)
+        _save(store, Links(items=list(items.values()), floor=kept.floor))
+    return _describe(store, bench)
+
+
+class FloorIn(Model):
+    floor: Floor | None = Field(description="In place of the floor before. null takes the floor away")
+
+
+@tool(name="machine_floor", title="Put the machine on a floor", read_only=True, destructive=False)
+def machine_floor(ctx: ToolContext, inp: FloorIn) -> MachineOut:
+    """Let a machine on wheels drive, in machine_run and the live mode: say which joints are its wheels, which
+    parts slide on the floor, where it starts, and what is there: a room, boxes, walls and lines. It needs
+    three places on the floor. Wheels roll, and slip beyond their grip; the motors feel the mass of the whole
+    machine; walls and boxes stop it. A distance sensor sees them with a machine_link of the kind `sight`.
+    This is kept in the project and isn't part of what the gates approve."""
+    store, bench = ctx.project, current_bench(ctx.project)
+    with store.lock("machine"):
+        kept = load_links(store)
+        if inp.floor:
+            assembly = store.load_assembly()
+            parts = assembly_parts(store, assembly)
+            ground_of(inp.floor, assembly, parts, LiveJoints(assembly, parts), [])  # raises what is wrong
+        _save(store, Links(items=kept.items, floor=inp.floor))
     return _describe(store, bench)
 
 
@@ -832,7 +1010,8 @@ class RunIn(MachineIn):
     moments: Annotated[list[BenchMoment], Field(max_length=100)] = Field(
         default_factory=list,
         description="What somebody does meanwhile, such as pressing SW1.active at 1 s and letting it go "
-        "at 1.2 s, or pushing a joint without a motor with its control `by_hand` from machine_get",
+        "at 1.2 s, or pushing a joint without a motor with its control `by_hand` from machine_get, or moving "
+        "a box on the floor with a control of its `floor`",
     )
     serial_input: Annotated[list[TypedText], Field(max_length=100)] = Field(
         default_factory=list, description="Text for Serial.read, in order"
@@ -891,6 +1070,7 @@ class RunOut(Model):
     joints: list[JointFacts]
     motors: list[MotorFacts]
     events: list[LinkFact] = Field(description="When joints pressed and let go their switches")
+    drive: DriveFacts | None = Field(default=None, description="What a machine on wheels did on its floor")
     friction_loss: Quantity = Field(description="Lost in gears, bearings and couplings")
     serial: str = Field(description="What the code printed with Serial")
     parts: list[BusPart] = Field(description="Displays, sensors and clocks on I2C or SPI: did they answer?")
@@ -1105,6 +1285,11 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     for j in joints:
         for hit in j.end_stops[:3]:
             problems.append(f"{j.joint_id} runs into its {hit.end} end stop at {hit.at} with {hit.speed}")
+    drove = None
+    if engine.ground:
+        there = motion[:, len(engine.names) - len(floor_channels(engine.ground)) :]
+        drove = drive_facts(engine.ground, there, SAMPLE_S, marks)
+        problems += drive_problems(drove)
     problems += [describe_check(c) for c in checks if not c.passed]
     parts: list[BusPart] = []
     if program:
@@ -1128,7 +1313,14 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
         id=f"cosim-{uuid.uuid4().hex[:10]}",
         kind=SimKind.COSIM,
         title=inp.title or "Whole machine",
-        inputs_hash=content_hash([engine.live.netlist.text, machine.joints.mech.xml, inp]),
+        inputs_hash=content_hash(
+            [
+                engine.live.netlist.text,
+                machine.joints.mech.xml,
+                inp,
+                *([engine.ground.floor] if engine.ground else []),
+            ]
+        ),
         parameters={"draft": True, "stop_time": q(seconds, "s")},
         status="completed",
         checks=[c.model_copy(update={"requirement_ids": []}) for c in checks],
@@ -1154,6 +1346,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
         joints=joints,
         motors=motors,
         events=[LinkFact(at=_seconds(e.t), ref=e.ref, what=e.text) for e in engine.happened],
+        drive=drove,
         friction_loss=q(round(engine.live.shafts.rubbed, 4), "J"),
         serial=said.serial.decode(errors="replace"),
         parts=parts,
@@ -1213,7 +1406,7 @@ class MachineStepOut(LiveStepOut):
     motion: str = Field(description="Base64 of 32-bit floats: a row per sample, a column per name")
     events: list[LinkFact] = Field(description="Switches that joints pressed or let go since the last call")
     pressed: dict[Ref, bool | float] = Field(description="What joints operate now, by part")
-    notes: list[str] = Field(description="End stops that were hit since the last call, in words")
+    notes: list[str] = Field(description="End stops and bumps since the last call, in words")
 
 
 @tool(
@@ -1231,10 +1424,11 @@ def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
     if not isinstance(engine, MachineEngine):
         raise ValidationFailed("this live run has no moving parts; use firmware_live_step")
     out = follow(ctx, session, inp)
-    first, told, hit = engine.sent
+    first, told, hit, bumped = engine.sent
     rows = engine.motion[first:]
     events, hits = engine.happened[told:], engine.hits[hit:]
-    engine.sent = first + len(rows), told + len(events), hit + len(hits)
+    bumps = engine.ground.bumps[bumped:] if engine.ground else []
+    engine.sent = first + len(rows), told + len(events), hit + len(hits), bumped + len(bumps)
     return MachineStepOut(
         **dict(out),
         motion_first=first,
@@ -1243,7 +1437,8 @@ def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
         pressed={k.partition(".")[0]: v for k, v in dict(engine.told).items()},
         notes=[
             f"{j.id} ran into its end stop at {hit[0]:.2f} s" for hit in hits for j, _ in _stops(engine, hit)
-        ],
+        ]
+        + [f"It bumped into {b.thing} at {b.t:.2f} s" for b in bumps],
     )
 
 

@@ -839,3 +839,44 @@
   code_from:
     U1: robot_arm.ino
   machine_from: robot_arm.yaml
+
+- id: robot-car
+  title: Robot car that finds its way
+  level: 3
+  summary: A whole machine on wheels. Two motors drive it over the floor, and it turns away from what its distance sensor sees.
+  tips:
+    - Press Start in the Motion sim tab, and then SW1. The car drives until something is near, backs off and turns until the way is free.
+    - Drag a box in front of it while it drives. Put the car back brings it to its start again.
+    - Change TOO_NEAR in the Code tab to 5. Now it sees the walls too late and bumps into them.
+    - One battery is for the motors and one for the Arduino. Their minus sides are connected, or the signals wouldn't work.
+    - The wheels slip a little at each start, because the motors get their full power at once. analogWrite can start them softly.
+    - If a wheel of your real car turns the wrong way, swap the two wires of its motor.
+  parts:
+    BT1: {part: battery-4xaa, at: [0, 0]}
+    BT2: {part: battery-9v-block, at: [0, 16]}
+    U1: {part: arduino-uno-r3, at: [14, 16]}
+    U2: {part: pololu-drv8833-carrier, at: [38, 4]}
+    U3: {part: hc-sr04, at: [38, 24]}
+    C1: {part: capacitor-electrolytic-generic, value: 470 uF, at: [12, 0]}
+    M1: {part: pololu-994, at: [58, 0]}
+    M2: {part: pololu-994, at: [58, 10]}
+    SW1: {part: pushbutton-generic, at: [0, 30]}
+  nets:
+    MOTOR6V: BT1.V+ U2.VIN C1.+
+    BATTERY9V: BT2.V+ U1.VIN
+    5V: U1.5V U3.VCC U2.SLP
+    LEFT1: U1.D5 U2.AIN1
+    LEFT2: U1.D6 U2.AIN2
+    RIGHT1: U1.D9 U2.BIN1
+    RIGHT2: U1.D10 U2.BIN2
+    TRIG: U1.D7 U3.TRIG
+    ECHO: U1.D8 U3.ECHO
+    BUTTON: U1.D2 SW1.1
+    LEFTA: U2.AOUT1 M1.M1
+    LEFTB: U2.AOUT2 M1.M2
+    RIGHTA: U2.BOUT1 M2.M1
+    RIGHTB: U2.BOUT2 M2.M2
+    GND: BT1.V- BT2.V- U1.GND U2.GND U3.GND C1.- SW1.2
+  code_from:
+    U1: robot_car.ino
+  machine_from: robot_car.yaml

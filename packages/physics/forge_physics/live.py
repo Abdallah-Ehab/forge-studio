@@ -98,6 +98,31 @@ class LiveJoints:
             "high": self.high.tolist(),
         }
 
+    # --- For a machine that moves as a whole. All of this is for the pose of the last `frozen`.
+
+    def whole(self) -> tuple[float, list[float], float]:
+        """Mass, centre of mass, and the inertia around a vertical line through it."""
+        model, data = self.dynamics.model, self.dynamics.data
+        masses = np.asarray(model.body_mass)
+        total = float(masses.sum())
+        centre = masses @ data.xipos / total
+        turned = data.ximat.reshape(-1, 3, 3)[:, 2, :]  # the vertical, along the main axes of each body
+        own = float((turned**2 * model.body_inertia).sum())
+        away = ((data.xipos - centre)[:, :2] ** 2).sum(axis=1)
+        return total, centre.tolist(), own + float(masses @ away)
+
+    def axle(self, joint: str) -> tuple[np.ndarray, np.ndarray]:
+        """A point on the axis of a joint, and its direction."""
+        n = [j.id for j in self.joints].index(joint)
+        return self.dynamics.data.xanchor[n].copy(), self.dynamics.data.xaxis[n].copy()
+
+    def carried(self, instance: str, point: np.ndarray, way: bool = False) -> np.ndarray:
+        """Where a point of an instance is now, or how a direction has turned. Both are given for the pose at
+        home, in m and in the coordinates of the assembly."""
+        n = self.dynamics.model.body(instance).id
+        out = self.dynamics.data.xmat[n].reshape(3, 3) @ point
+        return out if way else out + self.dynamics.data.xpos[n]
+
     def positions(self, x: Sequence[float]) -> np.ndarray:
         """Of all joints, also the coupled ones, in rad or m. Speeds work the same way."""
         return self.mech.coupling @ np.array(x)
