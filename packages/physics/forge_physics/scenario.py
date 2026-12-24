@@ -311,6 +311,7 @@ class Dynamics:
         self.loads = _Loads(assembly, self.model)
         self.c = mech.coupling
         self.full = np.zeros((self.model.nv, self.model.nv))
+        self.each = np.zeros(self.model.nv)
         self.damping = self.c.T @ np.diag(self.model.dof_damping) @ self.c
         self.friction = np.abs(self.c).T @ np.array(self.model.dof_frictionloss)
         # Every joint follows exactly one independent joint, so all limits can be moved onto those.
@@ -328,8 +329,8 @@ class Dynamics:
         mujoco.mj_fwdPosition(self.model, d)
         mujoco.mj_fwdVelocity(self.model, d)
         mujoco.mj_fullM(self.model, d, self.full)
-        load = d.qfrc_bias - d.qfrc_passive - self.loads.apply(d)
-        return self.c.T @ self.full @ self.c, self.c.T @ load
+        self.each = d.qfrc_bias - d.qfrc_passive - self.loads.apply(d)  # by joint, also the coupled ones
+        return self.c.T @ self.full @ self.c, self.c.T @ self.each
 
     def step(
         self, x: np.ndarray, v: np.ndarray, mass: np.ndarray, load: np.ndarray, torque: np.ndarray

@@ -3,6 +3,7 @@
 import base64
 import contextlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -10,15 +11,17 @@ import sys
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, Queue
 from typing import Any
 
 import numpy as np
-from forge_core.errors import SimFailed
+from forge_core.errors import SimFailed, ValidationFailed
 from forge_core.schemas import Circuit, ParamValue, PinId, Ref
 from forge_core.units import q
 
+from forge_electronics.circuit import quantity
 from forge_electronics.netlist import Analysis, Builder, OpenSteps, Stimulus, word_of
 from forge_electronics.ngspice import Array
 
@@ -30,6 +33,51 @@ _ANSWER_S = 30.0
 STATES = ("off", "low", "high", "pullup")
 
 
+@dataclass(frozen=True)
+class ShaftMotor:
+    """A motor of the circuit that turns a joint."""
+
+    ref: Ref
+    joint: int
+    """Which of the joints that move by themselves."""
+    ratio: float = 1.0
+    """Turns of the motor's own output shaft for one of the joint."""
+    efficiency: float = 1.0
+    """Of what comes after the motor's own gearbox."""
+    pulses: tuple[float, float] = (0.0, 0.0)
+    """Servos: the shortest and the longest pulse, in seconds."""
+    angles: tuple[float, float] = (0.0, 0.0)
+    """Servos: where the joint is with these two, in rad."""
+
+
+Frozen = dict[str, Any]
+"""What holds for the joints during a short time, in SI units: `mass` and `damping` (matrices), and lists of
+`load` (the torque that holds a joint against gravity), `friction`, `low` and `high`."""
+
+
+@dataclass
+class ShaftState:
+    """What the joints did until now. The lists follow the joints or the motors; energies are in J."""
+
+    x: list[float] = field(default_factory=list)
+    v: list[float] = field(default_factory=list)
+    torque: list[float] = field(default_factory=list)
+    """Of each motor before the losses in its gears, at its output shaft."""
+    electric: list[float] = field(default_factory=list)
+    """What each motor has taken from the circuit without the heat of its winding."""
+    slipped: list[int] = field(default_factory=list)
+    """Steppers: how many cycles of four full steps the shaft has lost, against the way it should turn if
+    negative."""
+    target: list[float | None] = field(default_factory=list)
+    """Where a servo wants to go."""
+    rubbed: float = 0.0
+    """Lost in gears and friction."""
+    stopped: float = 0.0
+    """Lost in end stops."""
+    hits: list[list[float]] = field(default_factory=list)
+    """Since the step before: time, joint, and the speed with which it reached its end stop."""
+
+
 class LiveCircuit:
     """Use it in a `with` block, or call `close`. It begins settled, with every pin in `pins` as an input."""
 
@@ -38,8 +86,12 @@ class LiveCircuit:
         circuit: Circuit,
         changing: Mapping[tuple[Ref, str], ParamValue],
         pins: Sequence[tuple[Ref, PinId]],
+        motors: Sequence[ShaftMotor] = (),
+        positions: Sequence[float] = (),
+        frozen: Frozen | None = None,
     ) -> None:
-        """`changing` are the parameters that may be changed, with their values now."""
+        """`changing` are the parameters that may be changed, with their values now. The `motors` move joints
+        that begin at `positions`, at rest."""
 
         def states(ref: Ref, pin: PinId) -> tuple[Stimulus | None, ...]:
             kinds = ("low", "high", "pullup")
@@ -48,7 +100,8 @@ class LiveCircuit:
         self._steps = OpenSteps((), {k: (v,) for k, v in changing.items()}, {p: states(*p) for p in pins})
         # The models of a short run are the exact ones. The real length goes in below.
         analysis = Analysis(stop_time=q(0.5, "s"), averaged=False)
-        self._builder = Builder(circuit, analysis, self._steps, unfinished=True)
+        driven = {m.ref for m in motors}
+        self._builder = Builder(circuit, analysis, self._steps, unfinished=True, driven=driven)
         self.netlist = self._builder.build()
         self.channels = list(self.netlist.channels)
         used = [v.lower() for v in self.netlist.channels.values() if v is not None]
@@ -74,7 +127,12 @@ class LiveCircuit:
         self._answers: Queue[bytes] = Queue()
         threading.Thread(target=self._listen, daemon=True).start()
         sources = {"v_forge_clock": 0.0} | {name: v[0] for name, v in self._steps.sources.items()}
-        self._tell({"netlist": text, "vectors": self._vectors, "sources": sources, "dt": SAMPLE_S})
+        self.shafts = ShaftState()
+        job = {"netlist": text, "vectors": self._vectors, "sources": sources, "dt": SAMPLE_S}
+        if frozen is not None:
+            told = [shaft_job(self._builder, m) for m in motors]
+            job["shafts"] = {"x": list(positions), "motors": told, "frozen": _finite(frozen)}
+        self._tell(job)
         self.changing = {k for k in changing if self._setting(k[0]) in sources}
         """The parameters that really can change. A sensor's reading means nothing to the circuit."""
         self.last = self._go(0.0, [])[1]
@@ -129,14 +187,20 @@ class LiveCircuit:
 
     # --- Time ---
 
-    def step(self, until: float, edges: list[list[Any]]) -> Array:
-        """Go on until this time. Returns the new samples: a row for each `SAMPLE_S`, a column per channel."""
-        rows, self.last = self._go(until, edges)
+    def step(
+        self, until: float, edges: list[list[Any]], frozen: Frozen | None = None, calm: bool = False
+    ) -> Array:
+        """Go on until this time. Returns the new samples: a row for each `SAMPLE_S`, a column per channel.
+        `calm` promises that nothing changes in the first 50 us of the next step, which makes it faster."""
+        rows, self.last = self._go(until, edges, frozen, calm)
         self.t = until
         return rows
 
-    def _go(self, until: float, edges: list[list[Any]]) -> tuple[Array, dict[str, float]]:
-        self._tell({"until": until, "edges": sorted(edges)})
+    def _go(
+        self, until: float, edges: list[list[Any]], frozen: Frozen | None = None, calm: bool = False
+    ) -> tuple[Array, dict[str, float]]:
+        message = {"until": until, "edges": sorted(edges), "calm": calm}
+        self._tell(message | ({"frozen": _finite(frozen)} if frozen else {}))
         try:
             line = self._answers.get(timeout=_ANSWER_S)
         except Empty:
@@ -144,6 +208,8 @@ class LiveCircuit:
         said = json.loads(line) if line else {"error": "ngspice crashed"}
         if "error" in said:
             raise SimFailed(f"ngspice reported: {said['error']}")
+        if "shafts" in said:
+            self.shafts = ShaftState(**said["shafts"])
         found = np.frombuffer(base64.b64decode(said["samples"]), "<f4").reshape(-1, len(self._vectors))
         column = {v: n for n, v in enumerate(self._vectors)}
         rows = np.zeros((len(found), len(self.channels)), dtype="<f4")
@@ -156,3 +222,72 @@ class LiveCircuit:
             rows[:, n] = found[:, column[vector.lower()]]
             last[name] = said["last"][column[vector.lower()]]
         return rows, last
+
+
+def _finite(frozen: Frozen) -> Frozen:
+    """JSON has no infinity, for joints without limits."""
+    return frozen | {k: [min(max(x, -1e30), 1e30) for x in frozen[k]] for k in ("low", "high")}
+
+
+def shaft_job(builder: Builder, motor: ShaftMotor) -> dict[str, Any]:
+    """What `_shafts.py` has to know about a motor. Raises ValidationFailed if the library lacks a value."""
+    ref = motor.ref
+    instance = next(c for c in builder.circuit.components if c.ref == ref)
+    part = builder.parts[ref]
+
+    def number(name: str) -> float:
+        return builder.number(instance, part, name)
+
+    def current(pin: PinId) -> str | None:
+        found = builder.currents.get(f"I({ref}.{pin})", builder.currents.get(f"I({ref})"))
+        return found.lower() if found else None
+
+    def node(pin: PinId) -> str | None:
+        net = builder.nets.get((ref, pin))
+        name = builder.nodes[net.name] if net else "0"
+        return None if name == "0" else name.lower()
+
+    job = {
+        "joint": motor.joint, "ratio": motor.ratio, "efficiency": motor.efficiency,
+        "sources": builder.driven[ref],
+    }  # fmt: skip
+    kind = part.params.get("motor_type")
+    if kind == "dc_brushed":
+        volts, amps = number("back_emf_constant"), number("torque_constant")
+        return job | {
+            "kind": "dc", "k": volts, "gears": min(1.0, amps / volts), "friction": number("friction_torque"),
+            "ohms": number("winding_resistance"), "henry": number("winding_inductance"),
+            "current": current(part.pins[0].id),
+        }  # fmt: skip
+    if kind == "hobby_servo":
+        turning = quantity(instance, part, "speed", "rad/s")
+        measured = quantity(instance, part, "torque_voltage", "V") or number("rated_voltage")
+        if not turning:
+            raise ValidationFailed(f"{ref} ({part.id}) has no speed in the library")
+        return job | {
+            "kind": "servo", "stall": number("stall_torque"), "speed": turning, "volts": measured,
+            "pulses": motor.pulses, "angles": motor.angles, "signal": node("SIG"), "plus": node("VCC"),
+            "minus": node("GND"), "load": builder.driven[ref][0],
+        }  # fmt: skip
+    if kind in ("stepper_bipolar", "stepper_unipolar"):
+        step = quantity(instance, part, "step_angle", "rad")
+        if not step:
+            raise ValidationFailed(f"{ref} ({part.id}) has no step_angle in the library")
+        windings = {
+            "gears": 1.0, "friction": 0.0, "ohms": number("winding_resistance"), "current": None,
+            "henry": number("winding_inductance"), "kind": "stepper",
+        }  # fmt: skip
+        if kind == "stepper_bipolar":
+            # Holding torque is with the rated current in both windings, which is sqrt(2) times that of one.
+            return job | windings | {
+                "k": number("holding_torque") / (math.sqrt(2) * number("rated_current")),
+                "poles": math.pi / 2 / step, "phase": math.pi / 4,
+                "currents": [current("A+"), current("B+")],
+            }  # fmt: skip
+        # Its step_angle is a half step at the motor, before its gears; the torque is at the output.
+        amps = number("rated_voltage") / number("winding_resistance")
+        return job | windings | {
+            "k": number("pull_in_torque") / amps, "poles": math.pi / 4 / step * number("gear_ratio"),
+            "phase": 0.0, "currents": [current(p) for p in "ABCD"],
+        }  # fmt: skip
+    raise ValidationFailed(f"{ref} ({part.id}) can't move a joint in a live run")

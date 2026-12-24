@@ -7,16 +7,19 @@ circuit had at the end of the step before. Then ngspice goes over the same step,
 
 import base64
 import contextlib
+import math
 import threading
 import time
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 import numpy as np
 from forge_core.errors import ForgeError, NotFound, ValidationFailed
-from forge_core.schemas import Id, Model, Ref, SimCheck, SimKind
+from forge_core.schemas import Circuit, Id, Model, Ref, SimCheck, SimKind
 from forge_core.units import Quantity
-from forge_electronics.bench import controls, operate
+from forge_electronics.bench import Control, ControlValue, PinSetting, controls, operate
 from forge_electronics.checks import run_checks
 from forge_electronics.circuit import find_component, param
 from forge_electronics.devices import Attached, attached, quiet_pins
@@ -33,6 +36,7 @@ from forge_tools.busparts import BusPart, Display, Picture, describe, shown, str
 from forge_tools.coderuns import (
     LEVELS,
     Board,
+    Emulated,
     Emulator,
     Inputs,
     Typed,
@@ -53,32 +57,228 @@ _MOST_PAUSES = 25  # in each step
 _CHECK_S = 0.5  # how much of the past the limits are checked on
 _MOST_SESSIONS = 3
 _MOST_CHANGES = 100_000_000
+_SHORTEST_PERIOD_S = 2e-4
 _EVERY_TURN = -1
 """No real pin. The emulator pauses at each new input as soon as there is any pin to pause for."""
 
 
-class _Session(threading.Thread):
-    def __init__(
-        self,
-        project: str,
-        bench: Bench,
-        board: Board,
-        program: str,
-        parts: list[Attached],
-        quiet: set[int],
-        start: Any,
-        every: list[Attached],
-        numbers: dict[str, int],
-    ) -> None:
-        super().__init__(daemon=True, name=f"live-code-{project}")
-        self.id = f"live-{uuid.uuid4().hex[:10]}"
-        self.project, self.bench, self.board, self.parts = project, bench, board, parts
-        self.every, self.numbers = every, numbers  # also parts that can't answer, and the pins in code
-        self.first = 0
+@dataclass
+class Program:
+    """The code of a board, compiled, with what it is connected to."""
+
+    board: Board
+    hex: str
+    every: list[Attached]
+    """The parts on I2C and SPI."""
+    parts: list[Attached]
+    """Those that can answer."""
+    quiet: set[int]
+    numbers: dict[str, int]
+    """The pins of the board as in code."""
+    clock: Any = None
+
+
+def program_for(ctx: ToolContext, bench: Bench, ref: Ref, clock: Any = None) -> Program:
+    """Compile the saved code of a board. Raises ValidationFailed if it has mistakes."""
+    code = code_for(ctx.project, ref)
+    board = connected_board(bench.circuit, ref, code.pins)
+    numbers = {pin: in_numbers(name) for pin, name in code.pins.items()}
+    every = attached(bench.circuit, ref, numbers)
+    parts = [p for p in every if p.problem is None]
+    quiet = quiet_pins(bench.circuit, ref, numbers, parts) & board.nets.keys()
+    ctx.progress(0.2, "compiling", record=False)
+    check, program = build_sketch(ref, code.text, code.board, lambda: ctx.cancelled)
+    if program is None:
+        raise ValidationFailed(
+            "the code has mistakes, so it can't run; firmware_check lists them",
+            {"problems": [p.model_dump() for p in check.problems]},
+        )
+    return Program(board, program, every, parts, quiet, numbers, clock)
+
+
+class Engine:
+    """A circuit that goes on step by step, with the code of a board if there is a `program`. Without one,
+    the pins of controllers do what the draft says. Call `close` in the end."""
+
+    step_s = STEP_S
+
+    def __init__(self, bench: Bench, program: Program | None, cancelled: Callable[[], bool]) -> None:
+        self.program = program
         self.circuit, self.unfinished = runnable(bench.circuit)
+        self.t = 0.0
+        self.operated: dict[str, BenchChange] = {}
+        self.pins: dict[int, str] = {}
+        self._by_hand: dict[str, PinSetting] = {}
+        self._now: dict[str, str] = {}
+        changing, hand = {}, []
+        for control in controls(self.circuit, bench.pins):
+            name = control.id.removeprefix(f"{control.ref}.")
+            if isinstance(control.value, PinSetting):
+                if program is None:
+                    hand.append((control.ref, name))
+                    self._by_hand[control.id] = control.value
+                continue
+            if control.reading:
+                continue
+            instance = find_component(self.circuit, control.ref)
+            value = param(instance, get_part(instance.component_id), name)
+            if value is not None:
+                changing[control.ref, name] = value
+        linked: set[int] = set()
+        if program:
+            board = program.board
+            there = {(p.ref, p.pin) for n in self.circuit.nets for p in n.pins}
+            self.pins = {n: name for n, name in board.names.items() if (board.ref, name) in there}
+            linked = linked_pins(self.circuit, board, program.every)
+            hand = [(board.ref, name) for name in self.pins.values()]
+        self.live = self.open(changing, hand)
+        self.emulator: Emulator | None = None
+        try:
+            if program:
+                self.emulator = Emulator(
+                    program.hex,
+                    program.board.nets,
+                    linked | {_EVERY_TURN},
+                    cancelled,
+                    emulated_parts(program.parts, program.clock),
+                    program.quiet,
+                    _MOST_CHANGES,
+                )
+        except BaseException:
+            self.live.close()
+            raise
+
+    def open(self, changing: dict[tuple[Ref, str], Any], pins: list[tuple[Ref, str]]) -> LiveCircuit:
+        return LiveCircuit(self.circuit, changing, pins)
+
+    def close(self) -> None:
+        self.live.close()
+        if self.emulator:
+            self.emulator.__exit__()
+
+    @property
+    def said(self) -> Emulated:
+        """What the code did. Whoever has read `serial` and `pictures` may empty them."""
+        return self.emulator.ran if self.emulator else Emulated()
+
+    def controls(self) -> list[Control]:
+        """What a person can operate meanwhile."""
+        found = controls(self.circuit, self._by_hand)
+        return [c for c in found if c.kind != "pin" or c.id in self._by_hand]
+
+    def refuse(self, change: BenchChange) -> None:
+        """Raise ValidationFailed if this can't be operated now."""
+        if change.control not in {c.id for c in self.controls()}:
+            raise ValidationFailed(f"{change.control} can't be operated while the code runs")
+        fast = isinstance(change.value, PinSetting) and change.value.level == "pwm"
+        if fast and change.value.frequency.m_as("Hz") * _SHORTEST_PERIOD_S > 1.001:
+            most = 1 / _SHORTEST_PERIOD_S / 1000
+            raise ValidationFailed(f"{change.control}: PWM can have at most {most:g} kHz here")
+        operate(self.circuit.model_copy(deep=True), dict(self._by_hand), change.control, change.value)
+
+    def forward(self, changes: list[BenchChange], typed: Typed) -> list[Any]:
+        """Go one step on, with the changes that somebody made. Returns the new samples."""
+        edges: list[list[Any]] = []
+        for change in changes:
+            self.operated[change.control] = change
+            edges += self.operate(change.control, change.value)
+        until = round(self.t + self.step_s, 9)
+        if self.emulator:
+            self.t, rows = self._together(self.emulator, until, edges, typed)
+            return rows
+        self.t, edges = until, edges + self._hands(self.live.t, until)
+        return [self.on(until, edges)]
+
+    def operate(self, control: str, value: ControlValue) -> list[list[Any]]:
+        ref, old = operate(self.circuit, self._by_hand, control, value)
+        edges: list[list[Any]] = []
+        for name in old:
+            if (ref, name) in self.live.changing:
+                now = find_component(self.circuit, ref).params[name]
+                edges += self.live.value_edges(self.live.t + self.soon, ref, name, now)
+        return edges
+
+    soon = 1e-6
+    """How long after the present a change comes."""
+
+    def on(self, until: float, edges: list[list[Any]]) -> Any:
+        """The circuit goes on until this time. Returns its samples."""
+        return self.live.step(until, edges)
+
+    def _hands(self, start: float, until: float) -> list[list[Any]]:
+        """What pins do that a person has set, also the pulses of those with PWM."""
+        edges: list[list[Any]] = []
+        for key, setting in self._by_hand.items():
+            ref, _, pin = key.partition(".")
+            if setting.level != "pwm":
+                if self._now.get(key, "off") != setting.level:
+                    edges += self.live.pin_edges(start + self.soon, ref, pin, setting.level)
+                    self._now[key] = setting.level
+                continue
+            period = 1 / setting.frequency.m_as("Hz")
+            for n in range(math.floor(start / period), math.ceil(until / period) + 1):
+                for at, level in ((n * period, "high"), ((n + setting.duty) * period, "low")):
+                    if start <= at < until:
+                        edges += self.live.pin_edges(max(at, start + self.soon), ref, pin, level)
+            self._now[key] = "pwm"
+        return edges
+
+    def _readings(self, program: Program) -> Values:
+        """What the sensors measure now."""
+        out: Values = {}
+        for p in program.parts:
+            instance = find_component(self.circuit, p.ref)
+            for r in p.device.readings:
+                value = param(instance, get_part(instance.component_id), r.name)
+                if isinstance(value, Quantity):
+                    out.setdefault(p.ref, {})[r.name] = [(self.live.t, value.m_as(r.unit))]
+        return out
+
+    def _voltages(self, program: Program) -> Inputs:
+        volts, now = self.live.last, self.live.t
+        out: Inputs = {pin: [(now, volts[f"V({program.board.nets[pin]})"])] for pin in self.pins}
+        for p in program.parts:
+            assert p.supply is not None
+            out[p.ref] = [(now, volts[f"V({p.supply[0]})"] - volts[f"V({p.supply[1]})"])]
+        return out
+
+    def _together(
+        self, emulator: Emulator, until: float, edges: list[list[Any]], typed: Typed
+    ) -> tuple[float, list[Any]]:
+        """Returns the time in the end, and the new samples.
+
+        The emulator pauses when a pin becomes an input, or when an output changes that leads to an input. The
+        code may read the pin in the next microsecond, so the circuit has to answer first."""
+        assert self.program is not None
+        rows = []
+        for _ in range(_MOST_PAUSES):
+            ran = emulator.go(until, self._voltages(self.program), self._readings(self.program), typed)
+            moved, ran.changes, typed = ran.changes, [], []
+            for t, pin, state in moved:
+                if pin in self.pins:
+                    at = min(max(t, self.live.t + 1e-7), until)
+                    edges += self.live.pin_edges(at, self.program.board.ref, self.pins[pin], LEVELS[state])
+            paused = ran.seconds < until - 2 * _ANSWER_S
+            rows.append(self.on(ran.seconds + _ANSWER_S if paused else until, edges))
+            edges = []
+            if not paused:
+                return until, rows
+        return self.live.t, rows  # too many questions for one step; the next one goes on from here
+
+
+Factory = Callable[[Bench, Program | None, Callable[[], bool]], Engine]
+
+
+class Session(threading.Thread):
+    """An engine that keeps running, not faster than real time, while somebody watches."""
+
+    def __init__(self, project: str, bench: Bench, program: Program | None, engine: Factory) -> None:
+        super().__init__(daemon=True, name=f"live-{project}")
+        self.id = f"live-{uuid.uuid4().hex[:10]}"
+        self.project, self.program = project, program
+        self.first = 0
         self.lock = threading.Condition()
         self.waiting: list[BenchChange] = []
-        self.operated: dict[str, BenchChange] = {}
         self.typed: list[bytes] = []
         self.t = self.sent_to = 0.0
         self.rows: list[Any] = []
@@ -91,32 +291,8 @@ class _Session(threading.Thread):
         self.ended: str | None = None
         self.asked = time.monotonic()
         self.stopping = False
-        changing = {}
-        for control in controls(self.circuit, {}):
-            if control.kind == "pin" or control.reading:
-                continue
-            name = control.id.removeprefix(f"{control.ref}.")
-            instance = find_component(self.circuit, control.ref)
-            value = param(instance, get_part(instance.component_id), name)
-            if value is not None:
-                changing[control.ref, name] = value
-        there = {(p.ref, p.pin) for n in self.circuit.nets for p in n.pins}
-        self.pins = {n: name for n, name in board.names.items() if (board.ref, name) in there}
-        linked = linked_pins(self.circuit, board, every)
-        self.live = LiveCircuit(self.circuit, changing, [(board.ref, name) for name in self.pins.values()])
-        try:
-            self.emulator = Emulator(
-                program,
-                board.nets,
-                linked | {_EVERY_TURN},
-                lambda: self.stopping,
-                emulated_parts(parts, start),
-                quiet,
-                _MOST_CHANGES,
-            )
-        except BaseException:
-            self.live.close()
-            raise
+        self.engine = engine(bench, program, lambda: self.stopping)
+        self.circuit, self.live = self.engine.circuit, self.engine.live
 
     def end(self, why: str | None = None) -> None:
         with self.lock:
@@ -134,54 +310,14 @@ class _Session(threading.Thread):
             self.end(f"{type(exc).__name__}: {exc}")
         finally:
             self.end("stopped")
-            self.live.close()
-            self.emulator.__exit__()
-
-    def _readings(self) -> Values:
-        """What the sensors measure now."""
-        out: Values = {}
-        for p in self.parts:
-            instance = find_component(self.circuit, p.ref)
-            for r in p.device.readings:
-                value = param(instance, get_part(instance.component_id), r.name)
-                if isinstance(value, Quantity):
-                    out.setdefault(p.ref, {})[r.name] = [(self.live.t, value.m_as(r.unit))]
-        return out
-
-    def _voltages(self) -> Inputs:
-        volts, now = self.live.last, self.live.t
-        out: Inputs = {pin: [(now, volts[f"V({self.board.nets[pin]})"])] for pin in self.pins}
-        for p in self.parts:
-            assert p.supply is not None
-            out[p.ref] = [(now, volts[f"V({p.supply[0]})"] - volts[f"V({p.supply[1]})"])]
-        return out
-
-    def _together(self, edges: list[list[Any]], typed: Typed) -> tuple[float, list[Any]]:
-        """Go one step on, with the changes that the user made. Returns the time then, and the new samples.
-
-        The emulator pauses when a pin becomes an input, or when an output changes that leads to an input. The
-        code may read the pin in the next microsecond, so the circuit has to answer first."""
-        until, rows = round(self.t + STEP_S, 9), []
-        for _ in range(_MOST_PAUSES):
-            ran = self.emulator.go(until, self._voltages(), self._readings(), typed)
-            moved, ran.changes, typed = ran.changes, [], []
-            for t, pin, state in moved:
-                if pin in self.pins:
-                    at = min(max(t, self.live.t + 1e-7), until)
-                    edges += self.live.pin_edges(at, self.board.ref, self.pins[pin], LEVELS[state])
-            paused = ran.seconds < until - 2 * _ANSWER_S
-            rows.append(self.live.step(ran.seconds + _ANSWER_S if paused else until, edges))
-            edges = []
-            if not paused:
-                return until, rows
-        return self.live.t, rows  # too many questions for one step; the next one goes on from here
+            self.engine.close()
 
     def _go(self) -> None:
         begun, slowest = time.monotonic(), time.monotonic()
         window = [(0.0, begun)]
         while not self.stopping:
             if self.t >= MAX_S - 1:
-                self.end(f"Live code stops after {MAX_S / 60:.0f} minutes. Start it again to go on.")
+                self.end(f"Live mode stops after {MAX_S / 60:.0f} minutes. Start it again to go on.")
                 return
             if time.monotonic() - self.asked > LEFT_ALONE_S:
                 self.end("Nobody was watching any more.")
@@ -189,16 +325,8 @@ class _Session(threading.Thread):
             with self.lock:
                 changes, self.waiting = self.waiting, []
                 typed, self.typed = self.typed, []
-            edges: list[list[Any]] = []
-            for change in changes:
-                ref, old = operate(self.circuit, {}, change.control, change.value)
-                self.operated[change.control] = change
-                for name in old:
-                    if (ref, name) in self.live.changing:
-                        value = find_component(self.circuit, ref).params[name]
-                        edges += self.live.value_edges(self.t + 1e-6, ref, name, value)
-            until, rows = self._together(edges, [(self.t, text) for text in typed])
-            ran = self.emulator.ran
+            rows = self.engine.forward(changes, [(self.t, text) for text in typed])
+            until, ran = self.engine.t, self.engine.said
             with self.lock:
                 self.t = until
                 self.rows += rows
@@ -227,32 +355,54 @@ class _Session(threading.Thread):
 
     def last_waves(self) -> Waveforms:
         recent = self.recent if len(self.recent) else np.zeros((1, len(self.live.channels)))
-        axis = np.arange(len(recent)) * SAMPLE_S
-        channels = {name: recent[:, n] for n, name in enumerate(self.live.channels)}
-        return Waveforms(SimKind.SPICE_TRAN, axis, channels, self.live.netlist)
+        return waves_of(self.live, recent)
 
     def _check(self) -> None:
         """The limits of the parts, on the last moments."""
-        waves = self.last_waves()
-        if len(waves.axis) < 10:
-            return
-        length = Quantity(value=float(waves.axis[-1]), unit="s")
-        with contextlib.suppress(ForgeError):
-            self.checks = run_checks(self.circuit, waves, Analysis(stop_time=length))
+        self.checks = limits_of(self.circuit, self.last_waves()) or self.checks
 
 
-_sessions: dict[str, _Session] = {}
+def waves_of(live: LiveCircuit, rows: Any) -> Waveforms:
+    channels = {name: rows[:, n] for n, name in enumerate(live.channels)}
+    return Waveforms(SimKind.SPICE_TRAN, np.arange(len(rows)) * SAMPLE_S, channels, live.netlist)
+
+
+def limits_of(circuit: Circuit, waves: Waveforms) -> list[SimCheck]:
+    """Whether every part stays inside its limits. Nothing if that can't be said."""
+    if len(waves.axis) < 10:
+        return []
+    length = Quantity(value=float(waves.axis[-1]), unit="s")
+    with contextlib.suppress(ForgeError):
+        return run_checks(circuit, waves, Analysis(stop_time=length))
+    return []
+
+
+_sessions: dict[str, Session] = {}
+"""Also those of the whole machine, from `machine.py`."""
 _guard = threading.Lock()
 
 
-def _find(ctx: ToolContext, session_id: str) -> _Session:
+def find_session(ctx: ToolContext, session_id: str) -> Session:
     session = _sessions.get(session_id)
     if session is None or session.project != ctx.project.id:
         raise NotFound("this live run has ended; start it again")
     return session
 
 
-def _drop(session: _Session) -> None:
+def begin(project: str, bench: Bench, program: Program | None, engine: Factory) -> Session:
+    """Start a session in place of the one that the project may have."""
+    for old in [s for s in _sessions.values() if s.project == project or not s.is_alive()]:
+        _drop(old)
+    if len(_sessions) >= _MOST_SESSIONS:
+        raise ValidationFailed("live runs are already going on in other projects; stop one there first")
+    session = Session(project, bench, program, engine)
+    with _guard:
+        _sessions[session.id] = session
+    session.start()
+    return session
+
+
+def _drop(session: Session) -> None:
     session.end()
     session.join(timeout=5)
     with _guard:
@@ -288,33 +438,15 @@ def firmware_live_start(ctx: ToolContext, inp: LiveStartIn) -> LiveStartOut:
     running. For the app, where a person presses buttons and watches; it stops by itself when nobody asks for
     samples. To find out what code does, use firmware_run: it is exact, can be repeated, and is kept."""
     store = ctx.project
-    code, bench = code_for(store, inp.ref), current_bench(store)
-    board = connected_board(bench.circuit, inp.ref, code.pins)
-    numbers = {pin: in_numbers(name) for pin, name in code.pins.items()}
-    every = attached(bench.circuit, inp.ref, numbers)
-    parts = [p for p in every if p.problem is None]
-    quiet = quiet_pins(bench.circuit, inp.ref, numbers, parts) & board.nets.keys()
-    ctx.progress(0.2, "compiling", record=False)
-    check, program = build_sketch(inp.ref, code.text, code.board, lambda: ctx.cancelled)
-    if program is None:
-        raise ValidationFailed(
-            "the code has mistakes, so it can't run; firmware_check lists them",
-            {"problems": [p.model_dump() for p in check.problems]},
-        )
-    for old in [s for s in _sessions.values() if s.project == store.id or not s.is_alive()]:
-        _drop(old)
-    if len(_sessions) >= _MOST_SESSIONS:
-        raise ValidationFailed("live code is already running in other projects; stop it there first")
-    session = _Session(store.id, bench, board, program, parts, quiet, inp.clock, every, numbers)
-    with _guard:
-        _sessions[session.id] = session
-    session.start()
+    bench = current_bench(store)
+    program = program_for(ctx, bench, inp.ref, inp.clock)
+    session = begin(store.id, bench, program, Engine)
     return LiveStartOut(
         session_id=session.id,
         channels=session.live.channels,
         dt=SAMPLE_S,
-        displays=shown(every, [], 0),
-        unfinished=session.unfinished,
+        displays=shown(program.every, [], 0),
+        unfinished=session.engine.unfinished,
     )
 
 
@@ -351,12 +483,14 @@ class LiveStepOut(Model):
 def firmware_live_step(ctx: ToolContext, inp: LiveStepIn) -> LiveStepOut:
     """For the app: operate controls of a live run, and get what happened since the last call. It waits a
     moment for new samples."""
-    session = _find(ctx, inp.session_id)
-    known = {c.id: c for c in controls(session.circuit, {})}
+    session = find_session(ctx, inp.session_id)
+    return follow(session, inp)
+
+
+def follow(session: Session, inp: LiveStepIn) -> LiveStepOut:
+    """Operate the controls, wait for new samples, and hand out what happened since the last time."""
     for change in inp.changes:
-        control = known.get(change.control)
-        if control is None or control.kind == "pin":
-            raise ValidationFailed(f"{change.control} can't be operated while the code runs")
+        session.engine.refuse(change)
     with session.lock:
         session.asked = time.monotonic()
         session.waiting += inp.changes
@@ -371,10 +505,11 @@ def firmware_live_step(ctx: ToolContext, inp: LiveStepIn) -> LiveStepOut:
         session.sent_to = session.t
         checks, report = session.checks, session.report
     joined = np.concatenate(rows) if rows else np.zeros((0, 0), dtype="<f4")
-    waves = session.last_waves()
-    parts = (
-        describe(session.every, report, waves, {n: p for p, n in session.numbers.items()}) if report else []
-    )
+    parts, strange, program = [], [], session.program
+    if report and program:
+        names = {n: p for p, n in program.numbers.items()}
+        parts = describe(program.every, report, session.last_waves(), names)
+        strange = strangers(session.circuit, program.every, report)
     if session.ended:
         _drop(session)
     failed = [describe_check(c) for c in checks if not c.passed]
@@ -387,9 +522,7 @@ def firmware_live_step(ctx: ToolContext, inp: LiveStepIn) -> LiveStepOut:
             for r, t, light, rows_ in pictures
         ],
         speed=round(session.speed, 3),
-        problems=list(
-            dict.fromkeys([*failed, *(strangers(session.circuit, session.every, report) if report else [])])
-        ),
+        problems=list(dict.fromkeys([*failed, *strange])),
         checks=checks,
         parts=parts,
         ended=session.ended,
@@ -414,10 +547,15 @@ class LiveStopOut(Model):
 )
 def firmware_live_stop(ctx: ToolContext, inp: LiveStopIn) -> LiveStopOut:
     """For the app: end a live run. The draft keeps the switches and knobs as they were left."""
+    return LiveStopOut(stopped=stop_session(ctx, inp.session_id))
+
+
+def stop_session(ctx: ToolContext, session_id: str) -> bool:
+    """End a session, and leave the controls of the draft as they are now."""
     try:
-        session = _find(ctx, inp.session_id)
+        session = find_session(ctx, session_id)
     except NotFound:
-        return LiveStopOut(stopped=False)
+        return False
     _drop(session)
-    remember_controls(ctx, list(session.operated.values()))
-    return LiveStopOut(stopped=True)
+    remember_controls(ctx, list(session.engine.operated.values()))
+    return True

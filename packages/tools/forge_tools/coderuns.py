@@ -345,29 +345,39 @@ def _alike(a: Inputs, b: Inputs, seconds: float) -> bool:
 
 
 def linked_pins(circuit: Circuit, board: Board, parts: list[Attached]) -> set[int]:
-    """The pins that lead to another pin of the board through parts, not counting ground and the supplies. The
-    emulator itself connects the pins of parts on a bus."""
+    """The pins that lead to another pin of the board through parts, and those that they lead to, not counting
+    ground and the supplies. A signal never leaves a part through an input. The emulator itself connects the
+    pins of parts on a bus."""
     left_out = {board.ref, *(p.ref for p in parts)}
-    kinds = {n.name: n.kind for n in circuit.nets}
-    touching: dict[str, set[str]] = {}
+    kinds = {(c.ref, p.id): p.kind for c in circuit.components for p in c.pins}
+    into: dict[str, set[Ref]] = {}
+    out_of: dict[Ref, set[str]] = {}
     for net in circuit.nets:
-        if net.kind not in ("ground", "power") and not _is_supply(circuit, net):
-            for p in net.pins:
-                if p.ref not in left_out:
-                    touching.setdefault(p.ref, set()).add(net.name)
-    group = {name: name for name in kinds}
+        if net.kind in ("ground", "power") or _is_supply(circuit, net):
+            continue
+        for p in net.pins:
+            if p.ref in left_out:
+                continue
+            if kinds.get((p.ref, p.pin)) != "output":
+                into.setdefault(net.name, set()).add(p.ref)
+            if kinds.get((p.ref, p.pin)) != "input":
+                out_of.setdefault(p.ref, set()).add(net.name)
 
-    def root(name: str) -> str:
-        while group[name] != name:
-            name = group[name]
-        return name
+    def reached(start: str) -> set[str]:
+        found, todo = {start}, [start]
+        while todo:
+            for ref in into.get(todo.pop(), ()):
+                new = out_of.get(ref, set()) - found
+                found |= new
+                todo += new
+        return found
 
-    for nets in touching.values():
-        first, *others = sorted(nets)
-        for other in others:
-            group[root(other)] = root(first)
-    roots = {pin: root(net) for pin, net in board.nets.items()}
-    return {pin for pin, r in roots.items() if list(roots.values()).count(r) > 1}
+    linked: set[int] = set()
+    for pin, net in board.nets.items():
+        nets = reached(net)
+        others = {other for other, name in board.nets.items() if other != pin and name in nets}
+        linked |= others | ({pin} if others else set())
+    return linked
 
 
 def _is_supply(circuit: Circuit, net: Net) -> bool:

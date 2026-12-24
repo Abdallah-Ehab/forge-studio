@@ -169,6 +169,7 @@
     supply_voltage_min: !q 4.8 V
     supply_voltage_max: !q 7.2 V
     rated_voltage: !q 6 V
+    torque_voltage: !q 4.8 V
     running_current: !q 0.9 A
     stall_current: !q 2.5 A
     stall_torque: !q 9.4 kgf*cm

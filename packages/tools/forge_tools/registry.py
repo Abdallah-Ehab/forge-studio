@@ -45,6 +45,7 @@ TOOL_MODULES = (
     "examples",
     "firmware",
     "livecode",
+    "machine",
     "busparts",
     "coderuns",
     "questions",

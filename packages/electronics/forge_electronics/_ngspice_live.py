@@ -10,16 +10,22 @@ Then:   {"until": time, "edges": [[time, source, level, how long the change take
 Answer: {"t": time, "samples": base64 of 32-bit floats, row by row, "last": [the value of each vector now]}
         or {"error": what ngspice said}
 A sample is the mean over the time around it, so that fast signals show their average.
+
+With "shafts" in the first line, motors turn joints meanwhile; `_shafts.py` describes them. Then every message
+may have "frozen", what holds for the joints from now on, and every answer has "shafts", what they did.
+"calm" in a message promises that the next one changes nothing in its first moments.
 No numpy or Forge imports here.
 """
 
 import base64
+import importlib.util
 import json
 import os
 import re
 import sys
 import threading
 from array import array
+from pathlib import Path
 from typing import Any
 
 import cffi
@@ -43,6 +49,8 @@ int ngSpice_Command(char *);
 int ngSpice_Circ(char **);
 """
 _TINY = 1e-12
+_FIRST_S = 1e-6
+_CALM_S = 5e-5
 _BAD = re.compile(
     r"\berror\b|singular matrix|unknown|not found|undefined|timestep too small|no such", re.IGNORECASE
 )
@@ -77,12 +85,18 @@ class Source:
 class Live:
     def __init__(self, job: dict[str, Any]) -> None:
         self.sources = {name: Source(level) for name, level in job["sources"].items()}
-        self.known = {name.encode(): source for name, source in self.sources.items()}
+        self.known: dict[bytes, Any] = {name.encode(): s.at for name, s in self.sources.items()}
+        self.shafts: Any = None
+        if job.get("shafts"):
+            self.shafts = shafts_of(job["shafts"])
+            for name in self.shafts.sources:
+                self.known[name.encode()] = lambda t, name=name: self.shafts.level(name, t)
         self.names: list[str] = job["vectors"]
         self.dt: float = job["dt"]
         self.state = threading.Condition()
         self.until = 0.0
         self.waiting = False
+        self.first = _FIRST_S
         self.ended = False
         self.corners: list[float] = []  # moments that a step must not jump over
         self.log: list[str] = []
@@ -102,15 +116,17 @@ class Live:
                 self.state.notify_all()
                 self.state.wait_for(lambda: t <= self.until + _TINY)
                 self.waiting = False
-        out[0] = self.known[FFI.string(name).lower()].at(t)
+        out[0] = self.known[FFI.string(name).lower()](t)
         return 0
 
     def limit(self, t: float, delta: Any, *_: Any) -> int:
         """Make the next step end exactly at the next corner, or where it has to wait. The first step after a
         wait is tiny, because its length is chosen before anybody knows what happens next."""
         if t >= self.until - _TINY:
-            delta[0] = min(delta[0], 1e-6)
+            delta[0] = min(delta[0], self.first)
             return 0
+        if self.shafts:
+            delta[0] = min(delta[0], self.shafts.longest())
         end = self.until
         for corner in self.corners:
             if corner > t + _TINY:
@@ -130,6 +146,9 @@ class Live:
             self.now = new
             return 0
         t0, old = self.t, self.now
+        if self.shafts and t > t0:
+            names = self.names
+            self.shafts.go(t, dict(zip(names, old, strict=True)), dict(zip(names, new, strict=True)))
         while t > (edge := (self.count + 0.5) * self.dt):
             part = (edge - t0) / (t - t0)
             there = [a + (b - a) * part for a, b in zip(old, new, strict=True)]
@@ -160,8 +179,10 @@ class Live:
 
     # --- Called by the main thread
 
-    def step(self, until: float, edges: list[list[Any]]) -> dict[str, Any]:
+    def step(self, until: float, edges: list[list[Any]], frozen: Any = None, calm: bool = False) -> Any:
         with self.state:
+            if frozen:
+                self.shafts.frozen(frozen)
             for t, name, level, over in edges:
                 self.sources[name].change(t, level, over)
                 self.corners += [t, t + over]
@@ -169,6 +190,7 @@ class Live:
             for source in self.sources.values():
                 source.forget(self.t - 1e-3)
             self.until = until
+            self.first = _CALM_S if calm else _FIRST_S
             self.waiting = False
             self.state.notify_all()
             self.state.wait_for(lambda: self.waiting or self.ended)
@@ -176,7 +198,18 @@ class Live:
             said = [line.removeprefix("stderr ").strip() for line in self.log if _BAD.search(line)]
             return {"error": said[0] if said else "ngspice stopped"}
         samples, self.samples = self.samples, array("f")
-        return {"t": until, "samples": base64.b64encode(samples.tobytes()).decode(), "last": self.now}
+        out = {"t": until, "samples": base64.b64encode(samples.tobytes()).decode(), "last": self.now}
+        return {**out, "shafts": self.shafts.report()} if self.shafts else out
+
+
+def shafts_of(job: dict[str, Any]) -> Any:
+    """`python -I` doesn't find the file next to this one by itself."""
+    path = Path(__file__).with_name("_shafts.py")
+    spec = importlib.util.spec_from_file_location("_shafts", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.Shafts(job)
 
 
 FFI: Any = cffi.FFI()
@@ -211,7 +244,7 @@ def main() -> None:
     lib.ngSpice_Command(b"bg_run")
     for line in sys.stdin:
         said = json.loads(line)
-        print(json.dumps(live.step(said["until"], said["edges"])), flush=True)
+        print(json.dumps(live.step(**said)), flush=True)
 
 
 if __name__ == "__main__":

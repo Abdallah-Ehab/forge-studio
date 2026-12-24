@@ -1,0 +1,1046 @@
+"""The whole machine: the code runs, it drives the circuit, the circuit drives the motors, the motors move the
+joints of the assembly, and the joints press switches and turn sensors, which the code reads.
+
+The electrical side is ngspice, the mechanical side MuJoCo. A small motor speeds up within a millisecond, so
+the two can't just take turns: winding and rotor would shake each other. Instead the shafts live in the
+process of ngspice and move on with each of its own time steps (`_shafts.py`). What MuJoCo works out changes
+slowly: the inertia that each joint feels, gravity, and the friction in couplings. It is renewed every 2.5 ms.
+"""
+
+import base64
+import time
+import uuid
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from functools import partial
+from itertools import pairwise
+from math import degrees, pi, radians
+from typing import Annotated, Any, Literal
+
+import numpy as np
+from forge_core.errors import ForgeError, NotFound, ValidationFailed
+from forge_core.event_types import SimFrameBatch, SimStarted
+from forge_core.files import write_text_atomic
+from forge_core.schemas import (
+    Actuator,
+    Assembly,
+    Circuit,
+    Id,
+    Joint,
+    Model,
+    Ref,
+    SimKind,
+    SimRun,
+    content_hash,
+    utcnow,
+)
+from forge_core.store import ProjectStore
+from forge_core.units import Current, Duration, Quantity, q
+from forge_electronics.bench import Control, controls, operate
+from forge_electronics.circuit import find_component, param, quantity
+from forge_electronics.live import SAMPLE_S, LiveCircuit, ShaftMotor
+from forge_electronics.sketch import runnable
+from forge_parts import get_part
+from forge_physics.live import LiveJoints
+from pydantic import AwareDatetime, Field, FiniteFloat, NaiveDatetime
+
+from forge_tools.bench import Bench, BenchChange, BenchMoment, current_bench, describe_check
+from forge_tools.busparts import BusPart, Display, describe, shown, strangers
+from forge_tools.coderuns import TypedText
+from forge_tools.firmware import code_for, sketches
+from forge_tools.livecode import (
+    Engine,
+    LiveStepIn,
+    LiveStepOut,
+    LiveStopIn,
+    LiveStopOut,
+    Program,
+    begin,
+    find_session,
+    follow,
+    limits_of,
+    program_for,
+    stop_session,
+    waves_of,
+)
+from forge_tools.mechanical import assembly_parts
+from forge_tools.registry import ToolContext, tool
+
+FILE = ("mechanical", "machine.json")
+STEP_S = 0.005
+EXCHANGE_S = 0.0025
+MAX_RUN_S = 60.0
+WALL_S = 240.0
+_CALM_S = 6e-5
+"""Switches that a joint presses change this long after the exchange, so that its last step needn't be tiny."""
+_PIECE_S = 0.5  # the limits of the parts are checked on pieces of this length
+_STUCK_S = 0.1
+_POSITIONS = 21  # of each joint, in the facts
+_MAX_EVENTS = 200
+_BATCH_BYTES = 48 * 1024
+
+SERVO_CENTRE = Quantity(value=1472, unit="us")
+SERVO_PER_DEGREE = Quantity(value=10.31, unit="us")
+
+
+# --- What a joint operates ------------------------------------------------------------------------
+
+
+class SwitchLink(Model):
+    """A joint presses a switch or button, or brings the magnet to a Hall sensor."""
+
+    kind: Literal["switch"]
+    ref: Ref = Field(description="The switch in the circuit, such as SW2")
+    joint_id: Id
+    pressed: Literal["above", "below"] = Field(description="On which side of `at` it is pressed")
+    at: Quantity = Field(description="Position of the joint: a length, or an angle for a turning one")
+
+
+class KnobLink(Model):
+    """A joint turns a potentiometer."""
+
+    kind: Literal["knob"]
+    ref: Ref = Field(description="The potentiometer in the circuit, such as RV1")
+    joint_id: Id
+    at_zero: Quantity = Field(description="Position of the joint where the knob is at 0")
+    at_full: Quantity = Field(description="Position of the joint where the knob is at 1")
+
+
+class AngleLink(Model):
+    """The magnet of an AS5600 angle sensor sits on a turning joint."""
+
+    kind: Literal["angle"]
+    ref: Ref = Field(description="The sensor in the circuit, such as U2")
+    joint_id: Id
+    at_home: Quantity = Field(
+        default=Quantity(value=0, unit="deg"), description="What it measures with the joint at 0"
+    )
+    turns: FiniteFloat = Field(
+        default=1.0, description="Turns of the magnet for one of the joint; negative if it counts backwards"
+    )
+
+
+class ServoLink(Model):
+    """How a hobby servo is mounted on its joint. Only needed where it differs from the usual."""
+
+    kind: Literal["servo"]
+    ref: Ref = Field(description="The servo in the circuit, such as M2")
+    centre: Duration = Field(
+        default=SERVO_CENTRE, description="Length of the pulses with which the joint is at 0"
+    )
+    per_degree: Quantity = Field(
+        default=SERVO_PER_DEGREE,
+        description="How much longer the pulses are for each degree of the servo; negative turns it round",
+    )
+
+
+Link = Annotated[SwitchLink | KnobLink | AngleLink | ServoLink, Field(discriminator="kind")]
+
+
+class Links(Model):
+    items: list[Link] = Field(default_factory=list)
+
+
+def load_links(store: ProjectStore) -> list[Link]:
+    path = store.resolve(*FILE)
+    return Links.model_validate_json(path.read_text()).items if path.exists() else []
+
+
+def _unit(joint: Joint) -> str:
+    return "rad" if joint.kind == "revolute" else "m"
+
+
+def _shown(joint: Joint) -> str:
+    return "deg" if joint.kind == "revolute" else "mm"
+
+
+def _length(joint: Joint, value: float) -> Quantity:
+    return q(round(q(value, _unit(joint)).m_as(_shown(joint)), 2) + 0.0, _shown(joint))
+
+
+def _link_problem(link: Link, circuit: Circuit, joints: dict[str, Joint]) -> str | None:
+    """Why a link can't work, in words."""
+    part = next((get_part(c.component_id) for c in circuit.components if c.ref == link.ref), None)
+    if part is None:
+        return f"{link.ref} isn't in the circuit"
+    wanted = {
+        "switch": isinstance(part.params.get("active"), bool),
+        "knob": part.id.startswith("potentiometer"),
+        "angle": part.id == "as5600",
+        "servo": part.params.get("motor_type") == "hobby_servo",
+    }
+    words = {
+        "switch": "a switch, a button or a Hall sensor", "knob": "a potentiometer",
+        "angle": "an AS5600 angle sensor", "servo": "a hobby servo",
+    }  # fmt: skip
+    if not wanted[link.kind]:
+        return f"{link.ref} is {part.name}, not {words[link.kind]}"
+    if isinstance(link, ServoLink):
+        if not link.per_degree.is_compatible("s") or link.per_degree.value == 0:
+            return f"{link.ref}: per_degree must be a time, such as 10.3 us, and not zero"
+        return None
+    joint = joints.get(link.joint_id)
+    if joint is None:
+        return f"{link.ref}: there is no turning or sliding joint {link.joint_id!r}"
+    if isinstance(link, AngleLink):
+        return None if joint.kind == "revolute" else f"{link.ref}: {joint.id} doesn't turn"
+    places = [link.at] if isinstance(link, SwitchLink) else [link.at_zero, link.at_full]
+    if any(not p.is_compatible(_unit(joint)) for p in places):
+        return f"{link.ref}: positions of {joint.id} need a unit like {_shown(joint)}"
+    if isinstance(link, KnobLink) and link.at_zero.m_as(_unit(joint)) == link.at_full.m_as(_unit(joint)):
+        return f"{link.ref}: at_zero and at_full must differ"
+    return None
+
+
+def _link_words(link: Link) -> str:
+    if isinstance(link, SwitchLink):
+        return f"{link.ref} is pressed when {link.joint_id} is {link.pressed} {link.at}"
+    if isinstance(link, KnobLink):
+        return f"{link.ref} goes from 0 at {link.at_zero} to 1 at {link.at_full} of {link.joint_id}"
+    if isinstance(link, AngleLink):
+        return f"{link.ref} measures the angle of {link.joint_id}"
+    return f"{link.ref} holds its joint at 0 with pulses of {link.centre}"
+
+
+# --- The machine ----------------------------------------------------------------------------------
+
+
+@dataclass
+class Drive:
+    actuator: Actuator
+    motor: ShaftMotor
+    kind: str
+    free_speed: float
+    """rad/s at the motor's own shaft."""
+
+
+@dataclass
+class Machine:
+    circuit: Circuit
+    joints: LiveJoints
+    drives: list[Drive]
+    links: list[Link]
+    still: dict[Id, str]
+    """Why a motor doesn't move, by actuator."""
+    problems: list[str]
+    assumptions: list[str]
+    start: list[float]
+
+
+def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link], notes: list[str]) -> Drive:
+    """Raises ValidationFailed, with the reason in words, if this motor can't be simulated."""
+    if a.circuit_ref is None:
+        raise ValidationFailed("it names no motor of the circuit; set circuit_ref with assembly_set_actuator")
+    instance = next((c for c in circuit.components if c.ref == a.circuit_ref), None)
+    if instance is None:
+        raise ValidationFailed(f"{a.circuit_ref} isn't in the circuit, or nothing is connected to it")
+    part = get_part(instance.component_id)
+    if a.component_id and a.component_id != instance.component_id:
+        raise ValidationFailed(f"it is {a.component_id}, but {a.circuit_ref} in the circuit is {part.id}")
+    kind = str(part.params.get("motor_type"))
+    if kind not in ("dc_brushed", "hobby_servo", "stepper_bipolar", "stepper_unipolar") or not part.spice:
+        raise ValidationFailed(f"Forge has no live model of {part.name}")
+    joint = next((j for j in joints.joints if j.id == a.joint_id), None)
+    if joint is None:
+        raise ValidationFailed(f"{a.joint_id} doesn't turn or slide")
+    if joint.id not in joints.independent:
+        raise ValidationFailed(f"{joint.id} follows another joint; put the motor on that one")
+    if joint.kind != "revolute":
+        raise ValidationFailed(f"a turning motor can't drive {joint.id}, which slides; use a screw or a belt")
+    at = joints.independent.index(joint.id)
+    needed = {
+        "dc_brushed": ["back_emf_constant", "torque_constant", "friction_torque", "winding_resistance",
+                       "winding_inductance"],
+        "hobby_servo": ["stall_torque", "speed", "travel", "running_current", "stall_current"],
+        "stepper_bipolar": ["holding_torque", "rated_current", "step_angle", "winding_resistance",
+                            "winding_inductance"],
+        "stepper_unipolar": ["pull_in_torque", "rated_voltage", "step_angle", "gear_ratio",
+                             "winding_resistance", "winding_inductance"],
+    }[kind]  # fmt: skip
+    if missing := [n for n in needed if param(instance, part, n) is None]:
+        raise ValidationFailed(f"the library has no {' or '.join(missing)} of {part.name}")
+    inertia = quantity(instance, part, "rotor_inertia", "kg*m^2") or 0.0
+    if a.rotor_inertia:
+        inertia = a.rotor_inertia.m_as("kg*m^2")
+    if not inertia:
+        notes.append(f"The rotor inertia of {part.name} isn't known, so {a.id} speeds up too fast")
+    joints.rotors[at] += a.gear_ratio**2 * inertia
+    pulses = angles = (0.0, 0.0)
+    speed = quantity(instance, part, "no_load_speed", "rad/s") or 0.0
+    if kind == "hobby_servo":
+        speed = quantity(instance, part, "speed", "rad/s") or 0.0
+        link = next((x for x in links if isinstance(x, ServoLink) and x.ref == instance.ref), None)
+        link = link or ServoLink(kind="servo", ref=instance.ref)
+        half = (quantity(instance, part, "travel", "rad") or 0.0) / 2
+        reach, turned = abs(link.per_degree.m_as("s")) * degrees(half), half / a.gear_ratio
+        pulses = link.centre.m_as("s") - reach, link.centre.m_as("s") + reach
+        angles = (-turned, turned) if link.per_degree.value > 0 else (turned, -turned)
+        notes.append(
+            f"{instance.ref}: pulses of {link.centre.m_as('us'):.0f} us hold {joint.id} at 0, and "
+            f"{abs(link.per_degree.m_as('us')):.3g} us more turn the servo by 1 degree, up to "
+            f"{degrees(half):.0f} degrees each way. Servos differ; measure yours and set it with machine_link"
+        )
+        notes.append(
+            f"{instance.ref}: its own control is ideal, only limited by the torque, speed and supply voltage "
+            "in the library. Without pulses for 0.1 s it lets go"
+        )
+    elif kind.startswith("stepper"):
+        notes.append(
+            f"{instance.ref}: steps, lost steps and the current in its windings are simulated. Friction and "
+            "losses inside the motor aren't known, so it swings longer after a step than a real one"
+        )
+    if kind == "stepper_unipolar":
+        notes.append(
+            f"{instance.ref}: its torque with one winding on is taken as the datasheet's pull-in torque, "
+            "which is less than it really has. A real one also holds itself without current; this one doesn't"
+        )
+    motor = ShaftMotor(instance.ref, at, a.gear_ratio, a.gear_efficiency, pulses, angles)
+    return Drive(a, motor, kind, speed)
+
+
+def machine_of(
+    store: ProjectStore, bench: Bench, start: dict[Id, Quantity], links: list[Link] | None = None
+) -> Machine:
+    """Put the assembly and the circuit together. Raises ValidationFailed if nothing can be simulated."""
+    assembly: Assembly = store.load_assembly()
+    if not assembly.instances:
+        raise ValidationFailed("the assembly is empty, so there is nothing to move")
+    joints = LiveJoints(assembly, assembly_parts(store, assembly))
+    by_id = {j.id: j for j in joints.joints}
+    circuit, _ = runnable(bench.circuit)
+    links = load_links(store) if links is None else links
+    problems, works = [], []
+    for link in links:
+        problem = _link_problem(link, circuit, by_id)
+        if problem:
+            problems.append(f"{problem}. This link is left out")
+        else:
+            works.append(link)
+    positions = {}
+    for name, value in start.items():
+        if name not in joints.independent:
+            raise NotFound(f"no joint {name!r} that moves by itself", {"known": joints.independent})
+        if not value.is_compatible(_unit(by_id[name])):
+            raise ValidationFailed(f"the start of joint {name!r} needs a unit like {_shown(by_id[name])}")
+        positions[name] = value.m_as(_unit(by_id[name]))
+    begins = joints.start(positions)
+    drives, still = list[Drive](), dict[Id, str]()
+    notes = [
+        "Rigid bodies. Parts don't touch or stop each other; only the limits of the joints are end stops",
+        "Backlash, bending, heat, and how a motor changes when it gets warm are not simulated",
+    ]
+    for a in assembly.actuators:
+        try:
+            if any(d.motor.ref == a.circuit_ref for d in drives):
+                raise ValidationFailed(f"{a.circuit_ref} already drives another joint")
+            drives.append(_drive(a, circuit, joints, works, notes))
+        except ValidationFailed as exc:
+            still[a.id] = exc.message
+    driven = {d.actuator.joint_id for d in drives}
+    for a in assembly.actuators:
+        if a.id in still and a.joint_id not in driven and a.joint_id in joints.independent:
+            joints.lock(a.joint_id, begins[joints.independent.index(a.joint_id)])
+            problems.append(f"{a.id} can't be simulated: {still[a.id]}. {a.joint_id} stands still")
+        elif a.id in still:
+            problems.append(f"{a.id} can't be simulated: {still[a.id]}")
+    refs = {d.motor.ref for d in drives}
+    for c in circuit.components:
+        if get_part(c.component_id).params.get("motor_type") and c.ref not in refs:
+            if c.ref not in {a.circuit_ref for a in assembly.actuators}:
+                problems.append(f"{c.ref} moves no joint; link it with assembly_set_actuator, circuit_ref")
+    used = {a.joint_id for a in assembly.actuators}
+    if free := [j for j in joints.independent if j not in used]:
+        notes.append(f"Joints without a motor swing freely: {', '.join(free)}")
+    if bare := [j.id for j in joints.joints if j.damping is None and j.friction is None]:
+        notes.append(f"No bearing friction was given for {', '.join(bare)}, so it is taken as zero")
+    if any(d.kind == "dc_brushed" for d in drives):
+        notes.append("A gearmotor without power holds only by its own friction; gears often hold better")
+    inertia = [i for i in range(len(joints.independent)) if joints.rotors[i]]
+    if any(d.kind == "dc_brushed" for d in drives) and inertia:
+        for d in drives:
+            part = get_part(find_component(circuit, d.motor.ref).component_id)
+            notes += [f"{d.motor.ref}: {n}" for n in part.notes if n.startswith("Assumed: ")]
+    return Machine(circuit, joints, drives, works, still, problems, notes, begins)
+
+
+@dataclass
+class Happened:
+    t: float
+    ref: str
+    text: str
+
+
+class MachineEngine(Engine):
+    """Code, circuit and moving parts together."""
+
+    step_s = STEP_S
+
+    def __init__(
+        self, machine: Machine, bench: Bench, program: Program | None, cancelled: Callable[[], bool]
+    ) -> None:
+        self.machine = machine
+        self.x, self.v = list(machine.start), [0.0] * len(machine.start)
+        self.motion: list[list[float]] = []
+        """A row for each `SAMPLE_S`, first at 0; the columns are `names`."""
+        self.happened: list[Happened] = []
+        self.hits: list[tuple[float, int, float]] = []
+        ids = [j.id for j in machine.joints.joints]
+        self.names = [*(f"q({n})" for n in ids), *(f"qd({n})" for n in ids)]
+        self.names += [f"tau({d.actuator.id})" for d in machine.drives]
+        self.where = {n: k for k, n in enumerate(ids)}
+        self.told: dict[str, Any] = {}
+        self.sent = 0, 0, 0
+        """How much of `motion`, `happened` and `hits` the page has."""
+        bench = bench.model_copy(deep=True)
+        for control, value in self._linked().items():
+            operate(bench.circuit, {}, control, value)
+        super().__init__(bench, program, cancelled)
+        self._log()
+
+    def open(self, changing: dict[tuple[Ref, str], Any], pins: list[tuple[Ref, str]]) -> LiveCircuit:
+        m = self.machine
+        frozen = m.joints.frozen(self.x, self.v, 0)
+        return LiveCircuit(self.circuit, changing, pins, [d.motor for d in m.drives], self.x, frozen)
+
+    def controls(self) -> list[Control]:
+        """Without those that a joint operates, and the load of motors that have a real one."""
+        taken = {link.ref for link in self.machine.links} | {d.motor.ref for d in self.machine.drives}
+        return [c for c in super().controls() if c.ref not in taken]
+
+    def refuse(self, change: BenchChange) -> None:
+        ref = change.control.partition(".")[0]
+        for link in self.machine.links:
+            if link.ref == ref and not isinstance(link, ServoLink):
+                raise ValidationFailed(f"{ref} can't be operated by hand: {_link_words(link)}")
+        super().refuse(change)
+
+    def on(self, until: float, edges: list[list[Any]]) -> Any:
+        rows = []
+        while True:
+            start = self.live.t
+            grid = (int(start / EXCHANGE_S + 1e-6) + 1) * EXCHANGE_S
+            end = until if grid > until - 1e-6 else round(grid, 9)
+            edges = edges + self._press()
+            frozen = self.machine.joints.frozen(self.x, self.v, end - start)
+            last = end == until
+            rows.append(self.live.step(end, edges, frozen, calm=not last))
+            edges = []
+            state = self.live.shafts
+            self.x, self.v = state.x, state.v
+            self.hits += [(t, int(j), v) for t, j, v in state.hits]
+            if len(self.motion) * SAMPLE_S <= end + 1e-6:
+                self._log()
+            if last:
+                return np.concatenate(rows)
+
+    def _positions(self) -> Any:
+        return self.machine.joints.positions(self.x)
+
+    def _log(self) -> None:
+        joints = self.machine.joints
+        torque = self.live.shafts.torque or [0.0] * len(self.machine.drives)
+        ratios = [d.motor.ratio for d in self.machine.drives]
+        turned = [t * r for t, r in zip(torque, ratios, strict=True)]
+        self.motion.append([*joints.positions(self.x), *joints.positions(self.v), *turned])
+
+    def _linked(self) -> dict[str, Any]:
+        """The controls that joints operate, with their values now."""
+        at, out = self._positions(), dict[str, Any]()
+        by_id = {j.id: j for j in self.machine.joints.joints}
+        for link in self.machine.links:
+            if isinstance(link, ServoLink):
+                continue
+            x, unit = float(at[self.where[link.joint_id]]), _unit(by_id[link.joint_id])
+            if isinstance(link, SwitchLink):
+                beyond = x - link.at.m_as(unit)
+                out[f"{link.ref}.active"] = beyond >= 0 if link.pressed == "above" else beyond <= 0
+            elif isinstance(link, KnobLink):
+                zero, full = link.at_zero.m_as(unit), link.at_full.m_as(unit)
+                out[f"{link.ref}.position"] = min(max((x - zero) / (full - zero), 0.0), 1.0)
+            else:
+                angle = (link.at_home.m_as("rad") + link.turns * x) % (2 * pi)
+                out[f"{link.ref}.angle"] = degrees(angle)
+        return out
+
+    def _press(self) -> list[list[Any]]:
+        """The joints operate their switches, knobs and sensors."""
+        edges: list[list[Any]] = []
+        for control, value in self._linked().items():
+            old = self.told.get(control)
+            if old is not None and (old == value if isinstance(value, bool) else abs(old - value) < 1e-5):
+                continue
+            self.told[control] = value
+            if old is None:
+                continue
+            self.soon = _CALM_S
+            edges += self.operate(control, value)
+            self.soon = Engine.soon
+            if isinstance(value, bool) and len(self.happened) < _MAX_EVENTS:
+                ref = control.partition(".")[0]
+                self.happened.append(Happened(self.live.t, ref, "pressed" if value else "let go"))
+        return edges
+
+
+# --- Tools ----------------------------------------------------------------------------------------
+
+
+class LinkIn(Model):
+    links: list[Link] = Field(
+        default_factory=list, description="Added, or in place of the link that the same part had"
+    )
+    remove: list[Ref] = Field(default_factory=list, description="Parts whose link goes away")
+
+
+class MachineMotor(Model):
+    actuator_id: Id
+    ref: Ref | None = Field(description="The motor in the circuit")
+    joint_id: Id
+    works: bool = Field(description="Whether a live run can move it")
+    message: str = Field(description="Why not, or how it is simulated")
+
+
+class MachineJoint(Model):
+    joint_id: Id
+    turns: bool
+    start: Quantity
+    lower: Quantity | None = Field(description="End stop, if the joint has limits")
+    upper: Quantity | None
+
+
+class MachineOut(Model):
+    motors: list[MachineMotor]
+    joints: list[MachineJoint]
+    links: list[Link]
+    says: list[str] = Field(description="The links in words")
+    code: Ref | None = Field(description="The board whose code runs, if there is any")
+    controls: list[Control] = Field(description="What a person can operate; joints operate the others")
+    problems: list[str] = Field(description="What isn't simulated, by name and with the reason")
+    assumptions: list[str]
+
+
+class NoArgs(Model):
+    """No arguments."""
+
+
+def _board(store: ProjectStore, circuit: Circuit, ref: Ref | None) -> Ref | None:
+    """The board whose code runs. None if there is no code."""
+    if ref is not None:
+        return ref
+    here = {c.ref for c in circuit.components}
+    found = []
+    for name in sketches(store):
+        try:
+            code_for(store, name)
+        except ForgeError:
+            continue
+        found += [name] if name in here else []
+    if len(found) > 1:
+        raise ValidationFailed(f"several boards have code ({', '.join(found)}); say which one with ref")
+    return found[0] if found else None
+
+
+_WAYS = {
+    "dc_brushed": "from the current in its winding, against its own friction",
+    "hobby_servo": "to the angle that its pulses ask for, as fast as it can",
+    "stepper_bipolar": "from the current in its windings, step by step",
+    "stepper_unipolar": "from the current in its windings, step by step",
+}
+
+
+def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
+    machine = machine_of(store, bench, {})
+    joints = machine.joints
+    ways = {d.actuator.id: _WAYS[d.kind] for d in machine.drives}
+    at = joints.positions(machine.start)
+    board = _board(store, bench.circuit, None)
+    linked = {link.ref for link in machine.links} | {d.motor.ref for d in machine.drives}
+
+    def limit(j: Joint, which: str) -> Quantity | None:
+        return _length(j, getattr(j.limits, which).m_as(_unit(j))) if j.limits else None
+
+    return MachineOut(
+        motors=[
+            MachineMotor(
+                actuator_id=a.id, ref=a.circuit_ref, joint_id=a.joint_id, works=a.id in ways,
+                message=ways.get(a.id) or machine.still[a.id],
+            )
+            for a in store.load_assembly().actuators
+        ],
+        joints=[
+            MachineJoint(
+                joint_id=j.id, turns=j.kind == "revolute", start=_length(j, float(x)),
+                lower=limit(j, "lower"), upper=limit(j, "upper"),
+            )
+            for j, x in zip(joints.joints, at, strict=True)
+        ],
+        links=machine.links,
+        says=[_link_words(link) for link in machine.links],
+        code=board,
+        controls=[
+            c
+            for c in controls(machine.circuit, bench.pins)
+            if c.ref not in linked and not (c.kind == "pin" and board)
+        ],
+        problems=machine.problems,
+        assumptions=machine.assumptions,
+    )  # fmt: skip
+
+
+@tool(name="machine_get", title="Get the whole machine", read_only=True, destructive=False, recorded=False)
+def machine_get(ctx: ToolContext, inp: NoArgs) -> MachineOut:
+    """How circuit and moving parts belong together: which motor of the circuit drives which joint and how it
+    is simulated, which joint presses which switch or turns which sensor, what a person can operate, and what
+    can't be simulated and why. Motors are linked by the circuit_ref of assembly_set_actuator, switches and
+    sensors by machine_link. The circuit is the user's draft, or the design if there is no draft."""
+    return _describe(ctx.project, current_bench(ctx.project))
+
+
+@tool(name="machine_link", title="Link joints to switches and sensors", read_only=True, destructive=False)
+def machine_link(ctx: ToolContext, inp: LinkIn) -> MachineOut:
+    """Say which joint operates which part of the circuit, for machine_run and the live mode: a switch, button
+    or Hall sensor that is pressed on one side of a position, a potentiometer that a joint turns, an AS5600
+    whose magnet sits on a joint, or how a servo is mounted. For an end switch, put it a little before the
+    limit of the joint. This is kept in the project and isn't part of what the gates approve."""
+    store, bench = ctx.project, current_bench(ctx.project)
+    with store.lock("machine"):
+        items = {link.ref: link for link in load_links(store)}
+        for ref in inp.remove:
+            if items.pop(ref, None) is None:
+                raise NotFound(f"no joint operates {ref}", {"known": sorted(items)})
+        joints = {j.id: j for j in store.load_assembly().joints if j.kind in ("revolute", "prismatic")}
+        for link in inp.links:
+            if problem := _link_problem(link, bench.circuit, joints):
+                raise ValidationFailed(problem)
+            items[link.ref] = link
+        text = Links(items=list(items.values())).model_dump_json(indent=2) + "\n"
+        write_text_atomic(store.artifact_path(*FILE), text)
+    return _describe(store, bench)
+
+
+class MachineIn(Model):
+    ref: Ref | None = Field(
+        default=None, description="The board whose code runs. Only needed if several boards have code"
+    )
+    use_code: bool = Field(
+        default=True, description="false: no code runs, and controller pins are controls, such as U1.D5"
+    )
+    start_positions: dict[Id, Quantity] = Field(
+        default_factory=dict, description="Of joints that move by themselves. Default: home, i.e. 0"
+    )
+    clock: AwareDatetime | NaiveDatetime | None = Field(
+        default=None, description="What clock parts show at the start, as for firmware_run"
+    )
+
+
+def _prepare(ctx: ToolContext, inp: MachineIn) -> tuple[Bench, Machine, Program | None]:
+    store, bench = ctx.project, current_bench(ctx.project)
+    machine = machine_of(store, bench, inp.start_positions)
+    if not machine.drives:
+        why = " ".join(f"{p}." for p in machine.problems)
+        raise ValidationFailed(f"no motor of the circuit moves a joint. {why}".strip())
+    board = _board(store, bench.circuit, inp.ref) if inp.use_code else None
+    return bench, machine, program_for(ctx, bench, board, inp.clock) if board else None
+
+
+class RunIn(MachineIn):
+    length: Duration = Field(
+        default=Quantity(value=5, unit="s"), description="In the time of the machine, at most 60 s"
+    )
+    before: list[BenchChange] = Field(
+        default_factory=list, description="Controls at the start, where they differ from the draft's"
+    )
+    moments: Annotated[list[BenchMoment], Field(max_length=100)] = Field(
+        default_factory=list,
+        description="What somebody does meanwhile, such as pressing SW1.active at 1 s and letting it go "
+        "at 1.2 s",
+    )
+    serial_input: Annotated[list[TypedText], Field(max_length=100)] = Field(
+        default_factory=list, description="Text for Serial.read, in order"
+    )
+    title: Annotated[str, Field(min_length=1, max_length=80)] | None = None
+
+
+class EndStopHit(Model):
+    at: Duration
+    end: Literal["lower", "upper"]
+    speed: Quantity
+
+
+class JointFacts(Model):
+    joint_id: Id
+    start: Quantity
+    end: Quantity
+    lowest: Quantity
+    highest: Quantity
+    top_speed: Quantity
+    moving_at_end: bool
+    end_stops: list[EndStopHit] = Field(description="When it ran into the limits of the joint, and how fast")
+    positions: list[Quantity] = Field(description="At the `times` of the result")
+
+
+class StallFact(Model):
+    begin: Duration
+    end: Duration
+    current: Current = Field(description="Mean in this time")
+
+
+class MotorFacts(Model):
+    ref: Ref
+    actuator_id: Id
+    joint_id: Id
+    mean_current: Current = Field(description="Mean of the size. For a stepper, of its first winding")
+    peak_current: Current = Field(description="Highest mean over 5 ms")
+    energy: Quantity = Field(
+        description="From the circuit, without the heat of the winding"
+    )
+    stalls: list[StallFact] = Field(description="Times when it pushed but didn't turn")
+    lost_steps: int | None = Field(description="Steppers: full steps that the shaft didn't follow")
+
+
+class LinkFact(Model):
+    at: Duration
+    ref: Ref
+    what: str
+
+
+class RunOut(Model):
+    run: SimRun
+    seconds: float = Field(description="How long it ran; shorter than asked if it took too long to calculate")
+    speed: float = Field(description="Simulated time over the time it took; 1 is real time")
+    times: list[Duration]
+    joints: list[JointFacts]
+    motors: list[MotorFacts]
+    events: list[LinkFact] = Field(description="When joints pressed and let go their switches")
+    friction_loss: Quantity = Field(description="Lost in gears, bearings and couplings")
+    serial: str = Field(description="What the code printed with Serial")
+    parts: list[BusPart] = Field(description="Displays, sensors and clocks on I2C or SPI: did they answer?")
+    problems: list[str] = Field(description="What went wrong or wasn't simulated, in words")
+    assumptions: list[str]
+
+
+def _periods(which: Any) -> Iterator[tuple[int, int]]:
+    """First and last index of each time that it holds."""
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], which.astype(int), [0]])))
+    for a, b in zip(edges[::2], edges[1::2], strict=True):
+        yield int(a), int(b) - 1
+
+
+def _seconds(t: float) -> Quantity:
+    return q(round(t, 4), "s")
+
+
+def _joint_facts(engine: MachineEngine, motion: Any, marks: Any) -> list[JointFacts]:
+    joints, out = engine.machine.joints, []
+    for k, j in enumerate(joints.joints):
+        x, v = motion[:, k], motion[:, len(joints.joints) + k]
+        factor = joints.mech.coupling[k]
+        hits: list[EndStopHit] = []
+        for t, own, speed in engine.hits:
+            if factor[own] == 0 or j.limits is None:
+                continue
+            place = float(np.interp(t, np.arange(len(x)) * SAMPLE_S, x))
+            way = speed * factor[own]
+            limit = (j.limits.upper if way > 0 else j.limits.lower).m_as(_unit(j))
+            if abs(place - limit) > abs(way) * 2 * SAMPLE_S + 1e-6:
+                continue  # another joint on the same motor has reached its end
+            if hits and t - hits[-1].at.m_as("s") < 0.02:
+                continue
+            fast = q(round(abs(q(way, f"{_unit(j)}/s").m_as(f"{_shown(j)}/s")), 2), f"{_shown(j)}/s")
+            hits.append(EndStopHit(at=_seconds(t), end="upper" if way > 0 else "lower", speed=fast))
+        fastest = q(float(np.abs(v).max()), f"{_unit(j)}/s").m_as(f"{_shown(j)}/s")
+        out.append(
+            JointFacts(
+                joint_id=j.id,
+                start=_length(j, x[0]),
+                end=_length(j, x[-1]),
+                lowest=_length(j, x.min()),
+                highest=_length(j, x.max()),
+                top_speed=q(round(fastest, 2), f"{_shown(j)}/s"),
+                moving_at_end=bool(abs(v[-1]) > (radians(0.5) if _unit(j) == "rad" else 1e-4)),
+                end_stops=hits[:20],
+                positions=[_length(j, x[n]) for n in marks],
+            )
+        )
+    return out
+
+
+def _motor_facts(engine: MachineEngine, motion: Any, samples: Any) -> list[MotorFacts]:
+    out = []
+    joints, state = engine.machine.joints, engine.live.shafts
+    names = engine.live.channels
+    rows = min(len(motion), len(samples))
+    for n, d in enumerate(engine.machine.drives):
+        ref = d.motor.ref
+        part = get_part(find_component(engine.circuit, ref).component_id)
+        pin = {"hobby_servo": "VCC", "stepper_bipolar": "A+", "stepper_unipolar": "A"}.get(d.kind)
+        channel = f"I({ref}.{pin})" if f"I({ref}.{pin})" in names else f"I({ref})"
+        amps = np.abs(samples[:rows, names.index(channel)])
+        joint = engine.where[d.actuator.joint_id]
+        speed = np.abs(motion[:rows, len(joints.joints) + joint]) * d.motor.ratio
+        torque = np.abs(motion[:rows, 2 * len(joints.joints) + n]) / d.motor.ratio
+        stuck = np.zeros(rows, dtype=bool)
+        if d.kind == "dc_brushed":
+            instance = find_component(engine.circuit, ref)
+            own = quantity(instance, part, "friction_torque", "N*m") or 0.0
+            stuck = (speed < 0.01 * d.free_speed) & (torque > 1.5 * own + 1e-6)
+        elif d.kind == "hobby_servo":
+            strongest = quantity(find_component(engine.circuit, ref), part, "stall_torque", "N*m") or 0.0
+            stuck = (speed < 0.01 * d.free_speed) & (torque > 0.9 * strongest)
+        lost = abs(state.slipped[n]) * 4 if d.kind.startswith("stepper") and state.slipped else None
+        out.append(
+            MotorFacts(
+                ref=ref,
+                actuator_id=d.actuator.id,
+                joint_id=d.actuator.joint_id,
+                mean_current=q(round(float(amps.mean()), 4), "A"),
+                peak_current=q(round(float(amps.max()), 4), "A"),
+                energy=q(round(state.electric[n], 4), "J"),
+                stalls=[
+                    StallFact(
+                        begin=_seconds(a * SAMPLE_S),
+                        end=_seconds(b * SAMPLE_S),
+                        current=q(round(float(amps[a : b + 1].mean()), 3), "A"),
+                    )
+                    for a, b in _periods(stuck)
+                    if (b - a) * SAMPLE_S >= _STUCK_S
+                ][:20],
+                lost_steps=lost,
+            )
+        )
+    return out
+
+
+def _limits(engine: MachineEngine, samples: Any) -> list[Any]:
+    """The limits of the parts, on short pieces of the run. For each check, the first piece where it fails."""
+    size, found = round(_PIECE_S / SAMPLE_S), dict[str, Any]()
+    ends = [*range(0, max(len(samples) - size // 2, 1), size), len(samples)]
+    for a, b in pairwise(ends):
+        for check in limits_of(engine.circuit, waves_of(engine.live, samples[a:b])):
+            if check.name not in found or (found[check.name].passed and not check.passed):
+                found[check.name] = check
+    return list(found.values())
+
+
+def _frames(run_id: str, names: list[str], rows: Any) -> Iterator[SimFrameBatch]:
+    size = _BATCH_BYTES // (4 * len(names))
+    for first in range(0, len(rows), size):
+        yield SimFrameBatch(
+            run_id=run_id,
+            kind=SimKind.COSIM,
+            t0=first * SAMPLE_S,
+            dt=SAMPLE_S,
+            channels=names,
+            frames=base64.b64encode(rows[first : first + size].astype("<f4").tobytes()).decode(),
+        )
+
+
+@tool(name="machine_run", title="Run the whole machine", read_only=True, destructive=False, long_running=True)
+def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
+    """Run the whole machine for a given time without anybody watching: the code of an Arduino Uno or Nano
+    drives the circuit, the circuit drives the motors, the motors move the joints, and the joints press end
+    switches and turn sensors as machine_link says, which the code reads. `moments` press buttons meanwhile.
+    Returns facts: positions over time, end stops that were hit, stalls, currents, lost steps, when switches
+    were pressed, Serial, and what couldn't be simulated. Without code, controller pins are set by `before`
+    and `moments`. The user can watch it again in the Motion sim tab. It's a run of the draft, so it is never
+    evidence for a gate; use spice_run and mjsim_run_scenario for that."""
+    length = inp.length.m_as("s")
+    if not 0.05 <= length <= MAX_RUN_S:
+        raise ValidationFailed(f"a run must last between 50 ms and {MAX_RUN_S:g} s")
+    moments = [(m.at.m_as("s"), m.changes) for m in inp.moments]
+    typed = [(t.at.m_as("s"), t.text.encode()) for t in inp.serial_input]
+    for what, times in (("moments", [t for t, _ in moments]), ("texts for Serial", [t for t, _ in typed])):
+        if times != sorted(times) or any(not 0 <= t < length for t in times):
+            raise ValidationFailed(f"the {what} must be in order and inside the run")
+    bench, machine, program = _prepare(ctx, inp)
+    bench = bench.model_copy(deep=True)
+    engine = MachineEngine(machine, bench, program, lambda: ctx.cancelled)
+    begun, shortened = time.monotonic(), False
+    rows: list[Any] = []
+    try:
+        for change in [*inp.before, *(c for _, changes in moments for c in changes)]:
+            engine.refuse(change)
+        now = list(inp.before)
+        while engine.t < length - 1e-9:
+            ctx.check_cancelled()
+            ctx.progress(0.05 + 0.9 * engine.t / length, "running the machine")
+            if time.monotonic() - begun > WALL_S:
+                shortened = True
+                break
+            soon = engine.t + STEP_S
+            while moments and moments[0][0] < soon - 1e-9:
+                now += moments.pop(0)[1]
+            texts = [x for x in typed if x[0] < soon - 1e-9]
+            typed = typed[len(texts) :]
+            rows += engine.forward(now, texts)
+            now = []
+        took = time.monotonic() - begun
+    finally:
+        engine.close()
+    samples = np.concatenate(rows)
+    motion = np.array(engine.motion)
+    seconds, said = engine.t, engine.said
+    marks = np.linspace(0, len(motion) - 1, min(_POSITIONS, len(motion))).round().astype(int)
+    joints, motors = _joint_facts(engine, motion, marks), _motor_facts(engine, motion, samples)
+    checks = _limits(engine, samples)
+    problems = [*machine.problems]
+    if shortened:
+        problems.append(f"It took too long to calculate, so it ends after {seconds:.3g} s")
+    for m in motors:
+        for s in m.stalls[:3]:
+            problems.append(
+                f"{m.ref} stalls from {s.begin} to {s.end}: it draws {s.current} and doesn't turn. A real "
+                "motor gets hot"
+            )
+        if m.lost_steps:
+            problems.append(f"{m.ref} loses {m.lost_steps} full steps")
+    for j in joints:
+        for hit in j.end_stops[:3]:
+            problems.append(f"{j.joint_id} runs into its {hit.end} end stop at {hit.at} with {hit.speed}")
+    problems += [describe_check(c) for c in checks if not c.passed]
+    parts: list[BusPart] = []
+    if program:
+        names = {n: pin for pin, n in program.numbers.items()}
+        parts = describe(program.every, said.report, waves_of(engine.live, samples), names)
+        problems += strangers(engine.circuit, program.every, said.report)
+    assumptions = [
+        "This is a run of the draft, so it proves nothing about the design",
+        "Winding currents come from ngspice, the movement from the inertia and loads of the assembly",
+        f"Switches, sensors and code hear of each other within {STEP_S * 1000:g} ms",
+        *(["The code ran in an emulator of the ATmega328P chip (avr8js)"] if program else []),
+        *machine.assumptions,
+        *engine.live.netlist.assumptions,
+    ]
+    channels = [f"I({d.motor.ref})" for d in machine.drives]
+    wide = min(len(motion), len(samples))
+    kept = np.column_stack(
+        [motion[:wide], *(samples[:wide, engine.live.channels.index(c)] for c in channels)]
+    )
+    run = SimRun(
+        id=f"cosim-{uuid.uuid4().hex[:10]}",
+        kind=SimKind.COSIM,
+        title=inp.title or "Whole machine",
+        inputs_hash=content_hash([engine.live.netlist.text, machine.joints.mech.xml, inp]),
+        parameters={"draft": True, "stop_time": q(seconds, "s")},
+        status="completed",
+        checks=[c.model_copy(update={"requirement_ids": []}) for c in checks],
+        assumptions=list(dict.fromkeys(assumptions)),
+        completed_at=utcnow(),
+    )
+    store = ctx.project
+    path = store.run_path(run.id, run.kind, "results.npz")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    axis = np.arange(wide) * SAMPLE_S
+    np.savez_compressed(path, time=axis, names=[*engine.names, *channels], values=kept.T)
+    run.results_ref = store.relative(path)
+    store.save_run(run)
+    ctx.emit("sim.started", SimStarted(run_id=run.id, kind=run.kind, title=run.title, circuit=bench.circuit))
+    for batch in _frames(run.id, [*engine.names, *channels], kept):
+        ctx.emit("sim.frame_batch", batch)
+    ctx.emit("sim.completed", run)
+    return RunOut(
+        run=run,
+        seconds=round(seconds, 4),
+        speed=round(seconds / took, 3),
+        times=[_seconds(float(n) * SAMPLE_S) for n in marks],
+        joints=joints,
+        motors=motors,
+        events=[LinkFact(at=_seconds(e.t), ref=e.ref, what=e.text) for e in engine.happened],
+        friction_loss=q(round(engine.live.shafts.rubbed, 4), "J"),
+        serial=said.serial.decode(errors="replace"),
+        parts=parts,
+        problems=list(dict.fromkeys(problems)),
+        assumptions=run.assumptions,
+    )
+
+
+# --- For the app ----------------------------------------------------------------------------------
+
+
+class MachineStartOut(Model):
+    session_id: Id
+    channels: list[str]
+    motion: list[str] = Field(
+        description="q(joint) in rad or m, qd(joint) its speed, tau(motor) at the joint"
+    )
+    dt: float = Field(description="Seconds between two samples")
+    displays: list[Display]
+    unfinished: list[str]
+    machine: MachineOut
+
+
+@tool(
+    name="machine_live_start",
+    title="Start the live machine",
+    read_only=True,
+    destructive=False,
+    long_running=True,
+    recorded=False,
+)
+def machine_live_start(ctx: ToolContext, inp: MachineIn) -> MachineStartOut:
+    """For the app, where a person watches the 3D model move and presses buttons: start code, circuit and
+    moving parts together and keep them running. It stops by itself when nobody asks for samples. To find out
+    what a machine does, use machine_run, which returns facts."""
+    bench, machine, program = _prepare(ctx, inp)
+    session = begin(ctx.project.id, bench, program, partial(MachineEngine, machine))
+    engine = session.engine
+    assert isinstance(engine, MachineEngine)
+    return MachineStartOut(
+        session_id=session.id,
+        channels=session.live.channels,
+        motion=engine.names,
+        dt=SAMPLE_S,
+        displays=shown(program.every, [], 0) if program else [],
+        unfinished=engine.unfinished,
+        machine=_describe(ctx.project, bench).model_copy(
+            update={"code": program.board.ref if program else None, "controls": engine.controls()}
+        ),
+    )
+
+
+class MachineStepOut(LiveStepOut):
+    motion_first: int = Field(description="Number of the first row of `motion`")
+    motion: str = Field(description="Base64 of 32-bit floats: a row per sample, a column per name")
+    events: list[LinkFact] = Field(description="Switches that joints pressed or let go since the last call")
+    pressed: dict[Ref, bool | float] = Field(description="What joints operate now, by part")
+    notes: list[str] = Field(description="End stops that were hit since the last call, in words")
+
+
+@tool(
+    name="machine_live_step",
+    title="Follow the live machine",
+    read_only=True,
+    destructive=False,
+    recorded=False,
+)
+def machine_live_step(ctx: ToolContext, inp: LiveStepIn) -> MachineStepOut:
+    """For the app: operate controls of the live machine, and get what happened since the last call."""
+    session = find_session(ctx, inp.session_id)
+    engine = session.engine
+    if not isinstance(engine, MachineEngine):
+        raise ValidationFailed("this live run has no moving parts; use firmware_live_step")
+    out = follow(session, inp)
+    first, told, hit = engine.sent
+    rows = engine.motion[first:]
+    events, hits = engine.happened[told:], engine.hits[hit:]
+    engine.sent = first + len(rows), told + len(events), hit + len(hits)
+    names = engine.machine.joints.independent
+    return MachineStepOut(
+        **dict(out),
+        motion_first=first,
+        motion=base64.b64encode(np.array(rows, dtype="<f4").tobytes()).decode(),
+        events=[LinkFact(at=_seconds(e.t), ref=e.ref, what=e.text) for e in events],
+        pressed={k.partition(".")[0]: v for k, v in dict(engine.told).items()},
+        notes=[f"{names[j]} ran into its end stop at {t:.2f} s" for t, j, _ in hits],
+    )
+
+
+@tool(
+    name="machine_live_stop",
+    title="Stop the live machine",
+    read_only=True,
+    destructive=False,
+    recorded=False,
+)
+def machine_live_stop(ctx: ToolContext, inp: LiveStopIn) -> LiveStopOut:
+    """For the app: end the live machine. The draft keeps the switches and knobs as they were left."""
+    return LiveStopOut(stopped=stop_session(ctx, inp.session_id))

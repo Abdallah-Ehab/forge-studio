@@ -356,3 +356,36 @@ Rb w 0 {1/B}
 Rs SIG GN 100k
 B1 VCC GN I=({IRUN}+V(C)*({ISTALL}-{IRUN}))*V(VCC,GN)/{VNOM}
 .ends
+* In the _driven variants the shaft is somewhere else, with its inertia and friction. V(C) is the voltage that
+* its turning makes in a winding; for a servo, its torque as a share of the strongest.
+.subckt forge_dc_motor_driven P N C RW=1 LW=1m KE=0 KT=0 TF=0 TL=0 J=0
+R1 P x {RW}
+L1 x y {LW}
+Be y N V=V(C)
+.ends
+.subckt forge_stepper_driven AP AN BP BN CA CB RW=1 LW=1m
+Ra AP a {RW}
+La a ae {LW}
+Ba ae AN V=V(CA)
+Rb BP b {RW}
+Lb b be {LW}
+Bb be BN V=V(CB)
+.ends
+.subckt forge_unipolar_stepper_driven COM A B C D CA CB CC CD RW=50 LW=20m
+Ra COM a1 {RW}
+La a1 a2 {LW}
+Ba a2 A V=V(CA)
+Rb COM b1 {RW}
+Lb b1 b2 {LW}
+Bb b2 B V=V(CB)
+Rc COM c1 {RW}
+Lc c1 c2 {LW}
+Bc c2 C V=V(CC)
+Rd COM d1 {RW}
+Ld d1 d2 {LW}
+Bd d2 D V=V(CD)
+.ends
+.subckt forge_servo_driven SIG VCC GN C IRUN=0.1 ISTALL=1 VNOM=5 LOADF=1
+Rs SIG GN 100k
+B1 VCC GN I=({IRUN}+V(C)*({ISTALL}-{IRUN}))*V(VCC,GN)/{VNOM}
+.ends

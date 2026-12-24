@@ -1,0 +1,330 @@
+"""The shafts that the motors of a live circuit turn. `_ngspice_live.py` moves them on at every point in time
+that ngspice calculates, because a small motor speeds up within a millisecond.
+
+Who owns what, so that nothing counts twice:
+- ngspice has the winding: its resistance, its inductance, and the voltage that the turning shaft makes in it.
+- This file has the speed and position of the joints, the inertia of rotors and parts, and every friction.
+- The caller works out what changes slowly with the pose (inertia, gravity) and sends it for each short stretch.
+
+The torque of a winding is k * current, and its voltage k * speed, with the same k. So what leaves the circuit
+is exactly what arrives at the shaft. A motor's published torque constant is smaller than its voltage constant;
+the difference is lost in its gears, and counts here as friction that grows with the torque.
+
+Only plain Python: the process that loads this has no numpy. SI units, angles in rad.
+"""
+
+from math import atan2, cos, hypot, inf, pi, remainder, sin
+from typing import Any
+
+_ROUNDS = 50
+_LONGEST_S = 1e-3
+_LIMP_S = 0.1
+"""A servo without pulses for this long lets go."""
+_BANDWIDTH = 40.0
+"""Of a servo's own control, in rad/s. The same as for the moves of a motion run."""
+
+
+class Motor:
+    """A brushed DC motor. Everything is at its output shaft, `ratio` turns of which make one of the joint."""
+
+    def __init__(self, job: dict[str, Any]) -> None:
+        self.joint: int = job["joint"]
+        self.ratio: float = job["ratio"]
+        self.efficiency: float = job["efficiency"]  # of what comes after the motor
+        self.k: float = job["k"]  # V*s/rad
+        self.gears: float = job["gears"]  # efficiency of its own gears
+        self.friction: float = job["friction"]
+        self.ohms, self.henry = max(job["ohms"], 1e-3), max(job["henry"], 1e-9)
+        self.current: str | None = job["current"]
+        self.torque = 0.0
+        self.electric = 0.0  # J that left the circuit
+
+    def emf(self, source: int, angle: float, speed: float) -> float:
+        return self.k * self.ratio * speed
+
+    def longest(self, inverse: float, speed: float) -> float:
+        """The longest step that follows the exchange between winding and inertia."""
+        k = self.k * self.ratio
+        pull = k * k * inverse
+        return 0.4 * max((self.henry / pull) ** 0.5, self.ohms / pull) if pull > 0 else inf
+
+    def drive(self, h: float, angle: float, speed: float, old: dict, new: dict, emf: list, shafts: Any):
+        amps = (old[self.current], new[self.current]) if self.current else (0.0, 0.0)
+        self.electric += h * (emf[0][0] * amps[0] + emf[0][1] * amps[1]) / 2
+        self.torque = self.k * (amps[0] + amps[1]) / 2
+        return self._through(self.torque)
+
+    def _through(self, torque: float) -> tuple[float, float, float]:
+        """The torque at the joint, and how much friction can hold back motion towards + and towards -."""
+        size = abs(torque)
+        out = size * self.gears - self.friction
+        along = size - (out * self.efficiency if out > 0 else out / self.efficiency)
+        against = (size / self.gears + self.friction) / self.efficiency - size
+        plus, minus = (along, against) if torque >= 0 else (against, along)
+        return torque * self.ratio, plus * self.ratio, minus * self.ratio
+
+
+class Stepper(Motor):
+    """A stepper with two windings, or with four halves that share one end. Each pulls its nearest poles."""
+
+    def __init__(self, job: dict[str, Any]) -> None:
+        super().__init__(job)
+        self.currents: list[str | None] = job["currents"]
+        self.poles: float = job["poles"]
+        self.phase: float = job["phase"]
+        self.offsets = [n * pi / 2 for n in range(len(self.currents))]
+        self.amps = 0.0
+        self.behind = 0.0  # how far the shaft is behind the field of the windings, in rad of their cycle
+        self.slipped = 0  # whole cycles that it has lost
+
+    def _shape(self, n: int, angle: float) -> float:
+        return -sin(self.poles * self.ratio * angle + self.phase - self.offsets[n])
+
+    def emf(self, source: int, angle: float, speed: float) -> float:
+        return self.k * self.ratio * speed * self._shape(source, angle)
+
+    def longest(self, inverse: float, speed: float) -> float:
+        spring = self.k * self.poles * self.ratio**2 * inverse * self.amps
+        turning = abs(self.poles * self.ratio * speed)
+        steps = [super().longest(inverse, speed)]
+        steps += [0.25 / spring**0.5] if spring > 0 else []
+        steps += [0.15 / turning] if turning > 0 else []
+        return min(steps)
+
+    def drive(self, h: float, angle: float, speed: float, old: dict, new: dict, emf: list, shafts: Any):
+        self.torque = across = along = 0.0
+        for n, name in enumerate(self.currents):
+            if name is None:
+                continue
+            a, b = old[name], new[name]
+            along += b * cos(self.offsets[n])
+            across += b * sin(self.offsets[n])
+            self.electric += h * (emf[n][0] * a + emf[n][1] * b) / 2
+            self.torque += self.k * (a + b) / 2 * self._shape(n, angle + speed * h / 2)
+        self.amps = hypot(along, across)
+        if self.amps * self.ohms > 0.01:
+            turned = self.poles * self.ratio * angle + self.phase
+            behind = remainder(atan2(across, along) - turned, 2 * pi)
+            if abs(behind - self.behind) > pi:
+                self.slipped += 1 if behind < 0 else -1
+            self.behind = behind
+        return self._through(self.torque)
+
+
+class Servo:
+    """A hobby servo. Its own control goes to the angle that the length of the pulses asks for, as fast as its
+    motor can: a DC motor whose torque and speed fall with the supply."""
+
+    def __init__(self, job: dict[str, Any]) -> None:
+        self.joint: int = job["joint"]
+        self.ratio: float = job["ratio"]
+        self.efficiency: float = job["efficiency"]
+        self.stall: float = job["stall"]
+        self.fastest: float = job["speed"]
+        self.volts: float = job["volts"]  # where stall and speed were measured
+        self.pulses: list[float] = job["pulses"]  # the shortest and the longest, in s
+        self.angles: list[float] = job["angles"]  # of the joint, for these two
+        self.signal, self.plus, self.minus = job["signal"], job["plus"], job["minus"]
+        self.level: str = job["load"]  # the source that tells the circuit how hard it works
+        self.high_since: float | None = None
+        self.heard: float | None = None
+        self.width: float | None = None
+        self.torque = 0.0
+        self.electric = 0.0
+
+    def emf(self, source: int, angle: float, speed: float) -> float:
+        return min(1.0, abs(self.torque) / self.stall)
+
+    def longest(self, inverse: float, speed: float) -> float:
+        return _LONGEST_S
+
+    def listen(self, t0: float, t1: float, old: dict, new: dict) -> None:
+        a, b = (v[self.signal] - v.get(self.minus, 0.0) for v in (old, new))
+        half = 1.5
+        if (a < half) == (b < half):
+            return
+        at = t0 + (t1 - t0) * (half - a) / (b - a)
+        if b > a:
+            self.high_since = at
+        elif self.high_since is not None:
+            width, self.high_since = at - self.high_since, None
+            if 0.8 * self.pulses[0] <= width <= 1.2 * self.pulses[1]:
+                self.width, self.heard = min(max(width, self.pulses[0]), self.pulses[1]), at
+
+    @property
+    def target(self) -> float | None:
+        if self.width is None:
+            return None
+        share = (self.width - self.pulses[0]) / (self.pulses[1] - self.pulses[0])
+        return self.angles[0] + share * (self.angles[1] - self.angles[0])
+
+    def drive(self, h: float, angle: float, speed: float, old: dict, new: dict, emf: list, shafts: Any):
+        t = shafts.t
+        target = self.target
+        if target is None or self.heard is None or t - self.heard > _LIMP_S:
+            self.torque = 0.0
+            return 0.0, 0.0, 0.0
+        j = self.joint
+        supply = new.get(self.plus, 0.0) - new.get(self.minus, 0.0)
+        share = min(max(supply / self.volts, 0.0), 1.0)
+        pull = _BANDWIDTH**2 * (target - angle) - 2 * _BANDWIDTH * speed
+        wanted = pull / shafts.inverse[j][j] + shafts.load[j]
+        way = 1.0 if wanted >= 0 else -1.0
+        left = max(0.0, min(share, share - way * speed * self.ratio / self.fastest))
+        most = self.stall * left * self.ratio * self.efficiency
+        torque = way * min(abs(wanted), most)
+        self.torque = abs(torque) / (self.ratio * self.efficiency)
+        return torque, 0.0, 0.0
+
+
+KINDS = {"dc": Motor, "stepper": Stepper, "servo": Servo}
+
+
+class Shafts:
+    """Joints that move by themselves, with the motors on them. Others follow from these in the caller."""
+
+    def __init__(self, job: dict[str, Any]) -> None:
+        self.x: list[float] = job["x"]
+        self.v = [0.0] * len(self.x)
+        self.a = [0.0] * len(self.x)
+        self.motors: list[Any] = [KINDS[m["kind"]](m) for m in job["motors"]]
+        self.sources: dict[str, tuple[Any, int]] = {
+            name: (motor, n)
+            for motor, m in zip(self.motors, job["motors"], strict=True)
+            for n, name in enumerate(m["sources"])
+        }
+        self.names = [list(m["sources"]) for m in job["motors"]]
+        self.told = [[(self.level(n, 0.0),) * 2 for n in names] for names in self.names]
+        self.t = 0.0
+        self.rubbed = self.stopped = 0.0  # J
+        self.hits: list[list[float]] = []  # time, joint, speed that it hit its end stop with
+        self.frozen(job["frozen"])
+
+    def frozen(self, now: dict[str, Any]) -> None:
+        """What holds until the next call. `load` is what gravity and other forces ask of each joint."""
+        self.mass, self.damping = now["mass"], now["damping"]
+        self.load, self.friction = now["load"], now["friction"]
+        self.low, self.high = now["low"], now["high"]
+        self.inverse = invert(self.mass)
+        self.damped = any(any(row) for row in self.damping)
+
+    # --- For ngspice
+
+    def level(self, name: str, t: float) -> float:
+        """What a source gives at a time after the last point."""
+        motor, n = self.sources[name]
+        j, later = motor.joint, t - (self.t if hasattr(self, "t") else 0.0)
+        speed = self.v[j] + self.a[j] * later
+        return motor.emf(n, self.x[j] + (self.v[j] + speed) / 2 * later, speed)
+
+    def longest(self) -> float:
+        out = _LONGEST_S
+        for m in self.motors:
+            j = m.joint
+            if self.v[j] or self.a[j] or isinstance(m, Stepper):
+                out = min(out, m.longest(self.inverse[j][j], self.v[j]))
+        return max(out, 1e-6)
+
+    def go(self, t: float, old: dict[str, float], new: dict[str, float]) -> None:
+        """ngspice has gone on to `t`. The values are those of its vectors at both ends."""
+        h = t - self.t
+        if h <= 0:
+            return
+        count = range(len(self.x))
+        torque = [0.0] * len(self.x)
+        plus, minus = list(self.friction), list(self.friction)
+        for motor, names, told in zip(self.motors, self.names, self.told, strict=True):
+            j = motor.joint
+            if isinstance(motor, Servo):
+                motor.listen(self.t, t, old, new)
+            felt = [(a[1], self.level(name, t)) for a, name in zip(told, names, strict=True)]
+            force, towards, back = motor.drive(h, self.x[j], self.v[j], old, new, felt, self)
+            torque[j] += force
+            plus[j] += towards
+            minus[j] += back
+        before = self.v
+        self._move(h, torque, plus, minus)
+        self.t = t
+        self.a = [(new_v - v) / h if new_v else 0.0 for v, new_v in zip(before, self.v, strict=True)]
+        for j in count:
+            if self._hit[j]:
+                self.a[j] = 0.0
+        for told, names in zip(self.told, self.names, strict=True):
+            told[:] = [(self.level(name, t),) * 2 for name in names]
+
+    # --- Mechanics
+
+    def _move(self, h: float, torque: list[float], plus: list[float], minus: list[float]) -> None:
+        """Constant forces over a short time. Friction and end stops are impulses, solved joint by joint until
+        they agree, as in `Dynamics.step` of the motion runs."""
+        n = len(self.x)
+        count = range(n)
+        inverse, v0 = self.inverse, self.v
+        push = [h * (torque[j] - self.load[j]) for j in count]
+        if self.damped:
+            inverse = invert([[self.mass[i][j] + h * self.damping[i][j] for j in count] for i in count])
+            push = [push[i] - h * sum(self.damping[i][j] * v0[j] for j in count) for i in count]
+        v = [v0[i] + sum(inverse[i][j] * push[j] for j in count) for i in count]
+        rub, stop = [0.0] * n, [0.0] * n
+        for _ in range(_ROUNDS):
+            change = 0.0
+            for j in count:
+                own = inverse[j][j]
+                least, most = -h * plus[j], h * minus[j]
+                new = min(max(rub[j] - v[j] / own, least), most)
+                if new != rub[j]:
+                    for i in count:
+                        v[i] += inverse[i][j] * (new - rub[j])
+                    change += abs(new - rub[j]) * own
+                    rub[j] = new
+                down, up = (self.low[j] - self.x[j]) / h, (self.high[j] - self.x[j]) / h
+                free = v[j] - own * stop[j]
+                new = (down - free) / own if free < down else (up - free) / own if free > up else 0.0
+                if new != stop[j]:
+                    for i in count:
+                        v[i] += inverse[i][j] * (new - stop[j])
+                    change += abs(new - stop[j]) * own
+                    stop[j] = new
+            if n == 1 and not stop[0] or change < 1e-9:
+                break
+        self._hit = [bool(s) for s in stop]
+        for j in count:
+            if abs(v[j]) < 1e-12:
+                v[j] = 0.0
+            mean = (v0[j] + v[j]) / 2
+            self.rubbed -= rub[j] * mean
+            if self.damped:
+                self.rubbed += h * mean * sum(self.damping[j][i] * v[i] for i in count)
+            self.stopped -= stop[j] * mean
+            if stop[j] and abs(v0[j]) > 1e-3 and abs(v0[j]) > 2 * abs(v[j]):
+                self.hits.append([self.t + h, j, v0[j]])
+            self.x[j] = min(max(self.x[j] + h * mean, self.low[j]), self.high[j])
+        self.v = v
+
+    def report(self) -> dict[str, Any]:
+        hits, self.hits = self.hits, []
+        return {
+            "x": self.x,
+            "v": self.v,
+            "torque": [m.torque for m in self.motors],
+            "electric": [m.electric for m in self.motors],
+            "slipped": [getattr(m, "slipped", 0) for m in self.motors],
+            "target": [getattr(m, "target", None) for m in self.motors],
+            "rubbed": self.rubbed,
+            "stopped": self.stopped,
+            "hits": hits,
+        }
+
+
+def invert(m: list[list[float]]) -> list[list[float]]:
+    n = len(m)
+    if n == 1:
+        return [[1 / m[0][0]]]
+    rows = [[*row, *(float(i == j) for j in range(n))] for i, row in enumerate(m)]
+    for i in range(n):  # a mass matrix is positive definite, so it needs no pivoting
+        own = rows[i][i]
+        rows[i] = [value / own for value in rows[i]]
+        for k in range(n):
+            if k != i and (factor := rows[k][i]):
+                rows[k] = [a - factor * b for a, b in zip(rows[k], rows[i], strict=True)]
+    return [row[n:] for row in rows]

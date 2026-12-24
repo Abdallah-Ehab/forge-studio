@@ -7,7 +7,7 @@ the stimuli.
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Literal, Self
 
@@ -35,6 +35,8 @@ PULL_UP_OHM = 36e3
 _INPUT_OHM = 1e7
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 _ASSUMED = "Assumed: "
+_SHAFT_SOURCES = {"forge_dc_motor": 1, "forge_stepper": 2, "forge_unipolar_stepper": 4, "forge_servo": 1}
+"""How many values a `_driven` model takes from its shaft: voltages that turning makes, or how hard it works."""
 
 
 class Stimulus(Model):
@@ -214,8 +216,16 @@ class _Names:
 
 class Builder:
     def __init__(
-        self, circuit: Circuit, analysis: Analysis, steps: Steps | None = None, unfinished: bool = False
+        self,
+        circuit: Circuit,
+        analysis: Analysis,
+        steps: Steps | None = None,
+        unfinished: bool = False,
+        driven: Collection[Ref] = (),
     ) -> None:
+        """`driven` are motors whose shaft somebody else moves. They need live `steps`."""
+        self.driven: dict[Ref, list[str]] = {ref: [] for ref in driven}
+        """The sources that this somebody sets, such as the speed of the shaft."""
         self.circuit = circuit
         self.unfinished = unfinished
         self.steps = steps
@@ -416,6 +426,13 @@ class Builder:
             model = f"{model}_avg"
             values["VLOGIC"] = self.logic_voltage
         steps = self.steps
+        if instance.ref in self.driven:
+            for n in range(_SHAFT_SOURCES[model]):
+                node = self.names.take(f"x_{name}_shaft{n}")
+                self.lines.append(f"v{node} {node} 0 dc 0 external")
+                self.driven[instance.ref].append(f"v{node}")
+                ordered += f" {node}"
+            model, steps = f"{model}_driven", None
         for source in spice.params.values() if steps else ():
             assert steps is not None
             changing = steps.values.get((instance.ref, str(source).removeprefix("$")))
