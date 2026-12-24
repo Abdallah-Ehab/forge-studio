@@ -50,6 +50,7 @@ export interface StudioState {
   printChange: number
   /** The event that last changed the circuit board. The board itself is read from the server. */
   boardChange: number
+  breadboardChange: number
   /** Microcontrollers that have code. The code itself is read from the project. */
   code: string[]
   interference: Interference[]
@@ -67,7 +68,7 @@ export const emptyCircuit: Circuit = { name: 'main', components: [], nets: [], r
 export function initialState(): StudioState {
   return {
     project: null, requirements: [], proposals: {}, pending: null, decisions: [], questions: {}, circuit: emptyCircuit, runs: {},
-    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, variants: {}, printChange: 0, boardChange: 0, code: [], interference: [], interferenceMissing: false, feed: [],
+    runOrder: [], parts: {}, partOrder: [], partVersion: {}, assembly: null, variants: {}, printChange: 0, boardChange: 0, breadboardChange: 0, code: [], interference: [], interferenceMissing: false, feed: [],
     agent: 'none', fresh: {}, lastSeq: 0,
   }
 }
@@ -225,6 +226,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       case 'question.withdrawn': s.questions[e.data.id] = e.data; break
       case 'print.changed': s.printChange = e.seq; break
       case 'board.changed': s.boardChange = e.seq; break
+      case 'breadboard.changed': s.breadboardChange = e.seq; break
       case 'circuit.component_added':
         s.circuit = { ...s.circuit, components: upsert(s.circuit.components, e.data, (c) => c.ref === e.data.ref) }
         if (e.actor !== 'user') mark(`ref:${e.data.ref}`) // people know what they just did

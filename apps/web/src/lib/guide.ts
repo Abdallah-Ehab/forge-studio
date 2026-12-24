@@ -1,8 +1,12 @@
+import { useCallback, useState } from 'react'
+import { stepKey, type BreadboardPlan } from './breadboard'
+
 export interface Need { name: string; quantity: number; detail: string; link: string | null; unverified: boolean }
 export interface WireEnd { ref: string; part: string; pin: string; note: string }
 export interface Wire { net: string; color: string; a: WireEnd; b: WireEnd }
 export interface Guide {
   title: string; description: string; final: boolean; buy: Need[]; print: Need[]; wires: Wire[]
+  breadboard: BreadboardPlan | null
   steps: { title: string; text: string[]; picture: string | null }[]
   code: { ref: string; board: string; path: string }[]
   first_test: string[]
@@ -18,8 +22,9 @@ export const keys = {
   code: (c: Guide['code'][number]) => `code:${c.ref}`,
   test: (t: string) => `test:${t}`,
 }
-export const allKeys = (g: Guide): string[] => [
-  ...g.buy.map((n) => keys.need('buy', n)), ...g.print.map((n) => keys.need('print', n)), ...g.steps.map(keys.step), ...g.wires.map(keys.wire),
+/** `asList`: the wires from part to part, although there is a plan for a breadboard. */
+export const allKeys = (g: Guide, asList = false): string[] => [
+  ...g.buy.map((n) => keys.need('buy', n)), ...g.print.map((n) => keys.need('print', n)), ...g.steps.map(keys.step), ...(g.breadboard && !asList ? g.breadboard.steps.map(stepKey) : g.wires.map(keys.wire)),
   ...g.code.map(keys.code), ...g.first_test.map(keys.test),
 ]
 
@@ -32,4 +37,16 @@ export function savedTicks(project: string): Set<string> {
 }
 export function saveTicks(project: string, ticks: ReadonlySet<string>): void {
   try { localStorage.setItem(place(project), JSON.stringify([...ticks])) } catch { /* then they last until the page is closed */ }
+}
+
+/** What the user has done already. The guide and the breadboard share it. */
+export function useTicks(project: string): [ReadonlySet<string>, (key: string) => void] {
+  const [ticks, setTicks] = useState(() => savedTicks(project))
+  const toggle = useCallback((key: string) => setTicks((old) => {
+    const next = new Set(old)
+    if (!next.delete(key)) next.add(key)
+    saveTicks(project, next)
+    return next
+  }), [project])
+  return [ticks, toggle]
 }

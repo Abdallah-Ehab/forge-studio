@@ -33,8 +33,8 @@ interface UiState {
   /** The workspace switches to whatever the agent is working on, until the user picks a tab. */
   follow: boolean
   selection: Selection | null
-  /** The circuit tab: the user's draft, the design when it differs from the draft, recorded runs, or the board. */
-  circuitMode: 'edit' | 'design' | 'runs' | 'board'
+  /** The circuit tab: the user's draft, the design when it differs from the draft, recorded runs, the breadboard, or the circuit board. */
+  circuitMode: 'edit' | 'design' | 'runs' | 'breadboard' | 'board'
   /** What the circuit tab shows for editing, so that the inspector can describe it. */
   draft: Circuit | null
   /** The marked place in the 3D model. */
@@ -91,7 +91,7 @@ export function tabFor(e: ForgeEvent): Tab | null {
   if (e.actor === 'user' && (e.type === 'proposal.created' || e.type === 'requirements.changed')) return null // they know where they want to be
   if (e.type.startsWith('requirements.')) return 'requirements'
   if (e.type.startsWith('circuit.') || e.type === 'draft.changed') return 'circuit'
-  if (e.type === 'board.changed') return e.actor === 'user' ? null : 'circuit'
+  if (e.type === 'board.changed' || e.type === 'breadboard.changed') return e.actor === 'user' ? null : 'circuit'
   if (e.type === 'firmware.changed') return e.actor === 'user' ? null : 'code'
   if (e.type.startsWith('cad.') || e.type === 'assembly.changed' || e.type === 'variants.changed') return 'cad'
   if (e.type === 'print.changed') return e.actor === 'user' ? null : 'print'

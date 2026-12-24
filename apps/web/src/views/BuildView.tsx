@@ -1,9 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Empty, Icon } from '@/components/ui'
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { BreadboardDrawing } from '@/components/BreadboardDrawing'
+import { BreadboardSteps } from '@/components/BreadboardSteps'
+import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText, fileUrl } from '@/lib/api'
-import { allKeys, keys, savedTicks, saveTicks, type Guide, type Need, type WireEnd } from '@/lib/guide'
+import { allKeys, keys, useTicks, type Guide, type Need, type WireEnd } from '@/lib/guide'
+import type { BreadboardPlan } from '@/lib/breadboard'
 import { download, oneAtATime } from '@/lib/print'
 import { api, useStudio } from '@/state/studio'
+import { useUi } from '@/state/ui'
+import { useBreadboard } from './BreadboardView'
 
 export default function BuildView() {
   const projectId = useStudio((s) => s.projectId)
@@ -17,7 +22,7 @@ function useGuide(projectId: string) {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const design = useStudio((s) => s.live)
-  const change = JSON.stringify([design.partVersion, design.printChange, design.code, design.project?.stage, design.runOrder.length, design.requirements.length])
+  const change = JSON.stringify([design.partVersion, design.printChange, design.breadboardChange, design.code, design.project?.stage, design.runOrder.length, design.requirements.length])
   const load = useMemo(() => oneAtATime(async () => {
     setBusy(true)
     try { setGuide(((await api.callTool(projectId, 'outputs_build_guide', {})) as { guide: Guide }).guide); setError(null) }
@@ -32,19 +37,14 @@ const Ticks = createContext<{ ticks: ReadonlySet<string>; toggle: (key: string) 
 
 function Page({ projectId }: { projectId: string }) {
   const { guide, error, busy, load } = useGuide(projectId)
-  const [ticks, setTicks] = useState(() => savedTicks(projectId))
-  const toggle = useCallback((key: string) => setTicks((old) => {
-    const next = new Set(old)
-    if (!next.delete(key)) next.add(key)
-    saveTicks(projectId, next)
-    return next
-  }), [projectId])
+  const [ticks, toggle] = useTicks(projectId)
+  const [asList, setAsList] = useState(false)
   if (!guide) {
     if (error?.includes('nothing to build')) return <Empty title="Nothing to build yet">When there is a circuit or a 3D part, you find here how to build it, step by step.</Empty>
     return error ? <Empty title="The guide can’t be shown">{error} <button className="btn mt-3" onClick={load}>Try again</button></Empty>
       : <p role="status" className="p-8 text-soft">Drawing the steps. This can take half a minute…</p>
   }
-  const every = allKeys(guide)
+  const every = allKeys(guide, asList)
   const done = every.filter((k) => ticks.has(k)).length
   const needs = (title: string, kind: 'buy' | 'print', list: Need[]) => list.length > 0 && (
     <Section title={title}>
@@ -77,12 +77,14 @@ function Page({ projectId }: { projectId: string }) {
           </Section>
         )}
         {guide.wires.length > 0 && (
-          <Section title="Connect the wires" note="Work with the power off. The colours are only a suggestion.">
-            <ul>{guide.wires.map((w) => (
+          <Section title={guide.breadboard && !asList ? 'Build the circuit on a breadboard' : 'Connect the wires'} note="Work with the power off. The colours are only a suggestion.">
+            {guide.breadboard ? <Segmented label="How to show the wiring" value={asList ? 'list' : 'board'} onChange={(v) => setAsList(v === 'list')} options={[{ value: 'board', label: 'Hole by hole' }, { value: 'list', label: 'List of wires' }]} />
+              : <p className="text-sm text-soft">Do you use a breadboard? <button className="underline underline-offset-3" onClick={() => { useUi.getState().setTab('circuit'); useUi.getState().set({ circuitMode: 'breadboard' }) }}>Plan it hole by hole</button></p>}
+            {guide.breadboard && !asList ? <OnBreadboard projectId={projectId} plan={guide.breadboard} /> : <ul>{guide.wires.map((w) => (
               <li key={keys.wire(w)} data-testid="build-wire" className="border-b border-edge py-1.5"><Tick id={keys.wire(w)} label={`${w.a.ref} ${w.a.pin} to ${w.b.ref} ${w.b.pin}`}>
                 <span className="grid grid-cols-[5.5rem_1fr_1fr] gap-3"><span className="flex items-center gap-2 text-soft"><span className="size-3 shrink-0 rounded-full border border-soft" style={{ background: w.color }} />{w.color}</span><End w={w.a} /><End w={w.b} /></span>
               </Tick></li>
-            ))}</ul>
+            ))}</ul>}
           </Section>
         )}
         {guide.code.length > 0 && (
@@ -106,6 +108,19 @@ function Page({ projectId }: { projectId: string }) {
         <button className="btn btn-main ml-auto" onClick={() => download(projectId, guide.file)}><Icon name="download" />Download as a page to print</button>
       </div>
     </div></Ticks>
+  )
+}
+
+function OnBreadboard({ projectId, plan }: { projectId: string; plan: BreadboardPlan }) {
+  const { ticks, toggle } = useContext(Ticks)
+  const { data } = useBreadboard(projectId)
+  const [lit, setLit] = useState<number | null>(null)
+  return (
+    <div className="mt-3 grid gap-4 @4xl:grid-cols-2">
+      <div>{data?.drawing && <div className="graticule rounded border border-edge @4xl:sticky @4xl:top-0"><BreadboardDrawing drawing={data.drawing} steps={plan.steps} size={plan.size} lit={lit} onStep={setLit} /></div>}
+        {plan.warnings.map((w) => <p key={w} className="mt-2 flex gap-2 text-sm"><Icon name="warn" className="mt-0.5 shrink-0 text-warn" /><span>{w}</span></p>)}</div>
+      <div className="text-sm"><BreadboardSteps plan={plan} ticks={ticks} toggle={toggle} lit={lit} onLook={setLit} /></div>
+    </div>
   )
 }
 
