@@ -103,6 +103,11 @@ class Pictures:
             self._meshes[instance] = tessellate(solid, 0.15, 0.4)
         return self._meshes[instance]
 
+    def prepare(self) -> None:
+        """Do what must not run in several threads, so that `draw` can."""
+        for instance in self._shapes:
+            self._mesh(instance)
+
     def draw(self, before: Sequence[str], new: Sequence[str], size: tuple[int, int] = (640, 480)) -> bytes:
         bodies = [(self._mesh(i), _OLD) for i in before] + [(self._mesh(i), _NEW) for i in new]
         scene = StepScene(bodies, len(before))

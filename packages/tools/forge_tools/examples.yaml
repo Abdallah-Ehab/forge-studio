@@ -2,7 +2,7 @@
 - id: first-light
   title: My first light
   level: 1
-  summary: A battery, a button, a resistor and an LED. The start of everything.
+  summary: A power supply, a button, a resistor and an LED. The start of everything.
   tips:
     - Press Live, then hold the button SW1. The LED lights up.
     - Change R1 to 1 kohm. The light gets weaker, because less current flows.
@@ -279,3 +279,24 @@
         drive(LOW, HIGH, 400);   // the other way
         drive(LOW, LOW, 200);
       }
+
+- id: weather-station
+  title: Weather station with a display
+  level: 2
+  summary: A sensor measures the temperature, and a small display shows it in large digits.
+  tips:
+    - Press Run code in the Code tab and watch the display.
+    - Change the temperature of the sensor U2 in the middle of a run.
+    - Send the letter f to the Arduino during the run. It switches to Fahrenheit.
+    - Swap the wires at A4 and A5 and run it again. Forge tells you why the display stays dark.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    DS1: {part: oled-ssd1306-128x64-generic, at: [30, -8]}
+    U2: {part: adafruit-2652, at: [30, 10]}
+  nets:
+    5V: U1.5V DS1.VCC U2.VIN
+    SDA: U1.A4 DS1.SDA U2.SDI
+    SCL: U1.A5 DS1.SCL U2.SCK
+    GND: U1.GND DS1.GND U2.GND
+  code_from:
+    U1: weather_station.ino

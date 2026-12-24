@@ -184,7 +184,7 @@ test.describe('code', () => {
     const again = [{ op: 'cut', net: net('DS1.SDA'), pins: ['DS1.SDA'] }, { op: 'cut', net: net('DS1.SCL'), pins: ['DS1.SCL'] }, join('U1.A4', 'DS1.SDA'), join('U1.A5', 'DS1.SCL')]
     expect((await agent.call('bench_edit', { project_id: id, operations: again })).ok).toBe(true)
     await expect(wiring).not.toContainText('swapped')
-    const code = await readFile(new URL('../../../../packages/tools/tests/sketches/station.ino', import.meta.url), 'utf8')
+    const code = await readFile(new URL('../../../../packages/tools/forge_tools/example_code/weather_station.ino', import.meta.url), 'utf8')
     expect((await agent.call('firmware_set', { project_id: id, ref: 'U1', code })).ok).toBe(true)
     await expect(page.getByRole('textbox', { name: 'Code of U1' })).toContainText('A small weather station')
     await page.getByRole('button', { name: 'Run code' }).click()

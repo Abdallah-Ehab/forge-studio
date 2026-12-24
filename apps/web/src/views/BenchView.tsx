@@ -485,6 +485,7 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
   const pending = useStudio((s) => s.live.pending)
   const [asking, setAsking] = useState<'discard' | 'replace' | null>(null)
   const [reopening, setReopening] = useState(false)
+  const empty = useStudio((s) => s.live.circuit.components.length === 0)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
@@ -500,6 +501,13 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
   }
   if (!count) return saved ? <p role="status" className="flex items-center gap-1.5 border-b border-edge bg-panel px-3 py-1.5 text-sm text-good"><Icon name="check" />Your draft is now the design. Earlier simulations no longer count for it.</p> : null
   const wait = pending ? 'Answer the approval that is waiting first.' : project && EARLY.includes(project.stage) ? 'You can use it as the design once the concept is approved.' : null
+  // A new project, or an example: there is no design to compare with yet, so nothing has to be decided.
+  const away = <button className="btn" disabled={sending} onClick={() => { if (asking === 'discard') { setAsking(null); discard() } else setAsking('discard') }}>{asking === 'discard' ? 'Throw away my changes?' : 'Throw away'}</button>
+  if (empty && wait && !pending) return (
+    <section aria-label="Draft" className="flex items-center gap-4 border-b border-edge bg-panel px-3 py-1.5 text-sm text-soft">
+      <p>This circuit is your draft. It can become the design once a concept is approved.</p><span className="ml-auto" onBlur={() => setAsking(null)}>{away}</span>
+    </section>
+  )
   const use = () => {
     if (bench.design_changed && asking !== 'replace') { setAsking('replace'); return }
     if (project?.approved_gates.G2) { setAsking(null); setReopening(true); return }
@@ -511,7 +519,7 @@ function DraftBar({ bench, busy, looking, apply, discard }: { bench: Bench; busy
         <p className="font-semibold">{looking ? 'This is the design, without your changes.' : 'You have changes that aren’t in the design yet.'}</p>
         <button className="underline underline-offset-3" onClick={() => useUi.getState().set({ circuitMode: looking ? 'edit' : 'design' })}>{looking ? 'Back to my draft' : 'Show the design'}</button>
         <span className="ml-auto flex flex-wrap gap-1.5" onBlur={() => setAsking(null)}>
-          <button className="btn" disabled={sending} onClick={() => { if (asking === 'discard') { setAsking(null); discard() } else setAsking('discard') }}>{asking === 'discard' ? 'Throw away my changes?' : 'Throw away'}</button>
+          {away}
           <button className="btn btn-main" disabled={busy || sending || !!wait} onClick={use}>{asking === 'replace' ? 'Replace the newer design?' : 'Use as the design'}</button>
         </span>
       </div>

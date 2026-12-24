@@ -9,12 +9,29 @@ import { VariantCard } from './VariantCard'
 export function AiPanel() {
   return (
     <aside aria-label="Agent" className="flex min-h-0 flex-col">
+      <About />
       <Feed />
       <VariantCard />
       <QuestionCard />
       <GateCard />
       <Composer />
     </aside>
+  )
+}
+
+/** What the project is about, with the things to try in an example. */
+function About() {
+  const text = useStudio((s) => s.view.project?.description)
+  const id = useStudio((s) => s.projectId)
+  const [open, setOpen] = useState(true)
+  if (!text) return null
+  const [intro, list] = text.split('\n\nTry this:\n')
+  return (
+    <details key={id} open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="max-h-[45%] shrink-0 overflow-y-auto border-b border-edge px-4 py-2.5 text-sm" data-testid="about">
+      <summary className="font-semibold">About this project</summary>
+      <p className="mt-1 whitespace-pre-line text-soft">{intro}</p>
+      {list && <><p className="mt-2 font-semibold">Try this</p><ol className="mt-1 list-decimal space-y-1 pl-5">{list.split('\n').map((x) => <li key={x}>{x.replace(/^- /, '')}</li>)}</ol></>}
+    </details>
   )
 }
 

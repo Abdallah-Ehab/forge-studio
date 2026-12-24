@@ -14,7 +14,7 @@ from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
 from forge_electronics.circuit import add_component, connect
 from forge_electronics.simulation import load_waveforms
-from forge_tools import ToolContext, call_tool
+from forge_tools import ToolContext, call_tool, examples
 from forge_tools.coderuns import RUNNER
 
 pytestmark = pytest.mark.skipif(
@@ -78,7 +78,7 @@ def waves(out: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
 
 def test_a_weather_station(run: Run) -> None:
     """Measures with a BME280, shows it on an SSD1306, and changes its unit when it gets a letter."""
-    code = (Path(__file__).parent / "sketches" / "station.ino").read_text()
+    code = Path(examples.__file__).with_name("example_code").joinpath("weather_station.ino").read_text()
     out = run(
         code, STATION, STATION_NETS, length=s(2.5),
         moments=[{"at": s(0.9), "changes": [{"control": "U2.temperature", "value": -7.4}]}],

@@ -59,6 +59,9 @@ export class Api {
   createProject(name: string, description: string): Promise<Project> {
     return this.req('/api/projects', { name, description })
   }
+  /** Ready-made circuits from which a project can start. */
+  async examples(): Promise<unknown[]> { return (await this.req<{ examples: unknown[] }>('/api/examples')).examples }
+  startExample(id: string): Promise<Project> { return this.req(`/api/examples/${encodeURIComponent(id)}`, {}) }
   project(id: string): Promise<Project> { return this.req(`/api/projects/${encodeURIComponent(id)}`) }
   tools(): Promise<ToolSpec[]> { return this.req('/api/tools') }
   callTool(id: string, name: string, args: unknown): Promise<unknown> {

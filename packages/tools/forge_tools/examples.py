@@ -8,7 +8,7 @@ import yaml
 from forge_core.errors import NotFound
 from forge_core.event_types import FirmwareChanged
 from forge_core.files import write_text_atomic
-from forge_core.schemas import Circuit, Id, Model, Net, PinRef, Project, Ref, SchematicPosition
+from forge_core.schemas import Circuit, Id, Model, Net, Params, PinRef, Project, Ref, SchematicPosition
 from forge_core.units import q
 from forge_electronics.circuit import add_component
 from pydantic import Field
@@ -18,6 +18,7 @@ from forge_tools.firmware import code_path
 from forge_tools.registry import ToolContext, tool
 
 _FILE = Path(__file__).with_name("examples.yaml")
+_CODE = Path(__file__).with_name("example_code")
 
 
 class _Part(Model):
@@ -36,18 +37,22 @@ class _Example(Model):
     parts: dict[Ref, _Part]
     nets: dict[str, str]
     code: dict[Ref, str] = Field(default_factory=dict)
+    code_from: dict[Ref, str] = Field(default_factory=dict, description="Files for longer sketches")
 
 
 @functools.cache
 def _examples() -> dict[str, _Example]:
     raw = yaml.safe_load(_FILE.read_text(encoding="utf-8"))
-    return {e.id: e for e in (_Example.model_validate(entry) for entry in raw)}
+    found = [_Example.model_validate(entry) for entry in raw]
+    for e in found:
+        e.code |= {ref: _CODE.joinpath(name).read_text(encoding="utf-8") for ref, name in e.code_from.items()}
+    return {e.id: e for e in found}
 
 
 def build(example: _Example) -> Circuit:
     circuit = Circuit()
     for ref, p in example.parts.items():
-        settings = {name: q(v) for name, v in p.set.items()}
+        settings: Params = {name: q(v) for name, v in p.set.items()}
         item = add_component(circuit, p.part, ref, q(p.value) if p.value else None, settings)
         item.position = SchematicPosition(x=p.at[0], y=p.at[1])
     for name, text in example.nets.items():
@@ -82,8 +87,8 @@ class ExampleListOut(Model):
     recorded=False,
 )
 def project_list_examples(ctx: ToolContext, inp: NoArgs) -> ExampleListOut:
-    """List small ready-made circuits, some with Arduino code, from which a new project can start. They are for
-    learning and trying things out."""
+    """List small ready-made circuits, some with Arduino code, from which a new project can start. They
+    are for learning and trying things out."""
     return ExampleListOut(
         examples=[
             ExampleOut(id=e.id, title=e.title, level=e.level, summary=e.summary, has_code=bool(e.code))
@@ -109,9 +114,9 @@ class ExampleProjectOut(Model):
     requires_project=False,
 )
 def project_start_example(ctx: ToolContext, inp: StartExampleIn) -> ExampleProjectOut:
-    """Create a new project from a ready-made example of project_list_examples. Its circuit is put in the user's
-    draft and its code in the Code tab, so they can try and change it at once. It approves nothing: to make a
-    design of it, go through the stages as usual."""
+    """Create a new project from a ready-made example of project_list_examples. Its circuit is put in the
+    user's draft and its code in the Code tab, so they can try and change it at once. It approves nothing: to
+    make a design of it, go through the stages as usual."""
     example = _examples().get(inp.example_id)
     if example is None:
         raise NotFound(f"no example {inp.example_id!r}", {"known": list(_examples())})

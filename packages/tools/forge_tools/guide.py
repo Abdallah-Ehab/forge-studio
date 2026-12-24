@@ -3,7 +3,10 @@ step by step with pictures. It needs no AI: the app has a tab for it."""
 
 import base64
 import html
+import os
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 from typing import Literal
 
 from forge_core.errors import NotFound, ValidationFailed
@@ -34,6 +37,8 @@ _CLOSING = {
     "Then turn in {n}.",
     "screw_and_nut": "Put {n} through and tighten the nuts on the other side.",
     "rivet": "Put {n} in the holes and pull them tight with a rivet tool.",
+    "snap_fit": "Push the hooks into their slots until they click. To open it, press the noses back in "
+    "through the slots.",
     "glue": "Glue these surfaces together. Clean them first, and keep them still until the glue is dry.",
 }
 
@@ -230,10 +235,9 @@ def _assembly_steps(ctx: ToolContext) -> list[GuideStep]:
     mark = content_hash([mechanical_design_hash(store), 1])[:12]
     out: list[GuideStep] = []
     before: list[str] = []
+    drawing: list[tuple[Path, list[str], list[str]]] = []
     wired = bool(store.load_circuit().components)
     for n, step in enumerate(steps):
-        ctx.check_cancelled()
-        ctx.progress(0.1 + 0.85 * n / len(steps), f"drawing step {n + 1} of {len(steps)}", record=False)
         counted = Counter(names[i] for i in step.add)
         title = ", ".join(f"{k} × {name}" if k > 1 else name for name, k in counted.items())
         path = None
@@ -241,13 +245,25 @@ def _assembly_steps(ctx: ToolContext) -> list[GuideStep]:
         if n < MAX_PICTURES:
             target = ctx.artifact_path(*FOLDER, f"{mark}-{n + 1}.png")
             if not target.exists():
-                write_bytes_atomic(target, pictures.draw(before, new))
+                drawing.append((target, list(before), new))
             path = store.relative(target)
         before += new
         text = _step_text(step, names, {f.id: f for f in fastenings}, {j.id: j.kind for j in assembly.joints})
         if n == 0 and wired and len(steps) > 1:
             text.append("Read all steps and wires first. Some wires must be in before a part covers them.")
         out.append(GuideStep(title=title, text=text, picture=path))
+    if drawing:
+        pictures.prepare()
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        jobs = {pool.submit(pictures.draw, old, new): target for target, old, new in drawing}
+        try:
+            for n, job in enumerate(as_completed(jobs), 1):
+                write_bytes_atomic(jobs[job], job.result())
+                ctx.progress(0.1 + 0.85 * n / len(jobs), f"{n} of {len(jobs)} steps drawn", record=False)
+                ctx.check_cancelled()
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
     for old in store.resolve(*FOLDER).glob("*.png"):
         if not old.name.startswith(mark):
             old.unlink(missing_ok=True)

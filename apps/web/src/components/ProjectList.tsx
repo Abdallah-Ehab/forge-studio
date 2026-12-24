@@ -2,7 +2,37 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorText } from '@/lib/api'
 import { STAGE } from '@/lib/labels'
 import { api, openProject } from '@/state/studio'
+import { useUi } from '@/state/ui'
 import type { Project } from '@/types/forge'
+
+interface Example { id: string; title: string; level: 1 | 2 | 3; summary: string; has_code: boolean }
+const LEVEL = { 1: 'Easy', 2: 'With code', 3: 'With motors' }
+
+/** Small circuits that are ready to try, for somebody without an idea yet or without an AI. */
+function Examples({ onOpen }: { onOpen: (id: string) => void }) {
+  const [list, setList] = useState<Example[]>([])
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => { api.examples().then((x) => setList(x as Example[]), () => undefined) }, [])
+  if (!list.length) return null
+  const start = async (id: string) => {
+    setBusy(id)
+    try { onOpen((await api.startExample(id)).id); useUi.getState().set({ tab: 'circuit' }) } catch (e) { setError(errorText(e, 'The example wasn’t opened.')); setBusy(null) }
+  }
+  return (
+    <section aria-label="Examples" className="mt-10">
+      <h2 className="text-lg font-semibold">Or try a ready-made circuit</h2>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {list.map((x) => (
+          <li key={x.id}><button type="button" disabled={!!busy} onClick={() => void start(x.id)} className="flex h-full w-full flex-col rounded border border-edge bg-panel px-3.5 py-2.5 text-left hover:border-beam">
+            <span className="flex w-full items-baseline justify-between gap-3"><b className="font-semibold">{x.title}</b><span className="shrink-0 text-xs text-soft">{LEVEL[x.level]}</span></span>
+            <span className="mt-0.5 block text-sm text-soft">{x.summary}</span></button></li>
+        ))}
+      </ul>
+      {error && <p role="alert" className="mt-2 text-bad">{error}</p>}
+    </section>
+  )
+}
 
 export function ProjectList() {
   const [projects, setProjects] = useState<Project[] | null>(null)
@@ -40,6 +70,7 @@ export function ProjectList() {
           </div>
           {createError && <p role="alert" className="mt-3 text-bad">{createError}</p>}
           <p className="mt-3 text-soft">Forge designs and simulates it with you, and stops for your approval at each stage.</p>
+          <Examples onOpen={open} />
         </form>
         <section className="sheet lit-left self-start p-5">
           <h2 className="text-lg font-semibold">Your projects</h2>
