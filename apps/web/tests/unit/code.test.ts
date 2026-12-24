@@ -3,7 +3,7 @@ import { ApiError } from '@/lib/api'
 import { CodeFile, type BoardCode } from '@/lib/code'
 
 const board = (code: string | null): BoardCode => ({
-  ref: 'U1', name: 'Uno', ide_name: null, in_circuit: true, can_check: true, pins: [], path: 'firmware/U1/U1.ino', code, revision: code && `r:${code}`, starter: 'start',
+  ref: 'U1', name: 'Uno', ide_name: null, in_circuit: true, can_check: true, pins: [], bus_parts: [], path: 'firmware/U1/U1.ino', code, revision: code && `r:${code}`, starter: 'start',
 })
 let disk: string | null
 let fail: Error | null

@@ -5,7 +5,7 @@ export interface PinSetting { level: 'off' | 'low' | 'high' | 'pwm' | 'pullup'; 
 export type ControlValue = boolean | number | PinSetting
 export interface Control {
   id: string; ref: string; label: string; kind: 'switch' | 'button' | 'slider' | 'pin'; value: ControlValue
-  minimum: number | null; maximum: number | null; unit: string; names: [string, string] | null
+  minimum: number | null; maximum: number | null; unit: string; names: [string, string] | null; reading: boolean
 }
 export interface Bench { circuit: Circuit; controls: Control[]; duration: Quantity; changes: string[]; design_changed: boolean; can_undo: boolean; can_redo: boolean }
 export interface BenchRun {

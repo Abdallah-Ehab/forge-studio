@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { CircuitModes } from '@/components/CircuitModes'
 import { CircuitGraphs } from '@/components/CircuitGraphs'
+import { Displays } from '@/components/Displays'
 import { SchematicSurface, type SimLayer } from '@/components/SchematicSurface'
 import { addTrace, type Trace } from '@/components/Scope'
 import { Transport } from '@/components/Transport'
@@ -151,7 +152,8 @@ function Player({ active, frames, version }: { active: RunView; frames: RunFrame
 
   return (
     <>
-      <div className="min-h-24 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} /></div>
+      <div className="flex min-h-24 flex-1"><div className="min-w-0 flex-1"><SchematicSurface circuit={circuit} selection={selection} onSelect={onSelect} sim={sim} /></div>
+        {run.parameters.displays && <Displays runId={run.id} playback={spicePlayback} className="w-72 max-w-[40%] shrink-0 content-start overflow-y-auto border-l border-edge bg-panel p-3 text-sm" />}</div>
       <Transport playback={spicePlayback} markers={run.markers} />
       <CircuitGraphs id="graphs" run={frames} version={version} scope={scope} onScope={(next) => useUi.getState().set({ scope: next })} playback={spicePlayback} />
     </>

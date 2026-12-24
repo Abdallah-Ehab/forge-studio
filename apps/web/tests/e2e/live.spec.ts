@@ -161,6 +161,71 @@ test.describe('code', () => {
     await page.screenshot({ path: 'test-results/code-watch.png' })
   }
 })
+
+  test('code: a display and a sensor answer, and Serial gets text', async ({ page }) => {
+    const id = await newProject('Weather')
+    await agent.call('bench_open', { project_id: id })
+    const add = (part_id: string, x: number, y: number) => ({ op: 'add', part_id, x, y })
+    const join = (a: string, b: string) => ({ op: 'connect', a, b })
+    const operations: object[] = [
+      add('arduino-uno-r3', 0, 0), add('oled-ssd1306-128x64-generic', 34, -10), add('adafruit-2652', 34, 12),
+      join('U1.5V', 'DS1.VCC'), join('U1.5V', 'U2.VIN'), join('U1.A5', 'DS1.SDA'), join('U1.A4', 'DS1.SCL'), join('U1.A4', 'U2.SDI'), join('U1.A5', 'U2.SCK'),
+      ...['U1', 'DS1', 'U2'].map((ref) => ({ op: 'ground', pin: `${ref}.GND` })),
+    ]
+    expect((await agent.call('bench_edit', { project_id: id, operations })).ok).toBe(true)
+    await page.goto(`${BASE}/?project=${id}`)
+    await openTab(page, 'Code')
+    const wiring = page.getByRole('region', { name: 'Parts on I2C and SPI' })
+    await expect(wiring).toContainText('DS1 OLED display 0x3C')
+    await expect(wiring).toContainText('SDA and SCL are swapped')
+    // Put the display's wires right. The page follows.
+    const nets = (await agent.call('bench_open', { project_id: id })).data.circuit.nets as { name: string; pins: { ref: string; pin: string }[] }[]
+    const net = (pin: string) => nets.find((n) => n.pins.some((p) => `${p.ref}.${p.pin}` === pin))!.name
+    const again = [{ op: 'cut', net: net('DS1.SDA'), pins: ['DS1.SDA'] }, { op: 'cut', net: net('DS1.SCL'), pins: ['DS1.SCL'] }, join('U1.A4', 'DS1.SDA'), join('U1.A5', 'DS1.SCL')]
+    expect((await agent.call('bench_edit', { project_id: id, operations: again })).ok).toBe(true)
+    await expect(wiring).not.toContainText('swapped')
+    const code = await readFile(new URL('../../../../packages/tools/tests/sketches/station.ino', import.meta.url), 'utf8')
+    expect((await agent.call('firmware_set', { project_id: id, ref: 'U1', code })).ok).toBe(true)
+    await expect(page.getByRole('textbox', { name: 'Code of U1' })).toContainText('A small weather station')
+    await page.getByRole('button', { name: 'Run code' }).click()
+    const runner = page.getByTestId('code-run')
+    await runner.getByLabel('Run for').fill('3')
+    await runner.getByLabel('U2 Temperature at the start').fill('21.5')
+    await runner.getByLabel('U2 Temperature later').fill('99')
+    await expect(runner.getByRole('alert')).toContainText('from -40 to 85 °C')
+    await runner.getByLabel('U2 Temperature later').fill('-7.4')
+    await runner.getByLabel('U2 Temperature changes at').fill('1.2')
+    await runner.getByLabel('Text 1 for Serial').fill('f')
+    await runner.getByLabel('Text 1 is sent at').fill('2')
+    await page.screenshot({ path: 'test-results/code-display-form.png' })
+    await runner.getByRole('button', { name: 'Start' }).click()
+    const ran = runner.getByText('It ran for 3 s.').or(runner.getByText('needs the free program arduino-cli'))
+    await expect(ran).toBeVisible({ timeout: 60_000 })
+    if (await runner.getByText('It ran for 3 s.').isVisible()) { // arduino-cli is optional
+      await expect(page.getByTestId('bus-parts')).toContainText('It answered at 0x3C.')
+      await expect(page.getByTestId('serial')).toHaveText(/21\.50 C\s+21\.50 C.*-7\.40 C.*18\.68 F/s)
+      const screen = runner.getByRole('img', { name: 'DS1, the OLED display' })
+      const lit = async () => Number(await screen.getAttribute('data-lit'))
+      const time = runner.getByRole('slider', { name: 'Time' })
+      const seek = async (t: number) => { await time.fill(String(t)); await expect(runner.getByTestId('time')).toContainText('of 3.00 s') }
+      await seek(0)
+      await expect.poll(lit).toBe(0)
+      await seek(0.9)
+      await expect.poll(lit).toBeGreaterThan(500)
+      const warm = await lit()
+      await page.screenshot({ path: 'test-results/code-display.png' })
+      await seek(2.9)
+      await expect.poll(lit).not.toBe(warm)
+      const editor = page.getByRole('textbox', { name: 'Code of U1' }) // the space bar also plays, but not while typing
+      await editor.press('Control+End')
+      await editor.pressSequentially('// a b')
+      await expect(editor).toContainText('// a b')
+      await runner.getByRole('button', { name: 'Watch it in the circuit' }).click()
+      await expect(page.getByRole('img', { name: 'DS1, the OLED display' })).toBeVisible()
+      await page.waitForTimeout(3000)
+      await page.screenshot({ path: 'test-results/code-display-watch.png' })
+    }
+  })
 })
 
 test('G1: request changes, approve, then reopen', async ({ page }) => {

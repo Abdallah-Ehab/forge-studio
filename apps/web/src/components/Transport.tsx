@@ -22,7 +22,7 @@ export function Transport({ playback, markers = [], jumpTo = markerTime }: { pla
   }), [playback])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || (e.target as HTMLElement).closest('input:not([type=range]),textarea,select,button,summary,[role=button]')) return
+      if (e.code !== 'Space' || (e.target as HTMLElement).closest('input:not([type=range]),textarea,select,button,summary,[role=button],[contenteditable=true]')) return
       e.preventDefault()
       playback.toggle()
     }

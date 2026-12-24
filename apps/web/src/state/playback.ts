@@ -114,6 +114,9 @@ export class Playback {
 
 export const spicePlayback = new Playback()
 export const motionPlayback = new Playback()
+/** What displays showed while code ran. */
+export const codePlayback = new Playback()
+codePlayback.loop = false
 export const benchPlayback = new Playback()
 benchPlayback.loop = false
 benchPlayback.setSpeed(2)

@@ -136,6 +136,16 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
               </li>
             ))}
           </ul>
+          {board.bus_parts.length > 0 && (
+            <section aria-label="Parts on I2C and SPI" className="mt-5"><h2 className="font-semibold">Parts on I2C and SPI</h2>
+              <ul className="mt-1 grid gap-1.5">
+                {board.bus_parts.map((p) => (
+                  <li key={p.ref} className="break-words"><b className="font-semibold">{p.ref}</b> {p.name}{p.address && <span className="font-read text-beam"> {p.address}</span>}
+                    {p.problem && <span className="block text-warn">It can’t answer yet. {p.problem}</span>}</li>
+                ))}
+              </ul>
+            </section>
+          )}
           <h2 className="mt-5 font-semibold">Try it on a real board</h2>
           <p className="mt-0.5 text-soft">{board.can_check ? 'Run code shows what it does in your circuit. For the real thing, open' : 'Forge can’t run code for this board yet. Open'} the sketch in the Arduino IDE{board.ide_name && <>, choose the board <span className="text-ink">{board.ide_name}</span></>} and upload it.</p>
         </aside>

@@ -542,7 +542,7 @@ function ControlRow({ c, set }: { c: Control; set: (v: ControlValue) => void }) 
   if (c.kind === 'slider') {
     return (
       <div className="grid gap-1 text-sm">
-        <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}</span></span>
+        <span><b className="font-semibold">{c.ref}</b> <span className="text-soft">{c.label}{c.reading && ', which only code notices'}</span></span>
         <Slider label={name} value={c.value as number} min={c.minimum ?? 0} max={c.maximum ?? 1} unit={c.unit} onChange={set} />
       </div>
     )
