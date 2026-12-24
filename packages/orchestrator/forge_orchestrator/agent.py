@@ -226,6 +226,9 @@ class AgentSession:
                 await self._loop(client)
             except ProviderError as exc:
                 await self._fail(f"Provider.{exc.kind}", exc.message)
+        # The client swallows a cancellation that comes while it's closing.
+        if (task := asyncio.current_task()) and task.cancelling():
+            raise asyncio.CancelledError
 
     async def _loop(self, client: Client) -> None:
         tools, bound = await self._tools(client)

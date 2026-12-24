@@ -624,3 +624,27 @@ async def test_a_small_project_gets_only_the_tools_it_needs(
         project.kind = "circuit"
     small = await offered()
     assert "spice_run" in small and "cad_create_part" not in small and len(small) < 0.7 * len(full)
+
+
+async def test_stopping_while_a_turn_ends_is_not_lost(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Closing the client swallows a cancellation, and then Forge could never be closed."""
+    store = workspace.create("Demo")
+    closing = asyncio.Event()
+    original = AgentSession._loop
+
+    async def loop(self: AgentSession, client: Any) -> None:
+        await original(self, client)
+        asyncio.get_running_loop().call_soon(closing.set)
+
+    monkeypatch.setattr(AgentSession, "_loop", loop)
+    task = asyncio.create_task(serve(workspace, providers=lambda *_: ScriptedProvider([say("Hello.")])))
+    await until(lambda: states(store))
+    store.events.append("user.message", {"text": "hi"}, "user")
+    await closing.wait()
+    task.cancel()
+    done, _ = await asyncio.wait([task], timeout=5)
+    if not done:
+        task.cancel()
+    assert done, "the agent goes on although it was stopped"
