@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { expect, it } from 'vitest'
-import { along, axisNow, base, besideMove, carriers, corners, gearOf, jointId, jointOf, through, travel } from '@/lib/joints'
+import { along, axisNow, base, besideMove, carriers, corners, gearOf, jointId, jointOf, sliders, through, travel } from '@/lib/joints'
 import { Kinematics, metres, toScene } from '@/lib/kinematics'
 import { mockAssembly } from '@/mocks/parts'
 import type { Joint, Part, PartInstance } from '@/types/forge'
@@ -68,4 +68,16 @@ it('puts a part against another one', () => {
   expect(after('on the left')).toEqual([[-90, -20, 11], [-50, 20, 14]])
   expect(after('behind', 2)).toEqual([[-20, 37, 11], [20, 77, 14]])
   expect(after('in the middle', 9)).toEqual([[-20, -20, 11], [20, 20, 14]])
+})
+
+it('gives joints that move together one slider, and no one leaves its limits', () => {
+  const joint = (id: string, kind: string, limits?: [number, number], more = {}) => ({ id, kind, parent: null, child: id, limits: limits ? { lower: { value: limits[0], unit: kind === 'prismatic' ? 'mm' : 'deg' }, upper: { value: limits[1], unit: kind === 'prismatic' ? 'mm' : 'deg' } } : null, ...more })
+  const of = (...joints: object[]) => sliders({ instances: [], joints } as unknown as typeof a).map((s) => [s.joint.id, Math.round(s.low), Math.round(s.high)])
+  const screw = { driver_joint_id: 'screw', driven_joint_id: 'nut', lead: { value: 8, unit: 'mm' } }
+  expect(of(joint('screw', 'revolute'), joint('nut', 'prismatic', [0, 200]), joint('c', 'screw', undefined, screw))).toEqual([['nut', 0, 200]])
+  const gear = (ratio: number) => joint('c', 'gear', undefined, { driver_joint_id: 'crank', driven_joint_id: 'lid', ratio })
+  expect(of(joint('crank', 'revolute'), joint('lid', 'revolute', [0, 100]), gear(0.5))).toEqual([['lid', 0, 100]])
+  // The lid does two degrees for one of the crank, so the crank may only do 50 of its 80.
+  expect(of(joint('crank', 'revolute', [-20, 80]), joint('lid', 'revolute', [0, 100]), gear(0.5))).toEqual([['crank', 0, 50]])
+  expect(of(joint('crank', 'revolute'), joint('lid', 'revolute'), gear(-2))).toEqual([['crank', -180, 180]])
 })

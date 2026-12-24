@@ -109,6 +109,28 @@ export function along(a: Assembly, id: string): Map<string, number> {
   return out
 }
 
+/** One slider for each group of joints that move together, with a way that none of them has to leave. */
+export function sliders(a: Assembly): { joint: Joint; low: number; high: number }[] {
+  const done = new Set<string>()
+  const out: { joint: Joint; low: number; high: number }[] = []
+  for (const first of a.joints) {
+    if ((first.kind !== 'revolute' && first.kind !== 'prismatic') || done.has(first.id)) continue
+    const group = [first, ...[...along(a, first.id).keys()].map((id) => a.joints.find((j) => j.id === id)).filter((j) => j !== undefined)]
+    for (const j of group) done.add(j.id)
+    const joint = group.find((j) => j.limits) ?? first
+    let [low, high] = travel(joint)
+    for (const [id, times] of along(a, joint.id)) {
+      const other = group.find((j) => j.id === id)
+      if (!other?.limits || !times) continue
+      const ends = travel(other).map((v) => (base(other.kind as Way, v) / times) * PER[joint.kind as Way]).sort((x, y) => x - y)
+      low = Math.max(low, ends[0]!)
+      high = Math.min(high, ends[1]!)
+    }
+    if (high > low) out.push({ joint, low, high })
+  }
+  return out
+}
+
 /** The spur gear that a part is, also when other shapes were joined to it or cut out of it. */
 export function gearOf(part: Part | undefined, parts: Record<string, Part>): { teeth: number; module: number } | null {
   for (let n = 0; part?.combined && n < 50; n++) part = parts[part.combined.first]

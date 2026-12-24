@@ -79,6 +79,19 @@
           "title": "Kept",
           "type": "boolean"
         },
+        "layers": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Letters: how many layers of the first lie on the line through their middle",
+          "title": "Layers"
+        },
         "place": {
           "$ref": "#/$defs/Transform",
           "description": "Of the second, in the coordinates of the first"
@@ -130,7 +143,8 @@
         "held",
         "also",
         "written",
-        "below"
+        "below",
+        "layers"
       ],
       "title": "Combined",
       "type": "object"

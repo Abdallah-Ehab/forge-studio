@@ -18,6 +18,7 @@ from forge_mechanical.spot import surface_spot
 from forge_mechanical.stdlib import GENERATORS
 from pydantic import Field
 
+from forge_tools.combining import live_parts
 from forge_tools.fastenings import BY_HAND, fasten_parts, load_fastenings, set_cuts
 from forge_tools.mechanical import PartSource, build_part, free_id, part_shape, rebuild, source_of
 from forge_tools.registry import ToolContext, tool
@@ -377,12 +378,12 @@ def assembly_mirror_part(ctx: ToolContext, inp: MirrorIn) -> MirrorOut:
             change = {"mirrored": not source.mirrored, "holes": holes, "hollow": hollow}
             source = source.model_copy(update=change)
             known = {p.id: p for p in store.list_parts()}
-            placed_ids = {i.part_id for i in assembly.instances}
+            used = live_parts(store)  # also what others are made of, which would change along with it
             taken = {*known, *(i.id for i in assembly.instances)}
             base = f"{part.id[:50]}-mirrored"
             names = [base, *(f"{base}-{m}" for m in range(2, 1000))]
             # Taken back and done again, it is the same part again.
-            left = (n for n in names if n in known and n not in placed_ids)
+            left = (n for n in names if n in known and n not in used)
             part_id = next((n for n in left if _plain(source_of(store, known[n])) == _plain(source)), None)
             if part_id is None:
                 part_id = next(n for n in names if n not in taken)

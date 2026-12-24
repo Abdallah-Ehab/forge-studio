@@ -50,6 +50,9 @@ export function toBase64(bytes: ArrayBuffer): string {
   return btoa(text)
 }
 
-/** A file name that every computer accepts. */
-export const fileName = (title: string): string =>
-  `${title.normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60).toLowerCase() || 'model'}.html`
+/** A file name that every computer accepts. Accents go from Latin letters; in other scripts the marks are part of the word. */
+export function fileName(title: string): string {
+  const plain = title.normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC')
+  const name = plain.replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 60).toLowerCase() || 'model'
+  return `${/^(con|prn|aux|nul|com\d|lpt\d)$/.test(name) ? `${name}-model` : name}.html` // Windows keeps those for itself
+}

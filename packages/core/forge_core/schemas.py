@@ -588,6 +588,9 @@ class Combined(Model):
     below: int | None = Field(
         default=None, description="Letters: how many faces of the first lie further out than theirs"
     )
+    layers: int | None = Field(
+        default=None, description="Letters: how many layers of the first lie on the line through their middle"
+    )
 
 
 class Part(Model):

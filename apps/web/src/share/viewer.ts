@@ -5,7 +5,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { along, base, travel, type Way } from '@/lib/joints'
+import { base, sliders, type Way } from '@/lib/joints'
 import { coupled, explodeOffsets, Kinematics } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import type { Joint, Part } from '@/types/forge'
@@ -111,16 +111,13 @@ async function show({ assembly, parts }: Shared): Promise<void> {
     if (!name) return humanize(j.id)
     return assembly.instances.filter((i) => i.part_id === part).length > 1 ? `${humanize(j.child!)} (${name})` : name
   }
-  const done = new Set<string>()
-  for (const j of assembly.joints) {
-    if ((j.kind !== 'revolute' && j.kind !== 'prismatic') || done.has(j.id)) continue
-    const together = along(assembly, j.id) // gears turn with it and need no slider of their own
-    for (const id of [j.id, ...together.keys()]) done.add(id)
-    const [low, high] = travel(j)
+  for (const { joint: j, low, high } of sliders(assembly)) {
+    if (low > 0 || high < 0) places.set(j.id, base(j.kind as Way, low > 0 ? low : high)) // where its slider begins
     const unit = j.kind === 'revolute' ? '°' : ' mm'
     controls.append(row(nameOf(j), low, high, unit, (v) => { places.set(j.id, base(j.kind as Way, v)); place() }))
   }
   if (assembly.instances.length > 1) controls.append(row('Spread apart', 0, 100, ' %', (v) => { spread = v / 100; place() }))
+  place()
   controls.hidden = !controls.children.length
   document.body.dataset.ready = String(groups.size)
 }

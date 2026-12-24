@@ -265,3 +265,49 @@ def test_a_version_of_a_mirrored_part_is_mirrored(store: ProjectStore) -> None:
     offer = call(store, "cad_offer_variants", part_id=twin, variants=[longer, shorter])["offer"]
     call(store, "cad_pick_variant", part_id=twin, offer_id=offer["id"], variant_id="long")
     assert ends(part_shape(store, twin))[0] == pytest.approx(-50)
+
+
+# --- What the last review found --------------------------------------------------------------------
+
+
+def test_the_shoulder_of_a_jar_gets_no_hole(store: ProjectStore) -> None:
+    block(store, "jar")
+    before = volume(part_shape(store, "a"))
+    with pytest.raises(ValidationFailed, match="hollow"):
+        call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(1.5), "open": ["+z"]})
+    assert volume(part_shape(store, "a")) == pytest.approx(before)
+
+
+def test_a_shape_that_takes_too_long_is_given_up(
+    store: ProjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from time import monotonic
+
+    monkeypatch.setattr("forge_mechanical.hollow.LONGEST_S", 3)
+    block(store, "gt2_pulley")
+    began = monotonic()
+    with pytest.raises(ValidationFailed, match="too complicated"):
+        call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(1.5), "open": ["+z"]})
+    assert monotonic() - began < 8
+
+
+def test_a_mirrored_part_that_another_is_made_of_is_left_alone(store: ProjectStore) -> None:
+    hook(store)
+    first = call(store, "assembly_mirror_part", instance_id="hook")
+    pad = {"length": mm(10), "width": mm(10), "height": mm(10)}
+    call(store, "cad_create_part", part_id="pad", name="Pad", generator="box", parameters=pad)
+    call(store, "assembly_add_part", id="pad", part_id="pad", transform={"translation": mm([-44, 0, 0])})
+    call(store, "cad_combine_parts", first=first["instance_id"], second="pad", way="join")
+    assert call(store, "assembly_mirror_part", instance_id="hook")["part_id"] == "hook-mirrored-2"
+
+
+def test_letters_do_not_fall_into_the_box(store: ProjectStore) -> None:
+    block(store)
+    call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(2)})
+    call(store, "cad_write_on_part", instance_id="a", point=mm([0, 0, 30]), text="I", raised=True)
+    call(store, "cad_update_part", part_id="a", parameters={"height": mm(45)})
+    with pytest.raises(ForgeError, match="letters would be gone"):
+        call(store, "cad_hollow_part", part_id="a", hollow={"wall": mm(2), "open": ["+z"]})
+    call(store, "cad_hollow_part", part_id="a", hollow=None)  # solid again: the top is where it was
+    made = store.load_part(store.load_assembly().instances[0].part_id).combined
+    assert made and made.place.translation.m_as("mm")[2] == pytest.approx(44.8)

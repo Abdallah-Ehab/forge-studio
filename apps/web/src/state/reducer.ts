@@ -275,7 +275,7 @@ export function applyEvents(prev: StudioState, events: ForgeEvent[], now: number
       case 'calc.completed': setRun(e.data, e.seq, e.ts); break
       case 'cad.part_created':
       case 'cad.part_updated':
-        if (!s.parts[e.data.id]) s.partOrder = [...s.partOrder, e.data.id]
+        if (!Object.hasOwn(s.parts, e.data.id)) s.partOrder = [...s.partOrder, e.data.id]
         s.parts[e.data.id] = e.data
         s.partVersion[e.data.id] = e.seq
         if (e.type === 'cad.part_updated') { s.interference = []; s.interferenceMissing = false }

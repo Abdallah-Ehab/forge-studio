@@ -123,7 +123,7 @@ def part_data(store: ProjectStore, part: Part) -> dict[str, Any]:
     else:
         del data["piece"]
     if part.combined:
-        del data["combined"]["below"]
+        del data["combined"]["below"], data["combined"]["layers"]
         if not part.combined.written:
             del data["combined"]["written"]
         data["made_of"] = [
@@ -233,10 +233,17 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
 def combined_shape(first: Shape, second: Shape, made: Combined) -> tuple[Shape, Combined]:
     """The shape, and how it is made now: letters move along with the face that they are on."""
     if made.written:
-        place, below = on_face(
-            first, second, to_matrix(made.place), raised=made.way == "join", below=made.below
+        on = on_face(
+            first,
+            second,
+            to_matrix(made.place),
+            raised=made.way == "join",
+            below=made.below,
+            layers=made.layers,
         )
-        made = made.model_copy(update={"place": from_matrix(place), "below": below})
+        made = made.model_copy(
+            update={"place": from_matrix(on.place), "below": on.below, "layers": on.layers}
+        )
     places = [to_matrix(t) for t in (made.place, *(i.transform for i in made.also))]
     return combine(first, second, places, made.way, made.gap.m_as("mm")), made
 

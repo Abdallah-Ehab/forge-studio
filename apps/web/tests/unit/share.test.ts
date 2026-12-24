@@ -23,4 +23,5 @@ it('writes long files and names', () => {
   const bytes = Uint8Array.from({ length: 100_000 }, (_, i) => i % 251)
   expect(Uint8Array.from(atob(toBase64(bytes.buffer)), (c) => c.charCodeAt(0))).toEqual(bytes)
   expect([fileName('Try 30: box / lid'), fileName('صندوق'), fileName('../..')]).toEqual(['try-30-box-lid.html', 'صندوق.html', 'model.html'])
+  expect([fileName('Müller’s Café'), fileName('हिन्दी'), fileName('CON')]).toEqual(['muller-s-cafe.html', 'हिन्दी.html', 'con-model.html'])
 })

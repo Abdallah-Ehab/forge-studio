@@ -184,22 +184,28 @@ export function PlacePart({ instance }: { instance: PartInstance }) {
   const [error, setError] = useState<string | null>(null)
   const at = useMemo(() => { const p = new Vector3().setFromMatrixPosition(plain(instance)); return [p.x, p.y, p.z] }, [instance])
   /** Where it is going. A second key press can come before the first move has arrived. */
-  const goal = useRef({ at, rotation: instance.transform.rotation })
+  const here = { at, rotation: instance.transform.rotation }
+  const goal = useRef(here)
+  const latest = useRef(here)
+  latest.current = here
+  /** Moves on their way. While there are some, the arrival of an earlier one must not turn the goal back. */
+  const onTheWay = useRef(0)
   useEffect(() => {
-    goal.current = { at, rotation: instance.transform.rotation }
+    if (!onTheWay.current) goal.current = latest.current
     // Only what has arrived is done. The user may already be typing in the next field.
     setTyped((old) => Object.fromEntries(Object.entries(old).filter(([i, text]) => Math.abs((number(text) ?? NaN) - at[Number(i)]!) >= 0.001 || number(text) === null)))
   }, [at, instance])
   if (!projectId) return null
   if (!open) return <Movement instance={instance} locked />
   const call = async (tool: string, args: object, label: string, back: Call[]) => {
-    try { await api.callTool(projectId, tool, args); remember(label, back, [[tool, args]]); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')); goal.current = { at, rotation: instance.transform.rotation } }
+    try { await api.callTool(projectId, tool, args); remember(label, back, [[tool, args]]); setError(null) } catch (e) { setError(errorText(e, 'That didn’t work.')); goal.current = latest.current }
   }
   const move = async (to: number[], rotation = goal.current.rotation) => {
     // Enter and then leaving the field ask for the same move.
     if (rotation === goal.current.rotation && to.every((v, i) => v === goal.current.at[i])) return
     goal.current = { at: to, rotation }
-    return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } }, `Move ${name}`, [['assembly_move_part', { instance_id: instance.id, transform: instance.transform }]])
+    onTheWay.current++
+    return call('assembly_move_part', { instance_id: instance.id, transform: { translation: { value: to.map((v) => Math.round(v * 1000) / 1000), unit: 'mm' }, rotation } }, `Move ${name}`, [['assembly_move_part', { instance_id: instance.id, transform: instance.transform }]]).finally(() => { onTheWay.current-- })
   }
   const read = () => goal.current.at.map((v, i) => number(typed[i] ?? '') ?? v)
   const turn = (axis: Vector3) => {

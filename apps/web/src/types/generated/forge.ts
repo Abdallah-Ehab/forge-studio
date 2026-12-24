@@ -134,6 +134,8 @@ export interface Combined {
   written: boolean;
   /** Letters: how many faces of the first lie further out than theirs */
   below: number | null;
+  /** Letters: how many layers of the first lie on the line through their middle */
+  layers: number | null;
 }
 
 /** A parts-library entry. */
