@@ -481,8 +481,9 @@ def _wire(w: JumperWire, cards: _Cards, size: str) -> str:
         'stroke-width="0.7"/>'
         for p in (a, b)
     )
+    halo = "var(--bb-halo-black,#5b6a74)" if w.color == "black" else "var(--bb-halo,#5b6a74)"
     return (
-        f'<path d="{path}" fill="none" stroke="var(--bb-halo,#5b6a74)" stroke-width="4" '
+        f'<path d="{path}" fill="none" stroke="{halo}" stroke-width="4" '
         'stroke-linecap="round"/>'
         f'<path d="{path}" fill="none" stroke="{color}" stroke-width="2.7" stroke-linecap="round"/>'
         f'<path class="bb-grip" d="{path}" fill="none" stroke="transparent" stroke-width="9"/>{tips}'

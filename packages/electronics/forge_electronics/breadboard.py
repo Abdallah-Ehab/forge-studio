@@ -396,8 +396,12 @@ class _TwoLegs(Shape):
         ends = (b, a) if turned else (a, b)
         legs = tuple((n, pin, hole) for (n, pin), hole in zip(self.pads, ends, strict=True))
         leads = min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)
-        # The name of a part over the gap stands to its right, in the gap.
-        label = (cx, cy - 0.6, cx + 2.2, cy + 0.6) if a.column == b.column and not b.is_rail else None
+        # The name of a part over the gap stands to its right, in the gap, and that of a lying one above it.
+        label = None
+        if a.column == b.column and not b.is_rail:
+            label = cx, cy - 0.6, cx + 2.2, cy + 0.6
+        elif self.reach.across and not b.is_rail:
+            label = cx - 1.2, cy + 0.5, cx + 1.2, cy + 1.2
         return Seat(legs, (cx - dx, cy - dy, cx + dx, cy + dy), turned, leads, label, self._odd(a, b, turned))
 
     def _pairs(self, board: int, column: int, size: BoardSize) -> Iterator[tuple[Hole, Hole]]:

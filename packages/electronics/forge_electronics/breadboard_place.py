@@ -311,7 +311,7 @@ class _Table:
         small = shape.form in _SMALL
         least = sum(self.cost(n) for n in nets) if small else 0.0
         best: list[tuple[float, Seat]] = []
-        found: dict[frozenset[Strip], tuple[float, Seat]] = {}
+        found: dict[tuple[bool, frozenset[Strip]], tuple[float, Seat]] = {}
         for limit in (last + 12, everywhere):
             for score, column, seat in self.grid.places(shape):
                 if len(best) == most and score + least >= best[-1][0]:
@@ -328,8 +328,10 @@ class _Table:
                     self.put(ref, seat)
                     score += sum(self.cost(n) for n in nets)
                     self.take(ref)
-                # One place for each set of strips: the others only differ in the row.
-                strips = frozenset(self.grid.strip[h] for _, _, h in seat.legs)
+                # One place for each set of strips, and one more in the outer row, which leaves room for
+                # another part in the same strips.
+                outer = seat.legs[0][2].row in "aj"
+                strips = outer, frozenset(self.grid.strip[h] for _, _, h in seat.legs)
                 if strips in found and score >= found[strips][0] - 1e-9:
                     continue
                 found[strips] = score, seat
@@ -558,6 +560,23 @@ def _out_of_order(table: _Table, shapes: dict[str, Shape]) -> int:
     return sum(a[0] == b[0] and a[1] > b[1] for n, a in enumerate(at) for b in at[n + 1 :])
 
 
+def _against_flow(circuit: Circuit, table: _Table, rails: RailNets) -> int:
+    """Wires of the circuit that lead back to the left: from a part near the supply to one further on."""
+    far = {p.ref: 0 for n in circuit.nets if n.name == rails.plus for p in n.pins}
+    signals = [n for n in circuit.nets if n.name not in (rails.plus, rails.minus)]
+    for step in range(len(circuit.components)):
+        for net in signals:
+            if any(far.get(p.ref) == step for p in net.pins):
+                for p in net.pins:
+                    far.setdefault(p.ref, step + 1)
+    column = {r: min(table.grid.count(h) for _, _, h in seat.legs) for r, seat in table.seats.items()}
+    back = 0
+    for net in signals:
+        refs = [p.ref for p in net.pins if p.ref in column and p.ref in far]
+        back += sum(far[a] < far[b] and column[a] > column[b] for a in refs for b in refs)
+    return back
+
+
 def _score(table: _Table, wires: list[Joint]) -> float:
     right = max((table.grid.count(h) for h in table.legs), default=0)
     ends = [(w.a, w.b) for w in wires if isinstance(w.a, Hole) and isinstance(w.b, Hole)]
@@ -588,7 +607,7 @@ def _settle(
             table.put(ref, seat)
         return seat is not None
     best: tuple[float, Seat, Seat] | None = None
-    for tries in (8, 50):
+    for tries in (14, 60):
         for cost, seat in table.good_seats(ref, shapes[ref], check, tries):
             table.put(ref, seat)
             for more, other in table.good_seats(mate, shapes[mate], check, 1):
@@ -619,27 +638,27 @@ def lay_out(
         else:
             shapes[item.ref] = found
     rails = rail_nets(circuit, shapes)
-    found: _Try | None = None
+    chosen: _Try | None = None
     for board, count in _SIZES:
         if size and board != size:
             continue
         best = _best(circuit, _Grid(board, count), shapes, beside, rails, check)
         # Room is cheap. If the parts only fit by standing in odd ways, the next larger board is clearer.
-        if best and (found is None or best.score + _CLEARER < found.score):
-            found = best
-        if found and (found.board != board or not found.crowded):
+        if best and (chosen is None or best.score + _CLEARER < chosen.score):
+            chosen = best
+        if chosen and (chosen.board != board or not chosen.crowded):
             break
-    if found is None:
+    if chosen is None:
         raise NoRoom
     pins = {(p.ref, p.pin) for n in circuit.nets if len(n.pins) > 1 for p in n.pins}
     for b in beside:
         item = next(c for c in circuit.components if c.ref == b.ref)
         b.pins = [p.id for p in item.pins if (b.ref, p.id) in pins]
-    table = found.table
-    ends = [h for w in found.wires for h in (w.a, w.b) if isinstance(h, Hole)]
+    table = chosen.table
+    ends = [h for w in chosen.wires for h in (w.a, w.b) if isinstance(h, Hole)]
     boards = max((h.board for h in (*table.legs, *ends)), default=1)
     seats = {ref: table.seats[ref] for ref in shapes}
-    return Layout(table.size, boards, seats, shapes, beside, rails, found.wires)
+    return Layout(table.size, boards, seats, shapes, beside, rails, chosen.wires)
 
 
 @dataclass
@@ -683,6 +702,7 @@ def _best(
             except NoRoom:
                 continue
             score = _score(table, wires) + _out_of_order(table, shapes)
+            score += 2 * _against_flow(circuit, table, rails)
             if best is None or score < best.score - 1e-9:
                 best = _Try(score, table, wires)
     return best
