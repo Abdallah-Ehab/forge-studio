@@ -29,9 +29,16 @@ it('springs back when the key goes up', () => {
   expect(keys.press('ArrowDown')).toEqual([['U3.y', 0.5]]) // both ways at once is no way
   expect(keys.release('ArrowUp')).toEqual([['U3.y', 0]])
   expect(keys.release('ArrowDown')).toEqual([['U3.y', 0.5]])
-  expect(keys.press('KeyD')).toEqual([['RV1.position', 1]])
-  keys.controls = all.map((c) => (c === knob ? { ...c, value: 1 } : c))
-  expect(keys.release('KeyD')).toEqual([['RV1.position', 0.3]]) // a knob goes back to where it was
+  expect(keys.press('ArrowUp', true)).toEqual([]) // it isn't down any more, as after the window lost focus
+  const at = (changes: ReturnType<Keys['press']>) => changes.map(([id, v]) => [id, Math.round(Number(v) * 100) / 100])
+  expect(at(keys.press('KeyD'))).toEqual([['RV1.position', 0.35]]) // a knob goes on by steps
+  expect(at(keys.press('KeyD', true))).toEqual([['RV1.position', 0.4]]) // the circuit hasn't answered yet
+  keys.controls = all.map((c) => (c === knob ? { ...c, value: 0.4 } : c))
+  expect(keys.release('KeyD')).toEqual([]) // and stays there
+  expect(at(keys.press('KeyA'))).toEqual([['RV1.position', 0.35]])
+  for (let n = 0; n < 9; n++) keys.press('KeyA', true)
+  expect(keys.press('KeyA', true)).toEqual([['RV1.position', 0]])
+  keys.release('KeyA')
   expect(keys.press('KeyQ')).toEqual([])
   expect(keys.has('KeyQ')).toBe(false)
 })

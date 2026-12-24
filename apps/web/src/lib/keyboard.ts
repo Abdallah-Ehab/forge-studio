@@ -1,7 +1,7 @@
 // The keyboard of the computer operates the circuit while it runs live: which key does what, and what a key that goes down or up changes.
 import type { Control, ControlValue } from './bench'
 
-/** What a key can do. `less` and `more` move a slider to its ends for as long as the key is down; then it springs back. */
+/** What a key can do. `less` and `more` hold a stick at its end for as long as the key is down, and turn a knob step by step. */
 export type Role = 'less' | 'more' | 'press'
 export interface Slot { id: string; control: string; role: Role }
 /** Which key belongs to a slot, as the place of the key (`KeyW`), so that it works with every keyboard. Null for none. */
@@ -12,6 +12,9 @@ const STICKS = [['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'], ['KeyA', 'K
 const MOST_DIGITS = 9
 /** Of a joystick, and the knob of a potentiometer. Voltages, loads and what sensors measure don't belong in the hand that steers. */
 const isStick = (c: Control) => c.kind === 'slider' && !c.reading && ['x', 'y', 'position'].includes(c.id.slice(c.ref.length + 1))
+/** It stays where it is turned to, unlike a stick. */
+export const isKnob = (c: Pick<Control, 'id'>) => c.id.endsWith('.position')
+const KNOB_STEP = 0.05 // of its way
 const isPress = (c: Control) => c.kind === 'button' || c.kind === 'switch'
 
 export function slotsOf(controls: Control[]): Slot[] {
@@ -23,7 +26,7 @@ export function slotsOf(controls: Control[]): Slot[] {
 export function guess(controls: Control[]): KeyMap {
   const out: KeyMap = Object.fromEntries(slotsOf(controls).map((s) => [s.id, null]))
   const sticks = controls.filter(isStick)
-  const both = sticks.filter((c) => !c.id.endsWith('.position'))
+  const both = sticks.filter((c) => !isKnob(c))
   const ordered = [...both, ...sticks.filter((c) => !both.includes(c))]
   ordered.slice(0, STICKS.length * 2).forEach((c, n) => {
     const keys = STICKS[Math.floor(n / 2)]!
@@ -57,23 +60,32 @@ export const canBeChosen = (code: string): boolean => code in NAMES || /^(Key[A-
 /** The keys that are down, and what they do. It knows nothing of the page, which only passes on what happens. */
 export class Keys {
   private readonly down = new Map<string, Slot>()
-  /** Where a slider goes when its keys are up. */
-  private readonly rest = new Map<string, number>()
+  /** Where the keys have turned a knob to. What the circuit says comes a little later. */
+  private readonly turned = new Map<string, number>()
 
   constructor(public controls: Control[], public map: KeyMap) {}
 
   has(code: string): boolean { return this.slotFor(code) !== undefined }
   private slotFor(code: string): Slot | undefined { return slotsOf(this.controls).find((s) => this.map[s.id] === code) }
 
-  press(code: string): Changes {
+  /** `again`: the keyboard repeats a key that is held down, which only turns knobs on. */
+  press(code: string, again = false): Changes {
     const slot = this.slotFor(code)
     const c = this.controls.find((x) => x.id === slot?.control)
-    if (!slot || !c || this.down.has(code)) return []
+    if (!slot || !c || this.down.has(code) !== again) return []
+    if (isKnob(c)) {
+      const [low, high] = [c.minimum ?? 0, c.maximum ?? 1]
+      const from = (again ? this.turned.get(c.id) : undefined) ?? (c.value as number)
+      const to = Math.min(high, Math.max(low, from + (slot.role === 'more' ? KNOB_STEP : -KNOB_STEP) * (high - low)))
+      this.down.set(code, slot)
+      this.turned.set(c.id, to)
+      return [[c.id, to]]
+    }
+    if (again) return []
     if (slot.role === 'press') {
       this.down.set(code, slot)
       return [[c.id, c.kind === 'switch' ? c.value !== true : true]]
     }
-    if (!this.held(c.id).length) this.rest.set(c.id, home(c))
     this.down.set(code, slot)
     return [[c.id, this.place(c)]]
   }
@@ -82,7 +94,7 @@ export class Keys {
     const slot = this.down.get(code)
     this.down.delete(code)
     const c = this.controls.find((x) => x.id === slot?.control)
-    if (!slot || !c) return []
+    if (!slot || !c || isKnob(c)) return []
     if (slot.role === 'press') return c.kind === 'button' ? [[c.id, false]] : [] // a switch stays where it is
     return [[c.id, this.place(c)]]
   }
@@ -95,13 +107,10 @@ export class Keys {
   private held(control: string): Slot[] { return [...this.down.values()].filter((s) => s.control === control) }
   private place(c: Control): number {
     const roles = new Set(this.held(c.id).map((s) => s.role))
-    if (roles.size !== 1) return this.rest.get(c.id) ?? home(c)
+    if (roles.size !== 1) return ((c.minimum ?? 0) + (c.maximum ?? 1)) / 2 // the stick springs back
     return roles.has('more') ? (c.maximum ?? 1) : (c.minimum ?? 0)
   }
 }
-
-/** The stick of a joystick springs back to its middle. A knob goes back to where it was. */
-const home = (c: Control): number => (c.id.endsWith('.position') ? (c.value as number) : ((c.minimum ?? 0) + (c.maximum ?? 1)) / 2)
 
 const TYPED = 'textarea, select, [contenteditable=""], [contenteditable=true], input:not([type=range], [type=checkbox], [type=radio], [type=button])'
 /** Whether a key belongs to the page and not to the circuit. `tabbed`: the person moves through the page with Tab. */

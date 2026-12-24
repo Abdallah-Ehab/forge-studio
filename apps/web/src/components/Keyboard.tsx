@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Control, ControlValue } from '@/lib/bench'
-import { belongsToPage, canBeChosen, choose, keyName, Keys, mapOf, slotsOf, type Changes, type KeyMap, type Role, type Slot } from '@/lib/keyboard'
+import { belongsToPage, canBeChosen, choose, isKnob, keyName, Keys, mapOf, slotsOf, type Changes, type KeyMap, type Role, type Slot } from '@/lib/keyboard'
 
 const place = (project: string) => `forge.keys.${project}`
 function chosenIn(project: string): KeyMap {
@@ -9,7 +9,7 @@ function chosenIn(project: string): KeyMap {
 
 /** While `on`, keys operate these controls. `each`: a short tap counts, although a slider usually keeps only its last place. */
 export function useKeyboard({ project, controls, on, operate }: {
-  project: string; controls: Control[]; on: boolean; operate: (id: string, value: ControlValue, each: true) => void
+  project: string; controls: Control[]; on: boolean; operate: (id: string, value: ControlValue, each: boolean) => void
 }) {
   const [chosen, setChosen] = useState(() => chosenIn(project))
   /** The slot that waits for its new key. */
@@ -21,7 +21,7 @@ export function useKeyboard({ project, controls, on, operate }: {
   keys.controls = controls
   const send = useRef(operate)
   send.current = operate
-  const does = useCallback((changes: Changes) => { for (const [id, value] of changes) send.current(id, value, true) }, [])
+  const does = useCallback((changes: Changes) => { for (const [id, value] of changes) send.current(id, value, !isKnob({ id })) }, [])
   /** Lets go of everything, as if all keys went up. */
   const letGo = useCallback(() => does(keys.releaseAll()), [keys, does])
   useEffect(() => { letGo(); keys.map = map }, [JSON.stringify(map)]) // eslint-disable-line
@@ -34,7 +34,7 @@ export function useKeyboard({ project, controls, on, operate }: {
       if (waits.current || belongsToPage(e, tabbed, !!document.querySelector('dialog[open]')) || !keys.has(e.code)) return
       e.preventDefault() // the page doesn't scroll, and a button that was clicked before isn't clicked again
       e.stopPropagation()
-      if (!e.repeat) does(keys.press(e.code))
+      does(keys.press(e.code, e.repeat))
     }
     const up = (e: KeyboardEvent) => {
       const changes = keys.release(e.code)
