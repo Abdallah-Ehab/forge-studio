@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(14)
+  await expect(list.getByRole('button')).toHaveCount(15)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -273,6 +273,23 @@ test.describe('live code', () => {
     await expect(tone).toContainText(/1[45]\d\d Hz, F♯6/, { timeout: 8000 })
     await panel.getByRole('button', { name: 'Sound on' }).click()
     await expect(panel.getByRole('button', { name: 'Sound off' })).toBeVisible()
+  })
+
+  test('a shift register runs its lights, and a missing library is named with its command', async ({ page }) => {
+    const amps = follow(page)
+    await go(page, /Running light/)
+    await expect.poll(() => amps('I(D7)'), { timeout: 20_000 }).toBeGreaterThan(0.004)
+    await expect(page.getByText(/^QA \(QA\)/)).toHaveCount(0) // the chip decides, not a person
+    await page.screenshot({ path: 'test-results/live-shift.png' })
+    await page.getByRole('button', { name: 'Stop live' }).click()
+    await openTab(page, 'Code')
+    await page.locator('.cm-content').fill('#include <Servo.h>\n#include <LiquidCrystal_I2C.h>\nvoid setup() {}\nvoid loop() {}\n')
+    await expect(page.getByTestId('save-state')).toHaveText('Saved', { timeout: 10_000 })
+    await page.getByRole('button', { name: 'Check code' }).click()
+    const missing = page.getByTestId('missing-libraries')
+    await expect(missing).toContainText('arduino-cli lib install "Servo" "LiquidCrystal I2C"', { timeout: 20_000 })
+    await expect(missing).toContainText('Forge doesn’t download anything by itself')
+    await page.screenshot({ path: 'test-results/missing-library.png' })
   })
 
   test('a knob moves a light around a ring, and a button changes its colour', async ({ page }) => {

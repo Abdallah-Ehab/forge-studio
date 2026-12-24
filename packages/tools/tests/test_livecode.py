@@ -157,6 +157,17 @@ def test_a_second_start_replaces_the_first_and_mistakes_are_refused(live: Callab
         one.call("firmware_live_start", ref="U1")
 
 
+def test_a_shift_register_live(live: Callable[..., Live]) -> None:
+    one = live("running-light")
+    one.watch(lambda: one.last("I(D6)") > 2e-3)
+    assert one.last("I(D1)") < 1e-4 and all(p["answered"] for p in one.said["parts"])
+    one.step(**press(True))
+    one.watch(lambda: all(one.last(f"I(D{n})") > 2e-3 for n in range(1, 9)))
+    assert not one.said["problems"]
+    with pytest.raises(ValidationFailed, match="while the code runs"):
+        one.step(changes=[{"control": "U2.QA", "value": {"level": "high"}}])
+
+
 def turn(**values: Any) -> dict[str, Any]:
     return {"changes": [{"control": name.replace("__", "."), "value": v} for name, v in values.items()]}
 

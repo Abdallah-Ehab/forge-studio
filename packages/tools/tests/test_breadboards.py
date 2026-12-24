@@ -57,12 +57,13 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
         c.components, c.nets = circuit.components, circuit.nets
     out = call(store, "breadboard_make")
     plan = out["plan"]
-    assert out["check"]["ok"] and (plan["size"], plan["boards"]) == ("half", 1)
+    large = example == "running-light"  # eight lights with their resistors
+    assert out["check"]["ok"] and (plan["size"], plan["boards"]) == ("full" if large else "half", 1)
     assert compare(BreadboardPlan.model_validate(plan), circuit).ok
     assert {p["ref"] for p in plan["parts"]} | {b["ref"] for b in plan["beside"]} == set(source.parts)
     assert ("U1" in {p["ref"] for p in plan["parts"]}) == (bool(mcu) and board == "arduino-nano")
     assert len(plan["steps"]) == len(plan["parts"]) + len(plan["wires"])
-    assert len(plan["wires"]) <= 15
+    assert len(plan["wires"]) <= (28 if large else 15)
 
 
 def test_the_plan_as_facts(made: ProjectStore) -> None:

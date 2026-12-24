@@ -89,6 +89,27 @@ def test_the_parking_sensor_warns(tmp_path: Path) -> None:
 
 
 @needs_compiler
+def test_the_running_light_follows_the_knob_and_the_button(tmp_path: Path) -> None:
+    started = Started(tmp_path, "running-light")
+    moments = [_changes(0.6, RV1__position=1.0), _changes(0.8, SW1__active=True)]
+    out = started.call("firmware_run", ref="U1", length={"value": 1.1, "unit": S}, moments=moments)
+    assert not out["notes"] and not [c for c in out["run"]["checks"] if not c["passed"]]
+    names = [f"I(D{n})" for n in range(1, 9)]
+    signals = started.call("spice_get_results", run_id=out["run"]["id"], channels=names)
+
+    def lit(at: float) -> str:
+        found = ""
+        for one in signals["traces"]:
+            before = [amps for t, amps in zip(one["axis"], one["values"], strict=True) if t <= at]
+            found += "o" if before[-1] > 2e-3 else "."
+        return found
+
+    assert [lit(0.08 + 0.161 * n) for n in range(4)] == ["o.......", ".o......", "..o.....", "...o...."]
+    seen = {lit(0.85 + 0.01 * n) for n in range(24)}
+    assert {"oooooooo", "...oo...", "o......o"} <= seen
+
+
+@needs_compiler
 def test_the_night_light_needs_dark_and_somebody(tmp_path: Path) -> None:
     started = Started(tmp_path, "night-light")
     moments = [_changes(0.3, U2__active=True), _changes(0.6, R1__light=3)]

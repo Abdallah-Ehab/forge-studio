@@ -480,6 +480,101 @@
   code_from:
     U1: colour_ring.ino
 
+- id: running-light
+  title: Running light with a shift register
+  level: 2
+  summary: Eight lights run back and forth, but the Arduino uses only three pins for them. A knob sets the speed.
+  tips:
+    - Press Live with code and turn the knob RV1. Hold the button SW1 for another pattern.
+    - The chip U2 takes eight bits one after the other and then shows all of them at once. Look at the function show in the code.
+    - Change SCANNER and FILLING in the code. Each number is a row of eight lights, where 1 is on.
+    - Look at the pin that holds the lights back, RCLK. Without its two lines in show you would see nothing at all.
+    - Change the resistors of the lights to 150 ohm and switch all lights on. The chip can't give that much current.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    RV1: {part: potentiometer-generic, value: 10 kohm, at: [-20, -4]}
+    SW1: {part: pushbutton-generic, at: [-20, 8]}
+    U2: {part: sn74hc595n, at: [20, 0]}
+    C1: {part: capacitor-ceramic-generic, value: 100 nF, at: [20, 16]}
+    R1: {part: resistor-generic, value: 470 ohm, at: [36, -14]}
+    R2: {part: resistor-generic, value: 470 ohm, at: [36, -10]}
+    R3: {part: resistor-generic, value: 470 ohm, at: [36, -6]}
+    R4: {part: resistor-generic, value: 470 ohm, at: [36, -2]}
+    R5: {part: resistor-generic, value: 470 ohm, at: [36, 2]}
+    R6: {part: resistor-generic, value: 470 ohm, at: [36, 6]}
+    R7: {part: resistor-generic, value: 470 ohm, at: [36, 10]}
+    R8: {part: resistor-generic, value: 470 ohm, at: [36, 14]}
+    D1: {part: kingbright-wp7113id, at: [48, -14]}
+    D2: {part: kingbright-wp7113id, at: [48, -10]}
+    D3: {part: kingbright-wp7113id, at: [48, -6]}
+    D4: {part: kingbright-wp7113id, at: [48, -2]}
+    D5: {part: kingbright-wp7113id, at: [48, 2]}
+    D6: {part: kingbright-wp7113id, at: [48, 6]}
+    D7: {part: kingbright-wp7113id, at: [48, 10]}
+    D8: {part: kingbright-wp7113id, at: [48, 14]}
+  nets:
+    5V: U1.5V U2.VCC U2.SRCLR C1.1 RV1.2
+    KNOB: U1.A0 RV1.W
+    BUTTON: U1.D2 SW1.1
+    DATA: U1.D11 U2.SER
+    CLOCK: U1.D13 U2.SRCLK
+    LATCH: U1.D10 U2.RCLK
+    QA: U2.QA R1.1
+    QB: U2.QB R2.1
+    QC: U2.QC R3.1
+    QD: U2.QD R4.1
+    QE: U2.QE R5.1
+    QF: U2.QF R6.1
+    QG: U2.QG R7.1
+    QH: U2.QH R8.1
+    L1: R1.2 D1.A
+    L2: R2.2 D2.A
+    L3: R3.2 D3.A
+    L4: R4.2 D4.A
+    L5: R5.2 D5.A
+    L6: R6.2 D6.A
+    L7: R7.2 D7.A
+    L8: R8.2 D8.A
+    GND: U1.GND U2.GND U2.OE C1.2 RV1.1 SW1.2 D1.K D2.K D3.K D4.K D5.K D6.K D7.K D8.K
+  code:
+    U1: |
+      const int DATA = 11, CLOCK = 13, LATCH = 10;   // to SER, SRCLK and RCLK of the chip
+      const int KNOB = A0, BUTTON = 2;
+
+      // One number for each picture. Its eight digits are the eight lights.
+      const byte SCANNER[] = {
+        0b00000001, 0b00000010, 0b00000100, 0b00001000, 0b00010000, 0b00100000, 0b01000000,
+        0b10000000, 0b01000000, 0b00100000, 0b00010000, 0b00001000, 0b00000100, 0b00000010
+      };
+      const byte FILLING[] = {
+        0b00011000, 0b00111100, 0b01111110, 0b11111111, 0b11100111, 0b11000011, 0b10000001, 0b00000000
+      };
+
+      int picture = 0;
+
+      void setup() {
+        pinMode(DATA, OUTPUT);
+        pinMode(CLOCK, OUTPUT);
+        pinMode(LATCH, OUTPUT);
+        pinMode(BUTTON, INPUT_PULLUP);                // LOW while the button is pressed
+      }
+
+      void show(byte lights) {
+        digitalWrite(LATCH, LOW);                     // the lights stay as they are ...
+        shiftOut(DATA, CLOCK, MSBFIRST, lights);      // ... while eight bits go into the chip
+        digitalWrite(LATCH, HIGH);                    // now all lights change at once
+      }
+
+      void loop() {
+        if (digitalRead(BUTTON) == LOW) {
+          show(FILLING[picture % sizeof(FILLING)]);
+        } else {
+          show(SCANNER[picture % sizeof(SCANNER)]);
+        }
+        picture = (picture + 1) % 56;                 // 56 fits both patterns
+        delay(map(analogRead(KNOB), 0, 1023, 300, 20));
+      }
+
 - id: sliding-gate
   title: Sliding gate
   level: 3
