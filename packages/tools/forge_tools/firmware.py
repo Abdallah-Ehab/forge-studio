@@ -71,7 +71,7 @@ class BoardPin(Model):
 
 
 class BusWiring(Model):
-    """A part on I2C or SPI that Forge can imitate when the code runs."""
+    """A display, sensor or other module that Forge can imitate when the code runs."""
 
     ref: Ref
     name: str
@@ -88,7 +88,7 @@ class BoardCode(Model):
     can_check: bool = Field(default=False, description="Whether firmware_check knows this board")
     pins: list[BoardPin] = Field(description="The connected pins that code can use")
     bus_parts: list[BusWiring] = Field(
-        default_factory=list, description="Displays, sensors and clocks on I2C or SPI"
+        default_factory=list, description="Displays, sensors and other modules that answer the code"
     )
     path: RelPath
     code: str | None = Field(description="None if nothing was written yet")
@@ -205,7 +205,7 @@ def in_numbers(in_code: str) -> int:
 
 
 def _on_buses(circuit: Circuit, ref: Ref, board: Component) -> list[Attached]:
-    """The parts on I2C and SPI, seen from this board."""
+    """The parts that Forge can imitate, seen from this board."""
     known = BOARDS.get(board.id)
     if known is None or known.compiler_name is None:
         return []
@@ -239,8 +239,15 @@ def _starter(
             continue
         if role := next((role for (_, n), role in roles.items() if n == number), None):
             on = " and ".join(sorted({r for (r, n), _ in roles.items() if n == number}))
-            constants.append(f"const int {role.upper()}_PIN = {p.in_code};  // {on}")
-            setup.append(f"  pinMode({role.upper()}_PIN, OUTPUT);")
+            name_of = f"{role.upper()}_PIN"
+            if name_of in used:  # two of the same kind
+                name_of = f"{re.sub(r'\W', '_', on).upper()}_{name_of}"
+            used.add(name_of)
+            read = next((role in b.device.heard for b in buses if b.pins.get(role) == number), False)
+            own = next((b.device.chip == "keypad" for b in buses if b.pins.get(role) == number), False)
+            mode = ("INPUT_PULLUP" if own or role == "sw" else "INPUT") if read else "OUTPUT"
+            constants.append(f"const int {name_of} = {p.in_code};  // {on}")
+            setup.append(f"  pinMode({name_of}, {mode});")
             continue
         known = {r: part.category for r in sorted(reached[p.pin]) if (part := _part(parts[r]))}
         driven = next((r for r, c in known.items() if c in _DRIVEN), None)

@@ -1,57 +1,19 @@
-// The parts that talk to an Arduino over I2C or SPI: one class per chip, by its datasheet, and nothing else.
+// The parts that talk to an Arduino: one class per chip, by its datasheet, and nothing else.
 // They know no circuit and no processor. `buses.mjs` connects them, and calls these methods in the order in which
 // it would happen on the wires, so a chip can be used step by step and keeps its state in between.
 //
 // To add a part: write a class, name it in DEVICES, and add an entry to forge_electronics/devices.py.
+// More of them are in `modules.mjs` (I2C) and `signals.mjs` (signals of their own); `chip.mjs` is what they share.
 //
 // Every chip:  setPower(on), value(name) as set for the run, remarks() about how the code uses it
 // On I2C:      begin(reading), write(byte) returns whether it's acknowledged, read(), end()
 // On SPI:      shift(bit) at each rising clock edge, `out` is the bit it passes on, select(high) for CS
-// With pixels: size, picture() -> { light, rows }, and `changed` when there may be a new one
+// With a display: size, picture() -> { light, rows, text, hertz }, and `changed` when there may be a new one. `text` and
+// `hertz` are only for displays with letters, and for sound
 
-/** What is the same for all of them. `now` gives the time in seconds. */
-class Chip {
-  powered = false
-  changed = false
-  /** Points [time, value] of everything it measures. A value stays until the next point. */
-  values = {}
-
-  constructor(now) { this.now = now }
-
-  setPower(on) {
-    if (on === this.powered) return
-    this.powered = on
-    if (on) this.reset()
-    this.changed = true
-  }
-  reset() {}
-  value(name, at = this.now()) {
-    const points = this.values[name] ?? []
-    let found = points[0]?.[1] ?? 0
-    for (const [t, v] of points) if (t <= at) found = v
-    return found
-  }
-  remarks() { return [] }
-}
-
-/** A chip whose first written byte chooses a register. The next bytes go to that one and those after it. */
-class RegisterChip extends Chip {
-  pointer = 0
-  addressed = false
-  begin(reading) { this.addressed = !reading }
-  write(byte) {
-    if (this.addressed) { this.pointer = byte; this.addressed = false }
-    else { this.set(this.pointer, byte); this.pointer = this.after(this.pointer) }
-    return true
-  }
-  read() {
-    const byte = this.get(this.pointer)
-    this.pointer = this.after(this.pointer)
-    return byte
-  }
-  after(register) { return (register + 1) & 0xff }
-  end() {}
-}
+import { Chip, RegisterChip } from './chip.mjs'
+import { MODULES } from './modules.mjs'
+import { SIGNALS } from './signals.mjs'
 
 /** How many bytes follow each command of the SSD1306. The others have none. */
 const SSD1306_ARGUMENTS = {
@@ -493,4 +455,4 @@ class Max7219 extends Chip {
   }
 }
 
-export const DEVICES = { ssd1306: Ssd1306, bme280: Bme280, ds3231: Ds3231, as5600: As5600, max7219: Max7219 }
+export const DEVICES = { ssd1306: Ssd1306, bme280: Bme280, ds3231: Ds3231, as5600: As5600, max7219: Max7219, ...MODULES, ...SIGNALS }

@@ -22,7 +22,7 @@ from forge_core.units import Quantity
 from forge_electronics.bench import Control, ControlValue, PinSetting, controls, operate
 from forge_electronics.checks import run_checks
 from forge_electronics.circuit import find_component, param
-from forge_electronics.devices import Attached, attached, quiet_pins
+from forge_electronics.devices import Attached, attached, loud_pins, quiet_pins
 from forge_electronics.live import MAX_S, SAMPLE_S, LiveCircuit
 from forge_electronics.netlist import Analysis
 from forge_electronics.simulation import Waveforms
@@ -32,7 +32,7 @@ from pydantic import AwareDatetime, Field, NaiveDatetime
 
 from forge_tools.arduino import build_sketch
 from forge_tools.bench import Bench, BenchChange, current_bench, describe_check, remember_controls
-from forge_tools.busparts import BusPart, Display, Picture, describe, shown, strangers
+from forge_tools.busparts import BusPart, Display, Picture, Shot, describe, look_at, seen, shown, strangers
 from forge_tools.coderuns import (
     LEVELS,
     Board,
@@ -44,6 +44,7 @@ from forge_tools.coderuns import (
     connected_board,
     emulated_parts,
     linked_pins,
+    plain,
 )
 from forge_tools.firmware import code_for, in_numbers
 from forge_tools.registry import ToolContext, tool
@@ -55,6 +56,7 @@ _WAIT_S = 0.12
 _ANSWER_S = 2e-6  # how long the circuit has to answer a pin that has changed
 _MOST_PAUSES = 25  # in each step
 _CHECK_S = 0.5  # how much of the past the limits are checked on
+_LIGHT_SAMPLES = 8  # the eye sees the mean of fast signals
 _MOST_SESSIONS = 3
 _MOST_CHANGES = 100_000_000
 _SHORTEST_PERIOD_S = 2e-4
@@ -145,6 +147,7 @@ class Engine:
                     emulated_parts(program.parts, program.clock),
                     program.quiet,
                     _MOST_CHANGES,
+                    loud_pins(program.parts) & program.quiet,
                 )
         except BaseException:
             self.live.close()
@@ -232,15 +235,16 @@ class Engine:
             instance = find_component(self.circuit, p.ref)
             for r in p.device.readings:
                 value = param(instance, get_part(instance.component_id), r.name)
-                if isinstance(value, Quantity):
-                    out.setdefault(p.ref, {})[r.name] = [(self.live.t, value.m_as(r.unit))]
+                if value is not None:
+                    out.setdefault(p.ref, {})[r.name] = [(self.live.t, plain(value, r.unit))]
         return out
 
     def _voltages(self, program: Program) -> Inputs:
         volts, now = self.live.last, self.live.t
         out: Inputs = {pin: [(now, volts[f"V({program.board.nets[pin]})"])] for pin in self.pins}
         for p in program.parts:
-            assert p.supply is not None
+            if p.supply is None:
+                continue
             out[p.ref] = [(now, volts[f"V({p.supply[0]})"] - volts[f"V({p.supply[1]})"])]
         return out
 
@@ -288,7 +292,8 @@ class Session(threading.Thread):
         self.rows: list[Any] = []
         self.recent = np.zeros((0, 0), dtype="<f4")
         self.serial = b""
-        self.pictures: list[tuple[Ref, float, float, str]] = []
+        self.pictures: list[Shot] = []
+        self.seen: dict[Ref, Shot] = {}
         self.report: dict[str, Any] = {}
         self.checks: list[SimCheck] = []
         self.speed = 1.0
@@ -337,7 +342,7 @@ class Session(threading.Thread):
                 keep = round(_CHECK_S / SAMPLE_S)
                 self.recent = np.concatenate([self.recent, *rows] if len(self.recent) else rows)[-keep:]
                 self.serial += ran.serial
-                self.pictures += ran.pictures
+                self.pictures += ran.pictures + self._lights()
                 self.report = ran.report
                 self.lock.notify_all()
             ran.serial, ran.pictures = b"", []
@@ -356,6 +361,16 @@ class Session(threading.Thread):
                 time.sleep(ahead)
             else:
                 begun = now - until
+
+    def _lights(self) -> list[Shot]:
+        """What parts show by their current alone, if that has changed."""
+        last = self.recent[-_LIGHT_SAMPLES:]
+        channels = {name: last[:, n] for n, name in enumerate(self.live.channels)}
+        dark: Shot = ("", 0.0, 0.0, "", {})
+        shots = look_at(self.circuit, {name: float(v.mean()) for name, v in channels.items()}, self.t)
+        out = [s for s in shots if s[2:] != self.seen.get(s[0], dark)[2:]]
+        self.seen |= {s[0]: s for s in out}
+        return out
 
     def last_waves(self) -> Waveforms:
         recent = self.recent if len(self.recent) else np.zeros((1, len(self.live.channels)))
@@ -449,7 +464,7 @@ def firmware_live_start(ctx: ToolContext, inp: LiveStartIn) -> LiveStartOut:
         session_id=session.id,
         channels=session.live.channels,
         dt=SAMPLE_S,
-        displays=shown(program.every, [], 0),
+        displays=shown(program.every, [], 0) + seen(session.circuit, None, 0),
         unfinished=session.engine.unfinished,
     )
 
@@ -522,8 +537,8 @@ def follow(session: Session, inp: LiveStepIn) -> LiveStepOut:
         samples=base64.b64encode(joined.tobytes()).decode(),
         serial=serial.decode(errors="replace"),
         pictures=[
-            LivePicture(ref=r, at=Quantity(value=round(t, 4), unit="s"), light=light, rows=rows_)
-            for r, t, light, rows_ in pictures
+            LivePicture(ref=r, at=Quantity(value=round(t, 4), unit="s"), light=light, rows=rows_, **more)
+            for r, t, light, rows_, more in pictures
         ],
         speed=round(session.speed, 3),
         problems=list(dict.fromkeys([*failed, *strange])),

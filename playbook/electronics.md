@@ -46,6 +46,7 @@ Say in the proposal which motors the circuit can drive. That avoids reopening th
 - A common ground between the logic supply and the motor supply.
 - Decoupling capacitors at every IC, and a bulk capacitor at every motor driver.
 - A flyback path for every coil: relay, solenoid or brushed motor.
+- The weakness of small batteries. A 9 V block has more than 1 ohm inside and can't start a motor; the library's batteries show that.
 - A gate resistor, and a pull-down so that a MOSFET stays off while the controller starts.
 - Logic levels: a 3.3 V output may not switch a 5 V part, and 5 V can damage a 3.3 V input.
 - Servos and motors powered from the supply, never from a controller pin or its regulator.
@@ -71,7 +72,10 @@ them about it when the code works, and what to try. Forge has ready-made circuit
 `parts_save_own`: `like` a library part that works the same way, or as a `module` with its pins. Take every number from its datasheet, name
 the page in `sources`, and never guess. A module's other pins aren't simulated, so say what stays untested.
 
-**Displays and sensors.** These parts answer the code on I2C or SPI:
+**Displays, sensors and other modules.** The page `modules` has a table of the everyday parts that answer the code: distance sensor,
+DHT11 and DHT22, DS18B20, keypad, encoder, remote control, colour LEDs, buzzers, digits, LCD, motion sensor, servo driver and memory.
+For each one it has tested code that needs no library. Read it before you write code for one of them. These parts also answer, on I2C
+or SPI:
 
 | Part | Id | On the bus |
 |---|---|---|
@@ -85,13 +89,14 @@ the page in `sources`, and never guess. A module's other pins aren't simulated, 
 - They only answer if the circuit gives them power, ground, the right pins and, on I2C, pull-up resistors. `firmware_get` also lists
   these parts, with the mistakes in their wires. After a run, `parts` says for each one whether it answered, and why not.
 - What a sensor measures is a control, such as `U2.temperature`. Set it in `before`, and change it in `moments`.
-- You get a picture of each display at the end of the run. `firmware_get_display` shows it at another moment.
+- You get a picture of each display at the end of the run. `firmware_get_display` shows it at another moment, and with `as_text` it
+  also tells letters, colours and the tone of a buzzer. A tone that a pin plays is not in the graphs, except its first pulses.
 - **Libraries.** Wire, SPI, EEPROM and SoftwareSerial are always there. Others, such as Adafruit_SSD1306, are only there if the
   user has installed them, and Forge never downloads any. If `firmware_check` says "No such file or directory" for a header, write
-  to the chip with Wire or SPI yourself, by its datasheet, or ask the user to install the library.
+  to the chip yourself, as on the page `modules` or by its datasheet, or ask the user to install the library.
 - Two mistakes leave a display dark: an SSD1306 needs its charge pump (0x8D, 0x14) and then 0xAF, and a MAX7219 sleeps until
   register 0x0C is 1. A new SSD1306 shows random dots until the code clears its memory.
-- The sensors here have no noise. Parts on a serial line, I2C on other pins, and the alarm pin of the clock aren't imitated.
+- The sensors here have no noise, and contacts don't bounce. Parts on a serial line, I2C on other pins, and the alarm pin of the clock aren't imitated.
   The graphs don't show the pulses of the buses. Say so if the user relies on them.
 
 ## Breadboard

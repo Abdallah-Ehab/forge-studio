@@ -38,7 +38,8 @@ def named_tools() -> set[str]:
 def test_every_stage_has_pages() -> None:
     assert set(STAGE_PAGES) == set(Stage) - {Stage.AWAITING_APPROVAL}
     used = {page for pages in STAGE_PAGES.values() for page in pages}
-    assert used | {"overview", "assessment"} == set(playbook.pages())  # one is read when the user asks for it
+    # The others are read when the user or another page asks for them.
+    assert used | {"overview", "assessment", "modules"} == set(playbook.pages())
     for page in playbook.pages():
         assert len(playbook.read(page)) > 500, f"{page} is a stub"
 

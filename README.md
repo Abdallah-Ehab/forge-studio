@@ -305,9 +305,10 @@ start Forge. To back up a project, copy its folder.
 - **Print checks are estimates.** They look only at the shape of a part, not at strength, warping or your slicer's settings. A part that
   is too large for your printer is reported, but Forge can't split it for you yet.
 - **Joints between parts** get matching holes and the right length of screw, but Forge doesn't check how strong they are.
-- **Code runs only for the Arduino Uno and Nano**, up to 20 seconds at a time. You can send text to Serial, and five parts on I2C or SPI answer:
-  the displays SSD1306 and MAX7219, and the sensors BME280, DS3231 (a clock) and AS5600. You see what a display shows. Other parts on
-  these buses don't answer yet.
+- **Code runs only for the Arduino Uno and Nano**, up to 20 seconds at a time. You can send text to Serial, and about twenty kinds of
+  modules answer the code: displays with dots, digits or letters, colour LEDs, buzzers, a keypad, a remote control, and sensors for distance,
+  temperature, humidity, light, motion and more. They are imitated by their datasheets, without noise and without contacts that bounce.
+  Forge never downloads Arduino libraries; its playbook has code for each module that needs none.
 - **Not every kind of project works yet.** See [Smaller projects](#smaller-projects).
 - **Forge only listens on your own computer.** The gates stop an agent's mistakes and shortcuts. An agent that can also run
   shell commands on your computer could go around them, so review the commands it asks to run.

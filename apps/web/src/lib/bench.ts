@@ -2,10 +2,11 @@ import type { Layout, Piece, Pt, Route } from './graph'
 import type { Circuit, EventPayloads, Quantity, SimCheck } from '@/types/forge'
 
 export interface PinSetting { level: 'off' | 'low' | 'high' | 'pwm' | 'pullup'; duty: number; frequency: Quantity }
-export type ControlValue = boolean | number | PinSetting
+export type ControlValue = boolean | number | PinSetting | string
 export interface Control {
-  id: string; ref: string; label: string; kind: 'switch' | 'button' | 'slider' | 'pin'; value: ControlValue
+  id: string; ref: string; label: string; kind: 'switch' | 'button' | 'slider' | 'keys' | 'pin'; value: ControlValue
   minimum: number | null; maximum: number | null; unit: string; names: [string, string] | null; reading: boolean
+  step?: number | null; logarithmic?: boolean; keys?: string[]
 }
 export interface Bench { circuit: Circuit; controls: Control[]; duration: Quantity; changes: string[]; design_changed: boolean; can_undo: boolean; can_redo: boolean }
 export interface BenchRun {
@@ -14,6 +15,9 @@ export interface BenchRun {
   assumptions: string[]; changed_at: Quantity | null; frames: EventPayloads['sim.frame_batch'][]
 }
 
+/** Whether clicking the part in the drawing operates this control. */
+export const isContact = (c: Control): boolean => (c.kind === 'switch' || c.kind === 'button') && c.id === `${c.ref}.active`
+
 /** The newest value of every control that waits to be sent. */
 export type Pending = Map<string, ControlValue>
 
@@ -21,7 +25,7 @@ export type Pending = Map<string, ControlValue>
 export function withPending(bench: Bench, pending: Pending): Bench {
   if (!pending.size) return bench
   const controls = bench.controls.map((c) => (pending.has(c.id) ? { ...c, value: pending.get(c.id)! } : c))
-  const active = new Map(controls.filter((c) => c.kind === 'switch' || c.kind === 'button').map((c) => [c.ref, c.value === true]))
+  const active = new Map(controls.filter(isContact).map((c) => [c.ref, c.value === true]))
   const components = bench.circuit.components.map((c) =>
     active.has(c.ref) && c.params.active !== active.get(c.ref) ? { ...c, params: { ...c.params, active: active.get(c.ref)! } } : c)
   return { ...bench, controls, circuit: { ...bench.circuit, components } }

@@ -1,7 +1,7 @@
 """The parts that many people have at home: each gives the figures of its datasheet in ngspice, and its slider
 or switch works in a recorded run and live."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import numpy as np
 import pytest
@@ -19,7 +19,7 @@ Run = Callable[..., Waveforms]
 RESISTOR, SOURCE = "resistor-generic", "generic-dc-source"
 
 
-def build(parts: dict[str, tuple[str, dict[str, object]] | str], nets: dict[str, str]) -> Circuit:
+def build(parts: Mapping[str, tuple[str, Mapping[str, object]] | str], nets: dict[str, str]) -> Circuit:
     c = Circuit()
     for ref, what in parts.items():
         if isinstance(what, str) and what.endswith("ohm"):

@@ -1,4 +1,4 @@
-// Connects the parts of `devices.mjs` to the I2C, SPI and pins of the emulated chip. A part answers only while the circuit
+// Connects the parts of `devices.mjs` to the I2C, SPI and pins of the emulated board. A part answers only while the circuit
 // gives it power, and only on the pins that the circuit connects it to. Everything takes the time it takes on the wires.
 import { DEVICES } from './devices.mjs'
 
@@ -16,7 +16,7 @@ function within(points, low, high) {
 }
 
 export class Buses {
-  /** Pictures since the last look: [part, time, light, rows in base64]. */
+  /** Pictures since the last look: [part, time, light, rows in base64, { text, hertz }]. */
   pictures = []
   /** Every address that the code called, with how often. */
   called = {}
@@ -26,19 +26,27 @@ export class Buses {
 
   /**
    * `parts`: [{ ref, chip, address, pins: { din, clk, cs }, from, supply: [low, high], clock }], where `from` is the part whose
-   * output leads to `din`. `states` holds what each pin of the board does, and `reads(pin)` what it reads.
+   * output leads to `din`. Parts with signals of their own have `lines` instead of `pins`: { name: [pin, held] }, where a resistor
+   * holds `held` lines high. `supply` is null for parts that need none, and `settings` are for the chip.
+   * `states` holds what each pin of the board does, `reads(pin)` what the circuit does to it, and `put(pin, high)` sets what it reads.
    */
-  constructor({ cpu, hz, twi, spi, states, reads, parts }) {
-    Object.assign(this, { cpu, hz, states, reads })
+  constructor({ cpu, hz, twi, spi, states, reads, put, parts }) {
+    Object.assign(this, { cpu, hz, states, reads, put })
     this.now = () => cpu.cycles / hz
-    this.parts = parts.map((p) => {
-      const chip = new DEVICES[p.chip](this.now)
-      if (p.clock !== undefined && p.clock !== null) chip.clock = p.clock
-      return { ...p, chip, calls: 0, answers: 0, bytes: 0, bits: 0, waiting: false, last: '', at: -1 }
+    /** The lines at each pin, and the level that each of these pins has now. */
+    this.wires = new Map()
+    this.levels = new Map()
+    this.parts = parts.map((q) => {
+      const chip = new DEVICES[q.chip](this.now, { ...q.settings, ref: q.ref })
+      if (q.clock !== undefined && q.clock !== null) chip.clock = q.clock
+      const p = { ...q, chip, calls: 0, answers: 0, bytes: 0, bits: 0, waiting: false, last: '', at: -1, epoch: 0, round: 0, known: {}, driven: {} }
+      if (q.lines) this.wire(p)
+      return p
     })
     this.onI2c = this.parts.filter((p) => p.address !== undefined && p.address !== null)
     this.onSpi = this.parts.filter((p) => p.pins)
     for (const p of this.onSpi) p.previous = this.onSpi.find((q) => q.ref === p.from)
+    for (const p of this.parts) p.chip.next = this.parts.find((q) => q.lines && q.from === p.ref)?.chip
     this.open = []
     this.connectTwi(twi)
     this.connectSpi(spi)
@@ -73,7 +81,7 @@ export class Buses {
     for (const p of this.onI2c) {
       if (p.address !== address) continue
       p.calls++
-      if (!free || !p.chip.powered) continue
+      if (!free || !p.chip.powered || p.chip.deaf) continue
       p.answers++
       p.chip.begin(reading)
       this.open.push(p)
@@ -104,8 +112,69 @@ export class Buses {
     group.forEach((p, i) => { if (p.chip.powered) { p.chip.shift(bits[i]); p.bits++ } })
   }
 
+  // --- Signals of their own ---
+
+  wire(p) {
+    for (const [line, [pin, held]] of Object.entries(p.lines)) this.wires.set(pin, [...(this.wires.get(pin) ?? []), { p, line, held }])
+    p.chip.drive = (line, level) => {
+      p.driven[line] = level
+      if (p.lines[line]) this.settle(p.lines[line][0])
+    }
+    p.chip.at = (time, act) => this.later(time, p, act)
+    p.chip.tie = (lines) => {
+      const old = p.tied
+      const pins = lines?.map((line) => p.lines[line]?.[0])
+      p.tied = pins?.every((pin) => pin !== undefined) ? pins : null
+      for (const pin of [...(old ?? []), ...(p.tied ?? [])]) this.settle(pin)
+    }
+  }
+  /** Do something for a part at this time, if its power hasn't gone off by then. */
+  later(time, p, act) {
+    const { epoch } = p
+    this.cpu.addClockEvent(() => { if (epoch === p.epoch) { act(); this.look(p) } }, Math.max(1, Math.round((time - this.now()) * this.hz)))
+  }
+  /** Whether parts with signals of their own decide what this pin reads. */
+  owns(pin) { return this.wires.has(pin) }
+
+  /** The level of a wire. Low wins. If nobody drives it, a resistor holds it high, or the rest of the circuit decides. */
+  levelOf(pin) {
+    const pins = new Set([pin])
+    for (const p of this.parts) if (p.tied?.includes(pin)) for (const other of p.tied) pins.add(other)
+    let [low, high, held] = [false, false, false]
+    for (const at of pins) {
+      low ||= this.states[at] === 0
+      high ||= this.states[at] === 1
+      held ||= this.states[at] === 3
+      for (const w of this.wires.get(at) ?? []) {
+        if (!w.p.chip.powered) continue
+        const level = w.p.driven[w.line]
+        low ||= level === 0
+        high ||= level === 1
+        held ||= w.held
+      }
+    }
+    return low ? false : high || held || this.reads(pin)
+  }
+  settle(pin) {
+    const level = this.levelOf(pin)
+    if (this.levels.get(pin) === level) return
+    this.levels.set(pin, level)
+    this.put(pin, level)
+    for (const { p, line } of this.wires.get(pin) ?? []) {
+      if (this.levels.get(pin) !== level) return // a part has answered already
+      if (!p.chip.powered) continue
+      p.chip.level(line, level)
+      this.look(p)
+    }
+  }
+  settleWith(pin) {
+    this.settle(pin)
+    for (const p of this.parts) if (p.tied?.includes(pin)) for (const other of p.tied) this.settle(other)
+  }
+
   /** A pin of the board now does something else. */
   moved(pin, state, before) {
+    if (this.wires.has(pin)) this.settleWith(pin)
     if (state === before || (state >= 2 && before >= 2)) return
     if (state === 1) {
       const group = this.onSpi.filter((p) => p.pins.clk === pin)
@@ -125,8 +194,11 @@ export class Buses {
   listen(supplies, values) {
     const later = []
     for (const p of this.parts) {
+      const set = values.find(([ref]) => ref === p.ref)?.[1]
+      if (set) p.chip.values = set
+      if (!p.supply) this.power(p, true)
       const points = supplies.find(([ref]) => ref === p.ref)?.[1]
-      if (points) {
+      if (points && p.supply) {
         let now = false
         for (const [t, on] of within(points, ...p.supply)) {
           if (t <= this.now() + 1e-9) now = on
@@ -134,17 +206,41 @@ export class Buses {
         }
         this.power(p, now)
       }
-      const set = values.find(([ref]) => ref === p.ref)?.[1]
-      if (set) p.chip.values = set
+      if (set && p.lines) this.follow(p, set, later)
     }
+    for (const pin of this.wires.keys()) this.settle(pin)
     return later
   }
-  power(p, on) { p.chip.setPower(on); this.look(p) }
+  /** Tell a part when its values change: now, or later in the run. New ones replace all that were to come. */
+  follow(p, set, later) {
+    const round = ++p.round
+    const tell = (name) => {
+      const value = p.chip.value(name)
+      if (p.known[name] === value || !p.chip.powered) return
+      p.known[name] = value
+      p.chip.moved(name)
+    }
+    for (const [name, points] of Object.entries(set)) {
+      tell(name)
+      for (const [t] of points) if (t > this.now()) later.push([t, () => { if (round === p.round) tell(name) }])
+    }
+  }
+  power(p, on) {
+    if (on !== p.chip.powered) {
+      p.epoch++
+      p.driven = {}
+      p.tied = null
+      p.known = Object.fromEntries(Object.keys(p.chip.values).map((name) => [name, p.chip.value(name)])) // `reset` looks at them
+      p.chip.setPower(on)
+      if (p.lines) for (const [pin] of Object.values(p.lines)) this.settle(pin)
+    }
+    this.look(p)
+  }
 
   /** Take a picture if there may be a new one, but not too often. */
   look(p) {
     if (!p.chip.size || !p.chip.changed || p.waiting) return
-    const wait = p.at + PICTURE_S - this.now()
+    const wait = p.at + (p.chip.pace ?? PICTURE_S) - this.now()
     if (p.at < 0 || wait <= 0) return this.take(p)
     p.waiting = true
     this.cpu.addClockEvent(() => { p.waiting = false; if (p.chip.changed) this.take(p) }, Math.ceil(wait * this.hz))
@@ -152,11 +248,14 @@ export class Buses {
   take(p) {
     p.chip.changed = false
     p.at = this.now() // also if nothing is new, because drawing takes time
-    const { light, rows } = p.chip.picture()
-    const text = light ? Buffer.from(rows).toString('base64') : ''
-    if (`${light} ${text}` === p.last || (!light && !p.last)) return
-    p.last = `${light} ${text}`
-    this.pictures.push([p.ref, p.at, light, text])
+    const { light, rows, text, hertz } = p.chip.picture()
+    const dots = light ? Buffer.from(rows).toString('base64') : ''
+    const more = { ...(text ? { text } : {}), ...(hertz ? { hertz } : {}) }
+    const now = `${light} ${dots} ${JSON.stringify(more)}`
+    if (!light && !p.last) { p.at = -1; return } // never shown anything yet
+    if (now === p.last) return
+    p.last = now
+    this.pictures.push([p.ref, p.at, light, dots, more])
   }
 
   report() {
@@ -165,7 +264,9 @@ export class Buses {
     this.pictures = []
     return {
       pictures, called: this.called, spi_bytes: this.spiBytes, held_low: this.heldLow, wrong_mode: this.wrongMode,
-      parts: this.parts.map((p) => ({ ref: p.ref, calls: p.calls, answers: p.answers, bytes: p.bytes, remarks: p.answers ? p.chip.remarks() : [] })),
+      parts: this.parts.map((p) => (p.lines
+        ? { ref: p.ref, calls: p.chip.calls, answers: p.chip.answers, bytes: 0, powered: p.chip.powered, remarks: p.chip.powered ? p.chip.remarks() : [] }
+        : { ref: p.ref, calls: p.calls, answers: p.answers, bytes: p.bytes, remarks: p.answers ? p.chip.remarks() : [] })),
     }
   }
 }

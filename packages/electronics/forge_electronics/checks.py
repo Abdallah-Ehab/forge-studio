@@ -18,7 +18,8 @@ from forge_core.schemas import (
     SimKind,
 )
 from forge_core.units import Quantity, q
-from forge_parts import base_of, get_part
+from forge_parts import get_part
+from forge_parts.own import base_of
 from pydantic import Field, FiniteFloat, model_validator
 
 from forge_electronics.circuit import net_of, quantity

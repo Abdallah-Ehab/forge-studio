@@ -1,13 +1,13 @@
 import type { Bench, BenchRun, ControlValue } from './bench'
 import { withPending } from './bench'
-import type { Display } from './displays'
+import type { Display, Picture } from './displays'
 import { RunFrames } from './frames'
-import type { Quantity, SimCheck } from '@/types/forge'
+import type { SimCheck } from '@/types/forge'
 
 interface Started { session_id: string; channels: string[]; dt: number; displays: Display[]; unfinished: string[] }
 interface Step {
   first: number; samples: string; serial: string; speed: number; problems: string[]; checks: SimCheck[]; ended: string | null
-  pictures: { ref: string; at: Quantity; light: number; rows: string }[]
+  pictures: ({ ref: string } & Picture)[]
   parts: { ref: string; name: string; answered: boolean; message: string }[]
 }
 type Call = (tool: string, args: object) => Promise<unknown>

@@ -139,11 +139,11 @@ function Editor({ file, choice }: { file: CodeFile; choice: React.ReactNode }) {
             ))}
           </ul>
           {board.bus_parts.length > 0 && (
-            <section aria-label="Parts on I2C and SPI" className="mt-5"><h2 className="font-semibold">Parts on I2C and SPI</h2>
+            <section aria-label="Displays and sensors" className="mt-5"><h2 className="font-semibold">Displays, sensors and modules</h2>
               <ul className="mt-1 grid gap-1.5">
                 {board.bus_parts.map((p) => (
                   <li key={p.ref} className="break-words"><b className="font-semibold">{p.ref}</b> {p.name}{p.address && <span className="font-read text-beam"> {p.address}</span>}
-                    {p.problem && <span className="block text-warn">It can’t answer yet. {p.problem}</span>}</li>
+                    {p.problem && <span className="block text-warn">It doesn’t work yet. {p.problem}</span>}</li>
                 ))}
               </ul>
             </section>

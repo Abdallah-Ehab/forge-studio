@@ -155,3 +155,71 @@ def test_a_second_start_replaces_the_first_and_mistakes_are_refused(live: Callab
     one.call("firmware_set", ref="U1", code="void setup() { oops } void loop() {}", revision=old["revision"])
     with pytest.raises(ValidationFailed, match="mistakes"):
         one.call("firmware_live_start", ref="U1")
+
+
+def turn(**values: Any) -> dict[str, Any]:
+    return {"changes": [{"control": name.replace("__", "."), "value": v} for name, v in values.items()]}
+
+
+def test_distance_and_beeps_live(live: Callable[..., Live]) -> None:
+    one = live("parking-sensor")
+    one.watch(lambda: any(p["hertz"] for p in one.pictures))
+    assert one.pictures[-1]["hertz"] == pytest.approx(1000, rel=0.01) and "49\r\n" in one.serial
+    assert one.last("I(D2)") > 0.005
+    one.step(**turn(U2__distance=10))
+    one.watch(lambda: one.last("I(D3)") > 0.005)
+    one.watch(lambda: one.pictures[-1]["hertz"] == pytest.approx(1500, rel=0.01))
+    one.step(**turn(U2__distance=400))
+    one.watch(lambda: not one.pictures[-1]["hertz"] and one.last("I(D1)") > 0.005)
+    assert not one.said["problems"]
+
+
+def test_a_knob_turns_a_ring_live(live: Callable[..., Live]) -> None:
+    one = live("colour-ring")
+
+    def fifth() -> bytes:
+        return base64.b64decode(one.pictures[-1]["rows"])[12:15] if one.pictures else b""
+
+    one.step(**turn(U2__position=4))
+    one.watch(lambda: fifth() == bytes([255, 60, 0]))
+    one.step(**turn(U2__pressed=True))
+    one.watch(lambda: fifth() == bytes([0, 200, 60]))
+
+
+def test_light_and_movement_live(live: Callable[..., Live]) -> None:
+    """Sensors that are part of the circuit."""
+    one = live("night-light")
+    one.step(**turn(R1__light=2, U2__active=True))
+    one.watch(lambda: one.last("I(D1)") > 0.005)
+    one.step(**turn(R1__light=2000))
+    one.watch(lambda: one.last("I(D1)") < 1e-4)
+
+
+def test_a_beeper_and_a_digit_live(live: Callable[..., Live]) -> None:
+    """What shows something by its current alone."""
+    one = live("blink")
+    one.call("firmware_live_stop", session_id=one.session)
+    add = {"op": "add", "x": 40, "y": 10}
+    wires = [("PS9.V+", "BZ1.+"), ("BZ1.-", "Q1.C"), ("Q1.B", "R2.1"), ("R2.2", "U1.D9"), ("U1.D9", "R3.1"),
+             ("R3.2", "DS1.G")]  # fmt: skip
+    made = one.call("bench_edit", operations=[
+        {**add, "part_id": "buzzer-active-tmb12a05"}, {**add, "part_id": "pn2222a"},
+        {**add, "part_id": "usb-c-5v-supply"},
+        {**add, "part_id": "seven-segment-sc56-11ewa"},
+        *({**add, "part_id": "resistor-generic", "value": {"value": 1, "unit": "kohm"}} for _ in range(2)),
+    ])  # fmt: skip
+    refs = {c["component_id"]: c["ref"] for c in made["circuit"]["components"]}
+    names = {"PS9": refs["usb-c-5v-supply"], "BZ1": refs["buzzer-active-tmb12a05"], "Q1": refs["pn2222a"],
+             "DS1": refs["seven-segment-sc56-11ewa"]}  # fmt: skip
+    pin = lambda x: ".".join([names.get(x.split(".")[0], x.split(".")[0]), x.split(".")[1]])  # noqa: E731
+    one.call("bench_edit", operations=[
+        *({"op": "connect", "a": pin(a), "b": pin(b)} for a, b in wires),
+        *({"op": "ground", "pin": pin(p)} for p in ("PS9.V-", "Q1.E", "DS1.CC")),
+    ])  # fmt: skip
+    one.start()
+    one.watch(lambda: one.t > 1.3)
+    tones = [p["hertz"] for p in one.pictures if p["ref"] == names["BZ1"]]
+    digits = [p["rows"] for p in one.pictures if p["ref"] == names["DS1"]]
+    assert tones[:3] == [2400, None, 2400]
+    digits = [d for n, d in enumerate(digits) if n == 0 or d != digits[n - 1]]  # it gets brighter in steps
+    assert [base64.b64decode(d) for d in digits[:3]] == [b"\x40", b"", b"\x40"]  # the middle line

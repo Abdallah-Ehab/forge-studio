@@ -64,3 +64,56 @@ def test_the_code_moves_something(tmp_path: Path, example: str, channel: str, le
 def test_the_weather_station_shows_the_temperature(tmp_path: Path) -> None:
     out = Started(tmp_path, "weather-station").call("firmware_run", ref="U1", length={"value": 1, "unit": S})
     assert out["serial"].startswith("25.00 C") and all(p["answered"] for p in out["parts"])
+
+
+def _changes(seconds: float, **values: Any) -> dict[str, Any]:
+    changes = [{"control": name.replace("__", "."), "value": v} for name, v in values.items()]
+    return {"at": {"value": seconds, "unit": S}, "changes": changes}
+
+
+def _seen(started: Started, out: dict[str, Any], at: float) -> dict[str, str]:
+    look = {"run_id": out["run"]["id"], "at": {"value": at, "unit": S}, "as_text": True}
+    return started.call("firmware_get_display", **look)["texts"]
+
+
+@needs_compiler
+def test_the_parking_sensor_warns(tmp_path: Path) -> None:
+    started = Started(tmp_path, "parking-sensor")
+    moments = [_changes(0.5, U2__distance=8), _changes(1, U2__distance=420)]
+    out = started.call("firmware_run", ref="U1", length={"value": 1.5, "unit": S}, moments=moments)
+    assert not out["notes"] and all(p["answered"] for p in out["parts"])
+    sound = [_seen(started, out, t)["BZ1"] for t in (0.03, 0.2, 0.9, 1.4)]
+    tones = [float(x.split()[0]) if "Hz" in x else 0 for x in sound]
+    assert tones == pytest.approx([1000, 0, 1500, 0], rel=0.01)
+    assert not [c for c in out["run"]["checks"] if not c["passed"]]
+
+
+@needs_compiler
+def test_the_night_light_needs_dark_and_somebody(tmp_path: Path) -> None:
+    started = Started(tmp_path, "night-light")
+    moments = [_changes(0.3, U2__active=True), _changes(0.6, R1__light=3)]
+    out = started.call("firmware_run", ref="U1", length={"value": 1, "unit": S}, moments=moments)
+    signals = started.call("spice_get_results", run_id=out["run"]["id"], channels=["I(D1)"])
+    [lamp] = signals["traces"]
+    lit = [t for t, amps in zip(lamp["axis"], lamp["values"], strict=True) if amps > 0.005]
+    assert 0.6 < min(lit) < 0.75
+
+
+@needs_compiler
+def test_the_thermometer_writes_words(tmp_path: Path) -> None:
+    started = Started(tmp_path, "lcd-thermometer")
+    moments = [_changes(1, U2__temperature=-3.4, U2__humidity=22)]
+    out = started.call("firmware_run", ref="U1", length={"value": 2.5, "unit": S}, moments=moments)
+    assert all(p["answered"] for p in out["parts"])
+    assert _seen(started, out, 0.9)["DS1"] == "25.0 °C  50 %\nFeels good"
+    assert _seen(started, out, 2.4)["DS1"] == "-3.4 °C  22 %\nAir is too dry"
+
+
+@needs_compiler
+def test_the_ring_follows_the_knob(tmp_path: Path) -> None:
+    started = Started(tmp_path, "colour-ring")
+    moments = [_changes(0.2, U2__position=-2), _changes(0.5, U2__pressed=True)]
+    out = started.call("firmware_run", ref="U1", length={"value": 0.8, "unit": S}, moments=moments)
+    assert _seen(started, out, 0.1)["DS1"].split()[0] == "#FF3C00"
+    assert _seen(started, out, 0.4)["DS1"].split()[10] == "#FF3C00"
+    assert _seen(started, out, 0.7)["DS1"].split()[10] == "#00C83C"

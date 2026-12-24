@@ -12,7 +12,7 @@ import { addTrace, type Trace } from '@/components/Scope'
 import { Icon, Segmented } from '@/components/ui'
 import { seenBefore } from '@/lib/effects'
 import { ApiError, errorText } from '@/lib/api'
-import { cutAt, wireTarget, freeSpot, grow, isCosmetic, withPending, type Operation, type Bench, type BenchRun, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
+import { cutAt, wireTarget, freeSpot, grow, isCosmetic, isContact, withPending, type Operation, type Bench, type BenchRun, type ControlValue, type Pending, type PinSetting, type Scales } from '@/lib/bench'
 import { FlowModel } from '@/lib/flow'
 import type { RunFrames } from '@/lib/frames'
 import { LiveRun, toArgs, toFrames, type Performance } from '@/lib/live'
@@ -367,7 +367,7 @@ function LiveBench({ projectId }: { projectId: string }) {
     options: { range: shown.scales.volts, fullScale: shown.scales.amps, power: shown.scales.watts, hot: new Set(shown.result.checks.filter((c) => !c.passed).flatMap((c) => c.refs)) },
   } : undefined), [frames, shown, stale, version])
 
-  const switches = useMemo(() => new Map(bench?.controls.filter((c) => c.kind === 'switch' || c.kind === 'button').map((c) => [c.ref, c])), [bench?.controls])
+  const switches = useMemo(() => new Map(bench?.controls.filter(isContact).map((c) => [c.ref, c])), [bench?.controls])
   const operable = useMemo(() => new Set(switches.keys()), [switches])
   const onSelect = useCallback((s: Selection | null, wire?: { route: Route; index: number }) => {
     setSelection(s)

@@ -301,3 +301,181 @@
     GND: U1.GND DS1.GND U2.GND
   code_from:
     U1: weather_station.ino
+
+- id: parking-sensor
+  title: Parking sensor
+  level: 2
+  summary: It measures the distance with sound, like a bat. The closer something comes, the faster it beeps.
+  tips:
+    - Press Live with code and move the distance of the sensor U2. Watch the lights and the tone of the buzzer BZ1.
+    - The buzzer is silent on your computer at first. Press Sound on to hear it.
+    - The three numbers at the top of the code say when it warns. Try others.
+    - Move the distance above 400 cm. The sensor hears no echo any more, and the code has to know what that means.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: hc-sr04, at: [-20, 0]}
+    R1: {part: resistor-generic, value: 220 ohm, at: [20, -12]}
+    D1: {part: kingbright-wp7113gd, at: [32, -12]}
+    R2: {part: resistor-generic, value: 220 ohm, at: [20, -5]}
+    D2: {part: kingbright-wp7113yd, at: [32, -5]}
+    R3: {part: resistor-generic, value: 220 ohm, at: [20, 2]}
+    D3: {part: kingbright-wp7113id, at: [32, 2]}
+    R4: {part: resistor-generic, value: 100 ohm, at: [20, 10]}
+    BZ1: {part: buzzer-passive-cem-1203, at: [32, 10]}
+  nets:
+    5V: U1.5V U2.VCC
+    TRIG: U1.D9 U2.TRIG
+    ECHO: U1.D10 U2.ECHO
+    PIN5: U1.D5 R1.1
+    GREEN: R1.2 D1.A
+    PIN6: U1.D6 R2.1
+    YELLOW: R2.2 D2.A
+    PIN7: U1.D7 R3.1
+    RED: R3.2 D3.A
+    PIN8: U1.D8 R4.1
+    SOUND: R4.2 BZ1.+
+    GND: U1.GND U2.GND D1.K D2.K D3.K BZ1.-
+  code:
+    U1: |
+      const int TRIG = 9, ECHO = 10;              // the distance sensor
+      const int GREEN = 5, YELLOW = 6, RED = 7;
+      const int BUZZER = 8;
+
+      const int FAR = 150, NEAR = 50, STOP = 15;  // cm
+
+      void setup() {
+        pinMode(TRIG, OUTPUT);
+        pinMode(ECHO, INPUT);
+        pinMode(GREEN, OUTPUT);
+        pinMode(YELLOW, OUTPUT);
+        pinMode(RED, OUTPUT);
+        Serial.begin(9600);
+      }
+
+      int distance() {                            // in cm
+        digitalWrite(TRIG, HIGH);                 // a short pulse makes the sensor call
+        delayMicroseconds(10);
+        digitalWrite(TRIG, LOW);
+        long time = pulseIn(ECHO, HIGH, 30000);   // how long until the echo came back
+        if (time == 0) return 999;                // no echo: nothing is there
+        return time / 58;                         // sound needs 58 us for 1 cm and back
+      }
+
+      void loop() {
+        int cm = distance();
+        Serial.println(cm);
+        digitalWrite(GREEN, cm > NEAR);
+        digitalWrite(YELLOW, cm <= NEAR && cm > STOP);
+        digitalWrite(RED, cm <= STOP);
+
+        if (cm > FAR) {                           // far away: quiet
+          noTone(BUZZER);
+          delay(100);
+        } else if (cm <= STOP) {                  // too close: one long tone
+          tone(BUZZER, 1500);
+          delay(100);
+        } else {                                  // the closer, the faster it beeps
+          tone(BUZZER, 1000, 60);
+          delay(100 + 3 * cm);
+        }
+      }
+
+- id: night-light
+  title: Night light that notices you
+  level: 2
+  summary: A light that comes on when it's dark and somebody moves. During the day it stays off.
+  tips:
+    - Press Live with code. Make it dark with the light of R1, and let somebody move at the sensor U2.
+    - The light stays on for a while after the last movement. That is the sensor's work, not the code's.
+    - Serial shows the number that the light sensor gives. Look at it to choose another DARK.
+    - Two numbers, DARK and BRIGHT, keep the lamp from flickering when the light is just in between.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    R1: {part: photoresistor-gl5528, at: [-20, -8]}
+    R2: {part: resistor-generic, value: 10 kohm, at: [-20, 2]}
+    U2: {part: pir-hc-sr501, at: [-20, 12]}
+    R3: {part: resistor-generic, value: 100 ohm, at: [20, 0]}
+    D1: {part: kingbright-wp7113qwc-d, at: [32, 0]}
+  nets:
+    5V: U1.5V R1.1 U2.VCC
+    LIGHT: R1.2 R2.1 U1.A0
+    MOVES: U2.OUT U1.D2
+    PIN9: U1.D9 R3.1
+    LAMP: R3.2 D1.A
+    GND: U1.GND R2.2 U2.GND D1.K
+  code:
+    U1: |
+      const int LIGHT = A0;        // the more light, the higher the voltage
+      const int MOTION = 2;        // HIGH while somebody moves, and some seconds longer
+      const int LAMP = 9;
+
+      const int DARK = 400;        // below this number it counts as dark
+      const int BRIGHT = 500;      // and above this one as bright again
+
+      bool dark = false;
+
+      void setup() {
+        pinMode(MOTION, INPUT);
+        pinMode(LAMP, OUTPUT);
+        Serial.begin(9600);
+      }
+
+      void loop() {
+        int light = analogRead(LIGHT);
+        if (light < DARK) dark = true;
+        if (light > BRIGHT) dark = false;
+        digitalWrite(LAMP, dark && digitalRead(MOTION));
+        Serial.println(light);
+        delay(100);
+      }
+
+- id: lcd-thermometer
+  title: Thermometer with letters
+  level: 2
+  summary: A sensor measures temperature and humidity, and a display with two lines tells how the air is.
+  tips:
+    - Press Live with code and move the temperature and the humidity of U2.
+    - The sensor measures only every two seconds, so the display follows a little later. The real one does the same.
+    - Look for the words "too dry" in the code and write your own.
+    - Take R1 out and run it again. Forge tells you what is missing.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    DS1: {part: lcd-1602-i2c, at: [30, -8]}
+    U2: {part: dht22-am2302, at: [30, 10]}
+    R1: {part: resistor-generic, value: 10 kohm, at: [14, 14]}
+  nets:
+    5V: U1.5V DS1.VCC U2.VCC R1.1
+    SDA: U1.A4 DS1.SDA
+    SCL: U1.A5 DS1.SCL
+    DATA: U1.D2 U2.DATA R1.2
+    GND: U1.GND DS1.GND U2.GND
+  code_from:
+    U1: lcd_thermometer.ino
+
+- id: colour-ring
+  title: Ring of colours with a knob
+  level: 3
+  summary: Twelve lights that can have any colour. Turn the knob to move the light, and press it for another colour.
+  tips:
+    - Press Live with code and move the slider "Clicks clockwise" of the knob U2.
+    - Hold the button of U2 for a moment. The colour changes.
+    - The part with "asm" is for experts. These lights want pulses that are exact to a tenth of a millionth of a second.
+    - The lights have a supply of their own, because all of them together can take 0.7 A. Only the ground is shared.
+    - Change the 12 and the ring to a strip of 8, and make a level meter of it.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: rotary-encoder-ky-040, at: [-20, 4]}
+    R1: {part: resistor-generic, value: 330 ohm, at: [18, -4]}
+    DS1: {part: ws2812b-ring-12, at: [32, 0]}
+    PS1: {part: meanwell-gst25a05, at: [14, 14]}
+  nets:
+    LIGHTS_5V: PS1.V+ DS1.5V
+    5V: U1.5V U2.+5V
+    CLK: U2.CLK U1.D2
+    DT: U2.DT U1.D3
+    SW: U2.SW U1.D4
+    PIN6: U1.D6 R1.1
+    DATA: R1.2 DS1.DIN
+    GND: PS1.V- DS1.GND U1.GND U2.GND
+  code_from:
+    U1: colour_ring.ino

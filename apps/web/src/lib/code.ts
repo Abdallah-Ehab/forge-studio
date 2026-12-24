@@ -1,7 +1,7 @@
 import { ApiError, errorText, type Api } from './api'
 
 export interface BoardPin { pin: string; in_code: string; net: string; connected_to: string[]; input_only: boolean }
-/** A part on I2C or SPI that can be imitated when the code runs. `problem` says why it can't answer. */
+/** A display, sensor or other module that can be imitated when the code runs. `problem` says why it can't answer. */
 export interface BusWiring { ref: string; name: string; address: string | null; problem: string | null; clock: boolean }
 /** One microcontroller, from `firmware_get`. */
 export interface BoardCode {

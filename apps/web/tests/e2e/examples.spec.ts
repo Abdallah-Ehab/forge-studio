@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(9)
+  await expect(list.getByRole('button')).toHaveCount(13)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -228,6 +228,61 @@ test.describe('live code', () => {
     await page.getByRole('button', { name: 'Stop live' }).click()
     await expect(panel).toHaveCount(0)
     await expect(page.getByTestId('bench')).toBeVisible()
+  })
+
+  /** Starts an example live. Returns the panel of the running code. */
+  const go = async (page: Page, name: RegExp) => {
+    await page.goto(BASE)
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name }).click()
+    await page.getByRole('button', { name: 'Live with code' }).click()
+    const panel = page.getByRole('region', { name: 'Running code' })
+    await expect(panel).toContainText('The code of U1 is running')
+    return panel
+  }
+
+  test('a parking sensor beeps faster and shows its tone', async ({ page }) => {
+    const amps = follow(page)
+    const panel = await go(page, /Parking sensor/)
+    const tone = panel.getByTestId('tone-BZ1')
+    await expect(tone).toHaveAttribute('data-hertz', /^(99\d|100\d)$/, { timeout: 20_000 })
+    await page.screenshot({ path: 'test-results/live-parking.png' })
+    await expect(panel.getByRole('button', { name: 'Sound on' })).toBeVisible() // silent until somebody wants it
+    const distance = page.getByRole('slider', { name: 'U2 Distance' })
+    await distance.fill('10')
+    await expect.poll(() => amps('I(D3)'), { timeout: 8000 }).toBeGreaterThan(0.005)
+    await expect(tone).toContainText(/1[45]\d\d Hz, F♯6/, { timeout: 8000 })
+    await panel.getByRole('button', { name: 'Sound on' }).click()
+    await expect(panel.getByRole('button', { name: 'Sound off' })).toBeVisible()
+  })
+
+  test('a knob moves a light around a ring, and a button changes its colour', async ({ page }) => {
+    const panel = await go(page, /Ring of colours/)
+    const ring = panel.getByRole('img', { name: 'DS1, the LED ring' })
+    await expect(ring).toHaveAttribute('data-lit', '5', { timeout: 20_000 })
+    const middle = () => ring.evaluate((c: HTMLCanvasElement) => [...c.getContext('2d')!.getImageData(c.width / 2, c.height - 31, 1, 1).data.slice(0, 3)])
+    expect(Math.max(...(await middle()))).toBeLessThan(60)
+    await page.getByRole('slider', { name: 'U2 Clicks clockwise' }).fill('6') // half around
+    await expect.poll(async () => Math.max(...(await middle())), { timeout: 8000 }).toBeGreaterThan(240)
+    await page.screenshot({ path: 'test-results/live-ring.png' })
+    const red = (await middle())[0]!
+    await page.getByRole('switch', { name: 'U2 Button' }).click()
+    await expect.poll(async () => (await middle())[0], { timeout: 8000 }).toBeLessThan(red - 60) // green now
+  })
+
+  test('a thermometer writes letters, and a night light sees the dark', async ({ page }) => {
+    const panel = await go(page, /Thermometer with letters/)
+    const lcd = panel.getByRole('img', { name: 'DS1, the LCD' })
+    await expect(lcd).toHaveAttribute('data-text', '25.0 °C  50 %\nFeels good', { timeout: 20_000 })
+    await page.getByRole('slider', { name: 'U2 Temperature' }).fill('-7')
+    await expect(lcd).toHaveAttribute('data-text', /^-7\.\d °C {2}50 %/, { timeout: 12_000 })
+    await page.screenshot({ path: 'test-results/live-lcd.png' })
+
+    const amps = follow(page)
+    await go(page, /Night light/)
+    await page.getByRole('switch', { name: /^U2/ }).click()
+    await page.getByRole('slider', { name: 'R1 Light' }).fill(String(Math.log(2)))
+    await expect.poll(() => amps('I(D1)'), { timeout: 12_000 }).toBeGreaterThan(0.005)
+    await page.screenshot({ path: 'test-results/live-night.png' })
   })
 
   test('a display and Serial work live, from the Code tab', async ({ page }) => {

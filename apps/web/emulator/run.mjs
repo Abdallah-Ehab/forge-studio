@@ -2,13 +2,14 @@
 // emulated chip: it can't reach files, the network or this process.
 //
 // Every line on stdin is a JSON object, and every line on stdout the answer to one.
-// First:  { hex, watch: [pin], pause: [pin], quiet: [pin], parts, max_changes }  (no answer)
+// First:  { hex, watch: [pin], pause: [pin], quiet: [pin], loud: [pin], parts, max_changes }  (no answer)
 // Then:   { until, inputs: [[pin, [[time, volts], ...]], ...], supplies, values, typed }
 //         go on until this time, with these voltages on the pins. `supplies` are the voltages across the parts, by part, and
 //         `values` what they measure: [[part, { name: [[time, value], ...] }]]. `typed` is text for Serial: [[time, [byte]]]
 // Answer: { changes: [[time, pin, state]], serial, unheard, now, parts }  what is new, but `parts` counts from the start.
 //         state: 0 low, 1 high, 2 input, 3 pull-up. serial: a character for each byte
-// Pins in `quiet` only lead to parts of a bus. Their fast signals aren't reported, only levels that last, perhaps late.
+// Pins in `quiet` only lead to parts with fast signals. These aren't reported, only levels that last, perhaps late. Of the pins
+// in `loud`, which lead to a buzzer, the first pulses are reported too, to show what current they cause.
 // The parts are in `devices.mjs`, and `buses.mjs` connects them.
 // It stops earlier after max_changes in total, or as soon as a pin in `pause` changes, so that the circuit can answer.
 // If `pause` isn't empty, it also stops when any watched pin becomes an input or stops being one.
@@ -26,6 +27,7 @@ const HIGH = 0.6 * VOLTS // read as high from here
 const LOW = 0.3 * VOLTS // and as low from here
 const MAX_SERIAL = 20_000 // characters in each answer
 const LASTING_S = 0.05
+const FIRST_PULSES = 40
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]()
 const job = JSON.parse((await lines.next()).value)
 
@@ -64,14 +66,14 @@ const ports = [[portDConfig, 0, 8], [portBConfig, 8, 6], [portCConfig, 14, 6]]
   .map(([config, first, count]) => ({ port: new AVRIOPort(cpu, config), first, count }))
 const watched = new Set(job.watch)
 const pausing = new Set(job.pause)
-const quiet = new Map(job.quiet.map((pin) => [pin, { state: 2, from: 0, told: 2 }]))
+const quiet = new Map(job.quiet.map((pin) => [pin, { state: 2, from: 0, told: 2, left: job.loud.includes(pin) ? FIRST_PULSES : 0 }]))
 let pause = false
 let total = 0
 const states = new Array(20).fill(2)
 let changes = []
 /** What the circuit does to the pins of the board. */
 const given = new Map()
-const buses = new Buses({ cpu, hz: HZ, twi, spi, states, reads: (pin) => given.get(pin) ?? false, parts: job.parts })
+const buses = new Buses({ cpu, hz: HZ, twi, spi, states, reads: (pin) => given.get(pin) ?? false, put, parts: job.parts })
 for (const { port, first, count } of ports) {
   port.addListener(() => {
     for (let i = 0; i < count; i++) {
@@ -82,7 +84,16 @@ for (const { port, first, count } of ports) {
       states[first + i] = state
       buses.moved(first + i, state, before)
       const calm = quiet.get(first + i)
-      if (calm) { lasting(first + i, calm); Object.assign(calm, { state, from: cpu.cycles / HZ }) }
+      if (calm) {
+        lasting(first + i, calm)
+        Object.assign(calm, { state, from: cpu.cycles / HZ })
+        if (calm.left > 0 || (calm.left === 0 && calm.told === 1 && state !== 1)) { // it must not stay on in the circuit
+          calm.left--
+          calm.told = state
+          changes.push([calm.from, first + i, state])
+          total++
+        }
+      }
       if (!watched.has(first + i)) continue
       changes.push([cpu.cycles / HZ, first + i, state])
       total++
@@ -102,10 +113,15 @@ function lasting(pin, { state, from, told }) {
 /** Points of the voltage on each analog channel, and where the last reading was found. */
 const curves = new Map()
 
-function setPin(pin, high) {
-  given.set(pin, high)
+function put(pin, high) {
   const found = ports.find((p) => pin >= p.first && pin < p.first + p.count)
   if (found) found.port.setPin(pin - found.first, high)
+}
+/** What the circuit does to a pin. */
+function setPin(pin, high) {
+  given.set(pin, high)
+  if (buses.owns(pin)) buses.settle(pin)
+  else put(pin, high)
 }
 
 function volts(channel) {

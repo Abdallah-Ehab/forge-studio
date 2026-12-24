@@ -47,7 +47,7 @@ from forge_physics.live import LiveJoints
 from pydantic import AwareDatetime, Field, FiniteFloat, NaiveDatetime
 
 from forge_tools.bench import Bench, BenchChange, BenchMoment, current_bench, describe_check
-from forge_tools.busparts import BusPart, Display, describe, shown, strangers
+from forge_tools.busparts import BusPart, Display, describe, seen, shown, strangers
 from forge_tools.coderuns import TypedText, Values
 from forge_tools.firmware import code_for, sketches
 from forge_tools.livecode import (
@@ -482,6 +482,7 @@ class MachineEngine(Engine):
         for link in self.machine.links:
             if isinstance(link, AngleLink) and link.ref in out:
                 (t, value), *_ = out[link.ref]["angle"]
+                assert not isinstance(value, str)
                 rate = degrees(speeds[self.where[link.joint_id]]) * link.turns
                 ahead = [n * self.step_s / _LOOKS for n in range(_LOOKS)]
                 out[link.ref]["angle"] = [(t + h, (value + rate * h) % 360) for h in ahead]
@@ -1053,7 +1054,7 @@ def machine_live_start(ctx: ToolContext, inp: MachineIn) -> MachineStartOut:
         channels=session.live.channels,
         motion=engine.names,
         dt=SAMPLE_S,
-        displays=shown(program.every, [], 0) if program else [],
+        displays=[*(shown(program.every, [], 0) if program else []), *seen(session.circuit, None, 0)],
         unfinished=engine.unfinished,
         machine=_describe(ctx.project, bench).model_copy(
             update={"code": program.board.ref if program else None, "controls": engine.controls()}

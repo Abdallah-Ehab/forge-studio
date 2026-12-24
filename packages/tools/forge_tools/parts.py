@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Self
 from forge_core.errors import ValidationFailed
 from forge_core.schemas import Component, ComponentCategory, Id, Model, Params, Pin, PinId
 from forge_core.units import Current, Voltage
-from forge_parts import ParamConstraint, get_part, search_parts
+from forge_parts import ParamConstraint, get_part, other_words, search_parts
 from forge_parts.own import is_own, like, module, remove_own, save_own
 from pydantic import Field, model_validator
 
@@ -27,6 +27,7 @@ class PartSummary(Model):
     category: ComponentCategory
     name: str
     description: str
+    words: str = Field(description="Other words that people use for it")
     params: Params
     verification: Literal["verified", "unverified"]
     own: bool = Field(description="Added by the user, for their own projects")
@@ -44,6 +45,7 @@ def summarize(part: Component) -> PartSummary:
         category=part.category,
         name=part.name,
         description=part.description,
+        words=other_words(part.id),
         params=part.params,
         verification=part.verification,
         own=is_own(part.id),
@@ -60,8 +62,9 @@ def summarize(part: Component) -> PartSummary:
 )
 def parts_search(ctx: ToolContext, inp: PartsSearchIn) -> PartsSearchOut:
     """Search the local parts library by words, category and parameter limits, for example stepper motors
-    with a holding torque of at least 0.4 N*m. Returns ids, key parameters and whether the data was checked
-    against a datasheet, verified parts first. It doesn't search online shops or check stock."""
+    with a holding torque of at least 0.4 N*m. Everyday words work too, such as `light sensor` or `beeper`.
+    Returns ids, key parameters and whether the data was checked against a datasheet, verified parts first. It
+    doesn't search online shops or check stock."""
     found = search_parts(inp.query, inp.category, inp.constraints, inp.verified_only)
     return PartsSearchOut(parts=[summarize(p) for p in found[: inp.limit]], total=len(found))
 

@@ -23,9 +23,10 @@ interface PieceFlow {
   phase: number
 }
 interface NetFlow { volt: number | undefined; pieces: PieceFlow[] }
-type Light = 'red' | 'green' | 'yellow'
+type Light = 'red' | 'green' | 'yellow' | 'blue' | 'white'
 /** The colour is part of the part's name. */
-const lightOf = (id: string): Light => (/wp7113gd/i.test(id) ? 'green' : /wp7113yd/i.test(id) ? 'yellow' : 'red')
+const COLOURS: [RegExp, Light][] = [[/wp7113gd/i, 'green'], [/wp7113yd/i, 'yellow'], [/wp7113qbc/i, 'blue'], [/wp7113qwc|white/i, 'white']]
+const lightOf = (id: string): Light => COLOURS.find(([name]) => name.test(id))?.[1] ?? 'red'
 interface PartPower { ref: string; led: Light | null; x: number; y: number; r: number; pins: { v: number; i: number; sign: number }[] }
 
 /** Signed dot velocity in px/s: direction from the sign, speed proportional to |I|, capped at full scale. */
@@ -158,6 +159,8 @@ export function makeSprites(): Sprites {
       red: radial([[0, 'rgba(255,235,225,1)'], [0.12, 'rgba(255,90,70,.95)'], [0.35, 'rgba(255,45,40,.45)'], [1, 'rgba(255,30,30,0)']]),
       green: radial([[0, 'rgba(235,255,230,1)'], [0.12, 'rgba(120,255,90,.95)'], [0.35, 'rgba(60,220,60,.45)'], [1, 'rgba(30,200,40,0)']]),
       yellow: radial([[0, 'rgba(255,250,225,1)'], [0.12, 'rgba(255,215,60,.95)'], [0.35, 'rgba(255,190,20,.45)'], [1, 'rgba(255,170,0,0)']]),
+      blue: radial([[0, 'rgba(230,240,255,1)'], [0.12, 'rgba(80,140,255,.95)'], [0.35, 'rgba(50,90,255,.5)'], [1, 'rgba(30,60,255,0)']]),
+      white: radial([[0, 'rgba(255,255,255,1)'], [0.12, 'rgba(240,246,255,.95)'], [0.35, 'rgba(215,230,255,.42)'], [1, 'rgba(200,220,255,0)']]),
     },
     heat: radial([[0, 'rgba(255,140,60,.75)'], [0.45, 'rgba(255,120,50,.35)'], [1, 'rgba(255,110,40,0)']]),
   }

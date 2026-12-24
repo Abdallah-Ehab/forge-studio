@@ -9,11 +9,11 @@ import { OwnPart } from './OwnPart'
 import { PartInfo } from './PartInfo'
 import { Icon } from './ui'
 
-export interface LibraryPart { id: string; category: string; name: string; description: string; params: Params; can_simulate: boolean; own: boolean }
+export interface LibraryPart { id: string; category: string; name: string; description: string; words?: string; params: Params; can_simulate: boolean; own: boolean }
 
 const GROUPS: [string, string][] = [
-  ['power', 'Supplies and regulators'], ['passive', 'Resistors, capacitors, coils'], ['semiconductor', 'LEDs, diodes, transistors'], ['display', 'Displays'],
-  ['switch', 'Switches and buttons'], ['motor', 'Motors'], ['driver', 'Motor drivers'], ['mcu', 'Microcontrollers'], ['sensor', 'Sensors'], ['connector', 'Connectors'],
+  ['power', 'Batteries, supplies and regulators'], ['passive', 'Resistors, capacitors, coils'], ['semiconductor', 'LEDs, diodes, transistors'], ['display', 'Displays and sound'],
+  ['switch', 'Switches, buttons and relays'], ['motor', 'Motors'], ['driver', 'Motor drivers'], ['mcu', 'Microcontrollers'], ['sensor', 'Sensors'], ['connector', 'Connectors'],
 ]
 
 /** Every part that can go in a circuit, or null while loading. */
@@ -38,7 +38,7 @@ export function BenchParts({ projectId, parts, onAdd, onChanged, placing }: { pr
   const remove = (id: string) => void api.callTool(projectId, 'parts_remove_own', { part_id: id }).then(onChanged, () => undefined)
   const [search, setSearch] = useState('')
   const words = search.toLowerCase().split(/\s+/).filter(Boolean)
-  const found = (parts ?? []).filter((p) => { const text = `${p.name} ${p.id} ${p.description} ${p.category}`.toLowerCase(); return words.every((w) => text.includes(w)) })
+  const found = (parts ?? []).filter((p) => { const text = `${p.name} ${p.id} ${p.description} ${p.words ?? ''} ${p.category}`.toLowerCase(); return words.every((w) => text.includes(w)) })
   const ground = words.every((w) => 'ground gnd earth 0 v zero minus'.includes(w))
   return (
     <section className="grid gap-3 p-3 text-sm">
