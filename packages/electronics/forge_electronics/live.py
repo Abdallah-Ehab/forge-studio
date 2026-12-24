@@ -52,7 +52,8 @@ class ShaftMotor:
 
 Frozen = dict[str, Any]
 """What holds for the joints during a short time, in SI units: `mass` and `damping` (matrices), and lists of
-`load` (the torque that holds a joint against gravity), `friction`, `low` and `high`."""
+`load` (the torque that holds a joint against gravity), `friction`, `low` and `high`. `hands`, if somebody
+pushes joints: rows of the joint, where to, and the highest speed and force."""
 
 
 @dataclass

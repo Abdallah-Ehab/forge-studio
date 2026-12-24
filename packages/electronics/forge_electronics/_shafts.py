@@ -23,6 +23,10 @@ _LIMP_S = 0.1
 """A servo without pulses for this long lets go."""
 _BANDWIDTH = 40.0
 """Of a servo's own control, in rad/s. The same as for the moves of a motion run."""
+_HAND = 20.0
+"""How fast a hand comes to rest where it wants to go, in 1/s."""
+_HAND_S = 5e-3
+"""How long a hand needs to change its speed."""
 
 
 class Motor:
@@ -175,14 +179,16 @@ class Servo:
         share = min(max(supply / self.volts, 0.0), 1.0)
         pull = _BANDWIDTH**2 * (target - angle) - 2 * _BANDWIDTH * speed
         wanted = pull / shafts.inverse[j][j] + shafts.load[j]
-        way = 1.0 if wanted >= 0 else -1.0
-        # The torque that is left at the speed after this step, not at the one before it: a light arm reaches
-        # its speed within a step. Pushed beyond its own speed, it brakes.
+        # A real servo pushes until it is there, also against friction. Only the last 0.1 degrees are left.
+        wanted += shafts.friction[j] * min(max(speed / 0.05 + (target - angle) / 0.002, -1.0), 1.0)
+        # Its motor gets at most the whole supply, one way or the other, so the torque that it can give falls
+        # with the speed. A load that pushes it faster than its own speed is braked along the same line. It is
+        # the speed after this step that counts: a light arm reaches its speed within a step.
         strongest = self.stall * self.ratio * self.efficiency
         slope, gain = self.ratio / self.fastest, h * shafts.inverse[j][j]
-        left = share - way * slope * (speed - gain * shafts.load[j])
-        most = strongest * min(max(left / (1 + strongest * slope * gain), -share), share)
-        torque = way * min(abs(wanted), most)
+        lost, less = slope * (speed - gain * shafts.load[j]), 1 + strongest * slope * gain
+        most, least = (strongest * min(max((d - lost) / less, -share), share) for d in (share, -share))
+        torque = min(max(wanted, least), most)
         self.torque = abs(torque) / (self.ratio * self.efficiency)
         return torque, 0.0, 0.0
 
@@ -222,6 +228,8 @@ class Shafts:
         self.low, self.high = now["low"], now["high"]
         self.inverse = invert(self.mass)
         self.damped = any(any(row) for row in self.damping)
+        self.hands: list[list[float]] = now.get("hands", [])
+        """Joints that somebody pushes: which, where to, how fast at most, and how strongly at most."""
 
     # --- For ngspice
 
@@ -258,6 +266,8 @@ class Shafts:
             self.impulse[n] += h * force / motor.ratio
             plus[j] += towards
             minus[j] += back
+        for hand in self.hands:
+            torque[int(hand[0])] += self._push(h, *hand)
         before = self.v
         self._move(h, torque, plus, minus)
         self.t = t
@@ -269,6 +279,13 @@ class Shafts:
             told[:] = [(self.level(name, t),) * 2 for name in names]
 
     # --- Mechanics
+
+    def _push(self, h: float, joint: float, target: float, fastest: float, strongest: float) -> float:
+        j = int(joint)
+        wanted = min(max(_HAND * (target - self.x[j]), -fastest), fastest)
+        force = (wanted - self.v[j]) / (max(h, _HAND_S) * self.inverse[j][j]) + self.load[j]
+        force += self.friction[j] * ((wanted > 0) - (wanted < 0))
+        return min(max(force, -strongest), strongest)
 
     def _move(self, h: float, torque: list[float], plus: list[float], minus: list[float]) -> None:
         """Constant forces over a short time. Friction and end stops are impulses, solved joint by joint until
