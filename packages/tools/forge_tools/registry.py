@@ -40,6 +40,7 @@ TOOL_MODULES = (
     "dimensions",
     "variants",
     "spots",
+    "examples",
     "firmware",
     "coderuns",
     "questions",

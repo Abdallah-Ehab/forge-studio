@@ -1,0 +1,281 @@
+# Ready-made drafts to start from. `at` is the place in the schematic grid. Every one is tried by the tests.
+- id: first-light
+  title: My first light
+  level: 1
+  summary: A battery, a button, a resistor and an LED. The start of everything.
+  tips:
+    - Press Live, then hold the button SW1. The LED lights up.
+    - Change R1 to 1 kohm. The light gets weaker, because less current flows.
+    - Take R1 out and connect the LED directly. Forge tells you why that is a bad idea.
+  parts:
+    PS1: {part: usb-c-5v-supply, at: [0, 0]}
+    SW1: {part: pushbutton-generic, at: [12, -4]}
+    R1: {part: resistor-generic, value: 220 ohm, at: [22, -4]}
+    D1: {part: kingbright-wp7113id, at: [32, 0]}
+  nets:
+    5V: PS1.V+ SW1.1
+    PRESSED: SW1.2 R1.1
+    LED: R1.2 D1.A
+    GND: PS1.V- D1.K
+
+- id: dimmer
+  title: Lamp with a knob
+  level: 1
+  summary: A knob makes a light brighter and darker. A transistor does the heavy work.
+  tips:
+    - Press Live and turn the knob RV1.
+    - The knob only gives the transistor Q1 a tiny current. Q1 lets about a hundred times more through the LED.
+    - Look at the graphs of the current in R2 and in R1 to see the difference.
+  parts:
+    PS1: {part: usb-c-5v-supply, at: [0, 0]}
+    RV1: {part: potentiometer-generic, value: 10 kohm, at: [12, 0]}
+    R1: {part: resistor-generic, value: 10 kohm, at: [22, 4]}
+    Q1: {part: 2n3904, at: [32, 4]}
+    R2: {part: resistor-generic, value: 100 ohm, at: [22, -8]}
+    D1: {part: kingbright-wp7113id, at: [32, -8]}
+  nets:
+    5V: PS1.V+ RV1.2 R2.1
+    KNOB: RV1.W R1.1
+    BASE: R1.2 Q1.B
+    LED: R2.2 D1.A
+    DOWN: D1.K Q1.C
+    GND: PS1.V- RV1.1 Q1.E
+
+- id: fade
+  title: Light that fades out
+  level: 1
+  summary: A capacitor works as a tiny battery. When you let go of the button, the light fades.
+  tips:
+    - Press Live, hold SW1 for a moment and let it go.
+    - Twice as much capacitance at C1 fades for twice as long. Try 4700 uF.
+  parts:
+    PS1: {part: usb-c-5v-supply, at: [0, 0]}
+    SW1: {part: pushbutton-generic, at: [12, -4]}
+    C1: {part: capacitor-electrolytic-generic, value: 2200 uF, at: [22, 2]}
+    R1: {part: resistor-generic, value: 330 ohm, at: [30, -4]}
+    D1: {part: kingbright-wp7113id, at: [40, 0]}
+  nets:
+    5V: PS1.V+ SW1.1
+    STORE: SW1.2 C1.+ R1.1
+    LED: R1.2 D1.A
+    GND: PS1.V- C1.- D1.K
+
+- id: blink
+  title: Blink with an Arduino
+  level: 2
+  summary: The classic first program. An Arduino switches a light on and off.
+  tips:
+    - Open the Code tab and press Run code. The light at D1 follows your program.
+    - Change the 500 in the code to 100 and run it again.
+    - Add a second LED at pin 10, and let the two take turns.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    R1: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+    D1: {part: kingbright-wp7113id, at: [32, 0]}
+  nets:
+    PIN9: U1.D9 R1.1
+    LED: R1.2 D1.A
+    GND: U1.GND D1.K
+  code:
+    U1: |
+      const int LIGHT = 9;          // pin 9 leads to the resistor R1 and the LED D1
+
+      void setup() {                // runs once, when the board starts
+        pinMode(LIGHT, OUTPUT);
+      }
+
+      void loop() {                 // runs again and again
+        digitalWrite(LIGHT, HIGH);  // on: the pin has 5 V
+        delay(500);                 // wait half a second
+        digitalWrite(LIGHT, LOW);   // off: 0 V
+        delay(500);
+      }
+
+- id: traffic-light
+  title: Traffic light with a button
+  level: 2
+  summary: Three lights that take turns, and a button for people who want to cross.
+  tips:
+    - Press Run code in the Code tab. Let it press SW1 at 2 s and see that red comes sooner.
+    - The names at the top of the code make it easy to read. Try to make yellow longer.
+    - Press Check code after every change. It finds typing mistakes.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    R1: {part: resistor-generic, value: 220 ohm, at: [20, -8]}
+    D1: {part: kingbright-wp7113id, at: [32, -8]}
+    R2: {part: resistor-generic, value: 220 ohm, at: [20, 0]}
+    D2: {part: kingbright-wp7113id, at: [32, 0]}
+    R3: {part: resistor-generic, value: 220 ohm, at: [20, 8]}
+    D3: {part: kingbright-wp7113id, at: [32, 8]}
+    SW1: {part: pushbutton-generic, at: [22, 18]}
+  nets:
+    PIN11: U1.D11 R1.1
+    RED: R1.2 D1.A
+    PIN10: U1.D10 R2.1
+    YELLOW: R2.2 D2.A
+    PIN9: U1.D9 R3.1
+    GREEN: R3.2 D3.A
+    BUTTON: U1.D2 SW1.1
+    GND: U1.GND D1.K D2.K D3.K SW1.2
+  code:
+    U1: |
+      const int RED = 11, YELLOW = 10, GREEN = 9;
+      const int BUTTON = 2;               // connects the pin to 0 V while it's pressed
+
+      const unsigned long GREEN_TIME = 5000;   // milliseconds
+      const unsigned long YELLOW_TIME = 1000;
+      const unsigned long RED_TIME = 4000;
+
+      void setup() {
+        pinMode(RED, OUTPUT);
+        pinMode(YELLOW, OUTPUT);
+        pinMode(GREEN, OUTPUT);
+        pinMode(BUTTON, INPUT_PULLUP);    // holds the pin at 5 V while nobody presses
+      }
+
+      void show(int light) {              // one light on, the others off
+        digitalWrite(RED, light == RED);
+        digitalWrite(YELLOW, light == YELLOW);
+        digitalWrite(GREEN, light == GREEN);
+      }
+
+      void loop() {
+        show(GREEN);
+        unsigned long start = millis();
+        while (millis() - start < GREEN_TIME) {
+          if (digitalRead(BUTTON) == LOW) break;   // somebody wants to cross
+        }
+        show(YELLOW);
+        delay(YELLOW_TIME);
+        show(RED);
+        delay(RED_TIME);
+      }
+
+- id: knob-bar
+  title: Level meter with a knob
+  level: 2
+  summary: The Arduino measures a voltage and shows it with four lights, like a sound meter.
+  tips:
+    - Press Run code and let the knob RV1 move during the run. The lights follow.
+    - analogRead gives a number from 0 to 1023. The code cuts that in five steps.
+    - A sensor for light or heat gives a voltage too. You could put it in the place of the knob.
+  parts:
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    RV1: {part: potentiometer-generic, value: 10 kohm, at: [-18, 4]}
+    R1: {part: resistor-generic, value: 330 ohm, at: [20, -10]}
+    D1: {part: kingbright-wp7113id, at: [32, -10]}
+    R2: {part: resistor-generic, value: 330 ohm, at: [20, -3]}
+    D2: {part: kingbright-wp7113id, at: [32, -3]}
+    R3: {part: resistor-generic, value: 330 ohm, at: [20, 4]}
+    D3: {part: kingbright-wp7113id, at: [32, 4]}
+    R4: {part: resistor-generic, value: 330 ohm, at: [20, 11]}
+    D4: {part: kingbright-wp7113id, at: [32, 11]}
+  nets:
+    5V: U1.5V RV1.2
+    KNOB: RV1.W U1.A0
+    PIN6: U1.D6 R1.1
+    L1: R1.2 D1.A
+    PIN7: U1.D7 R2.1
+    L2: R2.2 D2.A
+    PIN8: U1.D8 R3.1
+    L3: R3.2 D3.A
+    PIN9: U1.D9 R4.1
+    L4: R4.2 D4.A
+    GND: U1.GND RV1.1 D1.K D2.K D3.K D4.K
+  code:
+    U1: |
+      const int KNOB = A0;
+      const int LIGHTS[] = {6, 7, 8, 9};
+
+      void setup() {
+        for (int pin : LIGHTS) pinMode(pin, OUTPUT);
+        Serial.begin(9600);
+      }
+
+      void loop() {
+        int value = analogRead(KNOB);          // 0 for 0 V, 1023 for 5 V
+        int steps = (value + 100) / 225;       // 0 to 4
+        for (int i = 0; i < 4; i++) {
+          digitalWrite(LIGHTS[i], i < steps);
+        }
+        Serial.println(value);
+        delay(100);
+      }
+
+- id: motor-speed
+  title: Motor with speed control
+  level: 3
+  summary: A small pin controls a strong motor. A transistor switches it a thousand times a second.
+  tips:
+    - Press Live. In the list of controls, set the pin D9 to PWM and move its duty.
+    - The diode D1 is important. A motor that is switched off pushes its current on, and D1 gives it a way.
+    - Cut one wire of D1 and simulate again. Forge shows the high voltage at the transistor.
+  parts:
+    PS1: {part: generic-dc-source, at: [0, 0], set: {output_voltage: 6 V, max_current: 3 A}}
+    M1: {part: pololu-1101, at: [30, -10]}
+    D1: {part: 1n5819, at: [40, -10]}
+    Q1: {part: irlz44n, at: [32, 6]}
+    R1: {part: resistor-generic, value: 100 ohm, at: [22, 6]}
+    R2: {part: resistor-generic, value: 10 kohm, at: [24, 14]}
+    U1: {part: arduino-uno-r3, at: [-2, 14]}
+  nets:
+    6V: PS1.V+ M1.M1 D1.K
+    MOTOR: M1.M2 D1.A Q1.D
+    PIN9: U1.D9 R1.1 R2.1
+    GATE: R1.2 Q1.G
+    GND: PS1.V- Q1.S R2.2 U1.GND
+  code:
+    U1: |
+      const int MOTOR = 9;      // to the gate of the transistor Q1
+
+      void setup() {
+        pinMode(MOTOR, OUTPUT);
+        analogWrite(MOTOR, 128); // half speed: on for half of the time
+      }
+
+      void loop() {
+      }
+
+- id: two-way-motor
+  title: Motor that turns both ways
+  level: 3
+  summary: A driver chip turns a motor left, right, or stops it. This is how robots drive.
+  tips:
+    - Press Run code. The motor turns one way for a moment, stops, and turns the other way.
+    - Look at the current of M1 in the graphs. It changes its sign when the motor turns around.
+    - Two motors and one more pair of pins make a small robot car.
+  parts:
+    PS1: {part: generic-dc-source, at: [0, 0], set: {output_voltage: 6 V, max_current: 3 A}}
+    U1: {part: arduino-uno-r3, at: [0, 16]}
+    U2: {part: pololu-drv8833-carrier, at: [24, 4]}
+    C1: {part: capacitor-electrolytic-generic, value: 100 uF, at: [10, 2]}
+    M1: {part: pololu-1101, at: [44, 0]}
+  nets:
+    6V: PS1.V+ U2.VIN C1.+
+    LEFT: U1.D5 U2.AIN1
+    RIGHT: U1.D6 U2.AIN2
+    5V: U1.5V U2.SLP
+    OUT1: U2.AOUT1 M1.M1
+    OUT2: U2.AOUT2 M1.M2
+    GND: PS1.V- U1.GND U2.GND C1.-
+  code:
+    U1: |
+      const int LEFT = 5, RIGHT = 6;   // to the driver U2
+
+      void setup() {
+        pinMode(LEFT, OUTPUT);
+        pinMode(RIGHT, OUTPUT);
+      }
+
+      void drive(int left, int right, int time) {
+        digitalWrite(LEFT, left);
+        digitalWrite(RIGHT, right);
+        delay(time);
+      }
+
+      void loop() {
+        drive(HIGH, LOW, 400);   // one way
+        drive(LOW, LOW, 200);    // stop, so that the motor can slow down
+        drive(LOW, HIGH, 400);   // the other way
+        drive(LOW, LOW, 200);
+      }

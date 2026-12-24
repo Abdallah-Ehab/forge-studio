@@ -146,6 +146,16 @@ def _copy(design: Circuit) -> Bench:
     return Bench(circuit=base.model_copy(deep=True), base=base, copied_from=design.design_hash())
 
 
+def start_draft(ctx: ToolContext, circuit: Circuit) -> None:
+    """Give a new project a draft that somebody has prepared."""
+    store = ctx.project
+    with store.lock("bench"):
+        draft = _copy(store.load_circuit())
+        draft.circuit = _arranged(circuit)
+        _save(store, draft)
+        _tell(ctx, None, draft.circuit)
+
+
 def _changes(bench: Bench, design: Circuit) -> list[str]:
     return differences(design, without_trials(bench.circuit, design))
 
