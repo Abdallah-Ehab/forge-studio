@@ -11,6 +11,7 @@ from forge_core.store import Workspace
 from forge_core.units import q
 from forge_core.workflow import start_by_hand
 from forge_tools import ToolContext, call_tool
+from forge_tools.driving import FloorLine
 from forge_tools.examples import _examples
 
 MS, S = "ms", "s"
@@ -345,7 +346,8 @@ def test_the_car_follows_the_line_all_the_way_round(tmp_path: Path) -> None:
     drive = out["drive"]
     assert not drive["bumps"] and drive["tips_at"] is None
     assert drive["turned"]["value"] == pytest.approx(360, abs=30)  # once round
-    line = machine["floor"]["floor"]["lines"][0]["path"]["value"]
+    drawn = FloorLine.model_validate(machine["floor"]["floor"]["lines"][0])
+    line = [[x * 1000, y * 1000] for x, y in drawn.course()]
     assert max(_off_the_line(p["x"]["value"], p["y"]["value"], line) for p in drive["path"]) < 20
     says = out["serial"].splitlines()
     assert says[0] == "ready, following the line" and {"left", "right", "middle"} <= set(says)

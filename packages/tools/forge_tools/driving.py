@@ -11,7 +11,7 @@ with its own origin and axes on those of the start.
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
-from math import atan2, cos, degrees, hypot, inf, pi, radians, sin
+from math import atan2, ceil, cos, degrees, hypot, inf, pi, radians, sin
 from typing import Annotated, Any
 
 import numpy as np
@@ -35,10 +35,37 @@ _LOOSE = 1.5e-3  # m that a wheel may hang over the floor before somebody is tol
 CONE = radians(7.5)
 """Half the angle in which an HC-SR04 hears its echo. Its data sheet gives 15 degrees for the whole."""
 _LEVEL = radians(15)
+_STEP = 0.02  # m between two places of a smooth line, about
 SPOT = 2e-3
 """Radius of what a line sensor sees of the floor, in m. Assumed: no data sheet gives it for these modules."""
 
 Point = tuple[float, float]
+
+
+def course(at: list[Point], smooth: bool, closed: bool) -> list[Point]:
+    """A line through places in m. `courseOf` in the page's lib/track.ts draws the same one."""
+    ring = closed and len(at) > 2
+    if not smooth or len(at) < 3:
+        return [*at, at[0]] if ring else at
+    last = len(at) - 1
+
+    def get(i: int) -> Point:
+        return at[i % len(at)] if ring else at[min(max(i, 0), last)]
+
+    out = [at[0]]
+    for i in range(len(at) if ring else last):
+        p0, p1, p2, p3 = get(i - 1), get(i), get(i + 1), get(i + 2)
+        steps = min(max(ceil(hypot(p2[0] - p1[0], p2[1] - p1[1]) / _STEP - 1e-9), 4), 24)
+        for n in range(1, steps + 1):
+            t = n / steps
+            # Catmull-Rom: at each place the line runs parallel to the one between its neighbours.
+            w0, w1 = (-t + 2 * t**2 - t**3) / 2, (2 - 5 * t**2 + 3 * t**3) / 2
+            w2, w3 = (t + 4 * t**2 - 3 * t**3) / 2, (-(t**2) + t**3) / 2
+            out.append(
+                (w0 * p0[0] + w1 * p1[0] + w2 * p2[0] + w3 * p3[0],
+                 w0 * p0[1] + w1 * p1[1] + w2 * p2[1] + w3 * p3[1])
+            )  # fmt: skip
+    return out
 
 
 class FloorPath(Model):
@@ -105,6 +132,12 @@ class FloorLine(Model):
 
     path: FloorPath
     width: Length = Quantity(value=20, unit="mm")
+    smooth: bool = Field(default=False, description="A curve without corners through the places of `path`")
+    closed: bool = Field(default=False, description="It goes on from the last place to the first one")
+
+    def course(self) -> list[Point]:
+        """The places of the line in m, close enough together for a curve."""
+        return course(self.path.metres(), self.smooth, self.closed)
 
 
 class Floor(Model):
@@ -343,7 +376,7 @@ class Ground:
         self.seen_at = 0.0  # time of the last look
         self.jumping = False
         pieces = [
-            (*a, *b, x.width.m_as("m") / 2) for x in self.floor.lines for a, b in pairwise(x.path.metres())
+            (*a, *b, x.width.m_as("m") / 2) for x in self.floor.lines for a, b in pairwise(x.course())
         ]
         self.lines = np.array(pieces, dtype=float).reshape(-1, 5)
         self.moved()
