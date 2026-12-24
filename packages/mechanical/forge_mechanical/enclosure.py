@@ -1,9 +1,11 @@
-"""Printed cases for circuits: a box with standoffs and openings, a flat lid, and checks that everything fits.
+"""Printed cases for circuits: a box with standoffs and openings, a lid that is screwed or snapped on, and
+checks that everything fits.
 
 What is inside is described in mm by whoever measured it: boards as plates with boxes on top. The checks look
 only at the solids and these descriptions, so they also hold for a case that was changed or drawn by hand.
 """
 
+import math
 from collections.abc import Mapping
 from typing import Annotated, Literal, Self
 
@@ -12,10 +14,18 @@ from build123d import Align, Box, Cylinder, Location
 from build123d.topology import Shape
 from forge_core.errors import ValidationFailed
 from forge_core.schemas import Id, Model, SimCheck
-from forge_core.units import Length, Quantity
+from forge_core.units import Length, Quantity, QuantityVec3
 from pydantic import Field, model_validator
 
+from forge_mechanical.fastening import Fastening, Snap
 from forge_mechanical.geometry import placed
+from forge_mechanical.snaps import (
+    RIM,
+    SnapMaterial,
+    allowed_strain,
+    nose_length,
+    shortest_arm,
+)
 
 ROOM = 0.3  # mm that has to stay free around everything inside; prints and boards are never exact
 MARGIN = 0.5  # mm that an opening is wider than its part, on every side
@@ -23,6 +33,9 @@ EAR = 4.0  # mm, radius of the screw posts at the corners
 REACH = 30.0  # mm outside the case that a plug or finger needs free
 TOUCH = 0.05  # mm
 BASE, LID = "case-base", "case-lid"
+LID_SNAPS = "case-lid-snaps"  # id of the joint that holds a lid with hooks
+HOOK_WIDTH, HOOK_THICKNESS = 8.0, 1.2  # mm
+HOLD = 0.3  # mm that a nose still reaches into the wall when the lid slides away from it
 
 Side = Literal["left", "right", "front", "back", "top", "inside"]
 Mm = Length
@@ -90,6 +103,11 @@ class CaseContents(Model):
 
 
 class CaseStyle(Model):
+    closing: Literal["screws", "snaps"] = Field(
+        default="screws",
+        description="How the lid is held: with screws in the corners, or with hooks that snap into slots in "
+        "the walls. The user's choice",
+    )
     wall: Mm = Quantity(value=2.4, unit="mm")
     clearance: Mm = Field(
         default=Quantity(value=1, unit="mm"), description="Between the boards and the walls"
@@ -102,6 +120,10 @@ class CaseStyle(Model):
     )
     lid_screw_hole: Mm = Field(default=Quantity(value=2.5, unit="mm"), description="Hole in the corner posts")
     lid_clearance_hole: Mm = Field(default=Quantity(value=3.4, unit="mm"), description="Hole in the lid")
+    lid_opened_often: bool = Field(
+        default=True,
+        description="For snaps. False if the lid is opened a few times only: hooks can be shorter",
+    )
 
 
 class CasePlan(Model):
@@ -110,6 +132,7 @@ class CasePlan(Model):
     scripts: dict[Id, str]
     positions: dict[Id, list[float]]
     outside_size: list[float]
+    lid_joint: Fastening | None = Field(default=None, description="The hooks of a lid that snaps on")
 
 
 def _item_box(b: CaseBoard, i: BoardItem) -> list[float]:
@@ -119,8 +142,62 @@ def _item_box(b: CaseBoard, i: BoardItem) -> list[float]:
     return [x - dx, y - dy, z, x + dx, y + dy, z + _mm(i.height)]
 
 
-def plan_case(contents: CaseContents, style: CaseStyle) -> CasePlan:
-    """Lay out a case around the boards. Raises if something can't work, and says what to change."""
+class _Hooks:
+    """Hooks for the lid of a case: their size in mm, and where they go."""
+
+    def __init__(self, material: SnapMaterial | None, opened_often: bool, clearance: float) -> None:
+        self.material, self.often = material, opened_often
+        self.t = max(HOOK_THICKNESS, material.min_wall or 0 if material else 0)
+        self.gap = max(clearance, 0.2)
+        self.catch = round(self.gap + HOLD, 2)
+        # From the wall to the boards: the gap, the arm, and the room to bend or the rounded corner.
+        self.room = self.gap + self.t + max(self.catch + ROOM, self.t / 2 + MARGIN + 0.3)
+        self.half = HOOK_WIDTH / 2 + self.gap + RIM  # of the wall that a hook needs
+
+    def length(self, inside: float) -> float:
+        """The best arm for a case this high inside: long enough to be printed standing up, if that fits."""
+        most = math.floor((inside - nose_length(self.catch, self.gap) - self.gap - 0.2) * 10 + 1e-6) / 10
+        flat = allowed_strain(self.material, self.often)
+        standing = allowed_strain(self.material, self.often, standing=True)
+        if flat is None or standing is None:
+            least, best = 5 * self.t, 10 * self.t
+        else:
+            least, best = (shortest_arm(self.t, self.catch, v) for v in (flat, standing))
+        least, best = math.ceil(least * 10) / 10, math.ceil(best * 10) / 10
+        if most < least:
+            name = self.material.name if self.material else "This material"
+            hint = (
+                " If the lid is opened a few times only, set lid_opened_often to false." if self.often else ""
+            )
+            raise ValidationFailed(
+                f"the case is too low for a lid with hooks: {name} needs arms of {least:.1f} mm, and only "
+                f"{max(most, 0):.1f} mm fit. Raise the standoff by {least - most:.1f} mm, use a tougher "
+                f"material, or close the lid with screws.{hint}"
+            )
+        return min(best, most)
+
+    def places(self, low: float, high: float, blocked: list[tuple[float, float]]) -> list[float]:
+        """Where hooks fit along one wall: two if it's long, away from its corners and openings."""
+        free = [
+            float(v)
+            for v in np.arange(low + self.half + 0.2, high - self.half - 0.2 + 1e-6, 0.5)
+            if all(v + self.half < a or v - self.half > b for a, b in blocked)
+        ]
+        if not free:
+            return []
+        length = high - low
+        wanted = [low + length / 4, high - length / 4] if length > 60 else [(low + high) / 2]
+        found = [min(free, key=lambda v: abs(v - at)) for at in wanted]
+        if len(found) == 2 and found[1] - found[0] < 2 * self.half + 1:
+            found = found[:1]
+        return found
+
+
+def plan_case(
+    contents: CaseContents, style: CaseStyle, material: SnapMaterial | None = None, clearance: float = 0.5
+) -> CasePlan:
+    """Lay out a case around the boards. Raises if something can't work, and says what to change.
+    `material` and `clearance` (mm) are of the print, for a lid with hooks."""
     wall, room, stand = _mm(style.wall), _mm(style.clearance), _mm(style.standoff)
     if wall < 0.8 or room < ROOM or stand < 1:
         raise ValidationFailed(f"wall must be at least 0.8 mm, clearance {ROOM} mm and standoff 1 mm")
@@ -138,17 +215,32 @@ def plan_case(contents: CaseContents, style: CaseStyle) -> CasePlan:
             if i.opening != "top"
         ]
         top = max([top, _mm(b.thickness), *tall])
-    inner = [low[0] - room, low[1] - room, high[0] + room, high[1] + room]
+    hooks = _Hooks(material, style.lid_opened_often, clearance) if style.closing == "snaps" else None
+    side_hooks: dict[Side, list[float]] = {}
+    rooms = [room, room]
+    if hooks:
+        for b in contents.boards:  # standoffs can stick out below a board, and hooks have to pass them
+            for h in b.holes:
+                for n, v in enumerate((_mm(b.x) + _mm(h.x), _mm(b.y) + _mm(h.y))):
+                    radius = max(5.0, _mm(style.board_screw_hole) + 3) / 2
+                    low[n], high[n] = min(low[n], v - radius), max(high[n], v + radius)
+        side_hooks = _hooked_sides(contents, hooks, low, high, room)
+        rooms[0 if "left" in side_hooks else 1] = max(room, hooks.room)
+    inner = [low[0] - rooms[0], low[1] - rooms[1], high[0] + rooms[0], high[1] + rooms[1]]
     board_z = wall + stand
     ceiling = board_z + top + room
     outer = [inner[0] - wall, inner[1] - wall, inner[2] + wall, inner[3] + wall]
-    if outer[3] - outer[1] < 4 * EAR:
+    if not hooks and outer[3] - outer[1] < 4 * EAR:
         raise ValidationFailed("the case is too narrow for its corner screws; add clearance")
-    ears = [
-        (x, y)
-        for x in (outer[0] - EAR + wall / 2, outer[2] + EAR - wall / 2)
-        for y in (outer[1] + EAR, outer[3] - EAR)
-    ]
+    ears = (
+        []
+        if hooks
+        else [
+            (x, y)
+            for x in (outer[0] - EAR + wall / 2, outer[2] + EAR - wall / 2)
+            for y in (outer[1] + EAR, outer[3] - EAR)
+        ]
+    )
     cuts, lid_cuts, posts = [], [], []
     for b in contents.boards:
         bx, by = _mm(b.x), _mm(b.y)
@@ -195,32 +287,49 @@ def plan_case(contents: CaseContents, style: CaseStyle) -> CasePlan:
         f"INNER = {rounded([inner])[0]}\nEARS = {rounded(ears)}\n"
         f"CUTS = {rounded(cuts)}\nLID_CUTS = {rounded(lid_cuts)}\nPOSTS = {rounded(posts)}\n"
     )
-    pilot = _mm(style.lid_screw_hole)
+    # Only what the case really has can be changed later in the 3D tab.
+    more_base = "" if hooks else f", ear={EAR}, screw_hole={_mm(style.lid_screw_hole)}"
+    more_lid = "" if hooks else f", ear={EAR}, screw_hole={_mm(style.lid_clearance_hole)}"
+    base_posts = (
+        ""
+        if hooks
+        else """    for x, y in EARS:
+        body += post(x, y, 2 * ear, 0, height)
+"""
+    )
+    base_holes = (
+        ""
+        if hooks
+        else """    for x, y in EARS:
+        body -= post(x, y, screw_hole, max(wall, height - 12), height + 1)
+"""
+    )
+    lid_posts = (
+        ""
+        if hooks
+        else """    for x, y in EARS:
+        body += post(x, y, 2 * ear, 0, wall)
+        body -= post(x, y, screw_hole, -1, wall + 1)
+"""
+    )
     base = f"""{_HELPERS}{layout}
-def build(wall={wall}, height={ceiling:.4f}, standoff={stand}, ear={EAR}, screw_hole={pilot}):
+def build(wall={wall}, height={ceiling:.4f}, standoff={stand}{more_base}):
     x0, y0, x1, y1 = INNER
     body = block([x0 - wall, y0 - wall, 0, x1 + wall, y1 + wall, height])
-    for x, y in EARS:
-        body += post(x, y, 2 * ear, 0, height)
-    body -= block([x0, y0, wall, x1, y1, height + 1])
+{base_posts}    body -= block([x0, y0, wall, x1, y1, height + 1])
     for x, y, hole in POSTS:
         body += post(x, y, max(5.0, hole + 3), wall - 0.1, wall + standoff)
         if hole:
             body -= post(x, y, hole, wall, wall + standoff + 1)
     for cut in CUTS:
         body -= block(cut)
-    for x, y in EARS:
-        body -= post(x, y, screw_hole, max(wall, height - 12), height + 1)
-    return body
+{base_holes}    return body
 """
     lid = f"""{_HELPERS}{layout}
-def build(wall={wall}, ear={EAR}, screw_hole={_mm(style.lid_clearance_hole)}):
+def build(wall={wall}{more_lid}):
     x0, y0, x1, y1 = INNER
     body = block([x0 - wall, y0 - wall, 0, x1 + wall, y1 + wall, wall])
-    for x, y in EARS:
-        body += post(x, y, 2 * ear, 0, wall)
-        body -= post(x, y, screw_hole, -1, wall + 1)
-    for cut in LID_CUTS:
+{lid_posts}    for cut in LID_CUTS:
         body -= block(cut)
     return body
 """
@@ -251,8 +360,67 @@ def build(hole={_mm(style.board_screw_hole) + 0.4}):
     return body
 """
         positions[b.id] = [_mm(b.x), _mm(b.y), board_z]
-    size = [outer[2] - outer[0] + 4 * EAR - 2 * (wall / 2), outer[3] - outer[1], ceiling + wall]
-    return CasePlan(scripts=scripts, positions=positions, outside_size=[round(v, 3) for v in size])
+    ear_room = 0 if hooks else 4 * EAR - wall
+    size = [outer[2] - outer[0] + ear_room, outer[3] - outer[1], ceiling + wall]
+    joint = _lid_joint(hooks, side_hooks, inner, wall, ceiling) if hooks else None
+    return CasePlan(
+        scripts=scripts, positions=positions, outside_size=[round(v, 3) for v in size], lid_joint=joint
+    )
+
+
+def _hooked_sides(
+    contents: CaseContents, hooks: _Hooks, low: list[float], high: list[float], room: float
+) -> dict[Side, list[float]]:
+    """Two opposite walls with room for hooks, and where along each. More hooks first, then long walls."""
+    options: list[tuple[int, float, dict[Side, list[float]]]] = []
+    pairs: tuple[tuple[Side, Side], ...] = (("left", "right"), ("front", "back"))
+    for across, pair in enumerate(pairs):
+        n = 1 - across  # the direction along these walls
+        found: dict[Side, list[float]] = {}
+        for side in pair:
+            blocked = []
+            for b in contents.boards:
+                for i in b.items:
+                    if i.opening == side:
+                        box, at = _item_box(b, i), _mm((b.x, b.y)[n])
+                        blocked.append((at + box[n] - MARGIN, at + box[n + 3] + MARGIN))
+            found[side] = hooks.places(low[n] - room, high[n] + room, blocked)
+        if all(found.values()):
+            options.append((sum(map(len, found.values())), high[n] - low[n], found))
+    if not options:
+        raise ValidationFailed(
+            f"no two opposite walls have {2 * hooks.half:.0f} mm free for a hook beside the openings and "
+            "corners; move an opening to another side, add clearance, or close the lid with screws"
+        )
+    return max(options, key=lambda o: (o[0], o[1]))[2]
+
+
+def _lid_joint(
+    hooks: _Hooks, sides: dict[Side, list[float]], inner: list[float], wall: float, ceiling: float
+) -> Fastening:
+    length = hooks.length(ceiling - wall)
+    ways: dict[Side, list[float]] = {
+        "left": [-1, 0, 0], "right": [1, 0, 0], "front": [0, -1, 0], "back": [0, 1, 0]
+    }  # fmt: skip
+    points, toward = [], []
+    for side, places in sides.items():
+        n = 0 if side in ("left", "right") else 1
+        way = ways[side]
+        for along in places:
+            at = [0.0, 0.0, ceiling]
+            at[n] = (inner[n] if way[n] < 0 else inner[n + 2]) - way[n] * (hooks.gap + hooks.t / 2)
+            at[1 - n] = along
+            points.append(QuantityVec3(value=[round(v, 4) + 0.0 for v in at], unit="mm"))
+            toward.append(way)
+
+    def mm(value: float) -> Quantity:
+        return Quantity(value=round(value, 4), unit="mm")
+
+    snap = Snap(
+        toward=toward, arm_length=mm(length), arm_thickness=mm(hooks.t), width=mm(HOOK_WIDTH),
+        catch=mm(hooks.catch), clearance=mm(hooks.gap), opened_often=hooks.often,
+    )  # fmt: skip
+    return Fastening(id=LID_SNAPS, method="snap_fit", instances=[LID, BASE], points=points, snap=snap)
 
 
 _HELPERS = """from build123d import Align, Box, Cylinder, Pos

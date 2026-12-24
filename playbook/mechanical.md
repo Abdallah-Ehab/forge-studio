@@ -52,7 +52,10 @@ In a `case` project:
    such as a wall supply, goes in `outside` with the reason.
 3. **Check** with `case_check`, and with `assembly_check_interference`. If a check fails, change the contents or the style and build
    again. You may also change the parts with `cad_update_part`; `case_check` looks at the shapes as they are.
-4. **Ask which screws the user has**, and set the hole sizes for them. The default holes are starting points for screws that cut into
+4. **Ask how the lid should be held**, with `closing` in the `style`: `screws`, or `snaps` for hooks on the lid. Hooks need a case that is
+   high enough inside and two opposite walls with room between the openings; `case_create` says what is missing. Tell the user what its
+   notes say about them, and also run `fasten_check`.
+5. **Ask which screws the user has**, and set the hole sizes for them. The default holes are starting points for screws that cut into
    plastic: about 2.5 mm for M3 in the posts, 2 mm for M2.5 under the boards.
 
 Size limits for the case are requirements tagged `geometry`; prove them with `cad_check_requirements`.
@@ -81,14 +84,37 @@ The user chooses how parts are joined, because it depends on what they have at h
 | Screw and nut | strong, cheap | both sides must be reachable |
 | Blind rivet | quick, flat | permanent; needs a rivet tool |
 | Glue | no hardware | permanent; Forge can only check that the parts touch |
+| Snap-fit | no hardware, no tools, opens by hand | needs a flat wall and room behind it; hooks can break, above all if printed standing up |
 
 1. Place the parts in the assembly so that they touch.
 2. `fasten_parts`: name the parts from the head to the tip, and a point on the first part for every fastener. It cuts the holes and
    places the hardware. If it refuses, it says why, and which length fits. For inserts and rivets, ask for the numbers on the package.
+   For a snap-fit, see below.
 3. Don't draw the same holes in your own scripts, except pilot holes that are smaller or equal.
 4. After the last change to the parts, run `fasten_check`. G4 needs it when there are joints.
 
-Forge doesn't check how strong a joint is, and it can't design snap-fits yet. Say so if the user wants them.
+Forge doesn't check how strong a joint is. Say so.
+
+### Snap-fits
+
+Hooks grow from the first part, and their noses snap into slots through a wall of the second. To open the joint, press the noses back
+through the slots. Use `fasten_parts` with the method "snap_fit":
+
+- Name two parts: the one with the hooks, such as the lid, then the one with the wall. They have to lie on each other.
+- `points`: for each hook, a point on the face that it grows from, near the wall. Forge measures where the wall is.
+- `direction`: from the root of the hook to its nose. `toward`: from the hook to its wall, one per point. Put hooks on two opposite
+  sides, away from corners.
+- Good first sizes in PLA: `arm_thickness` 1.2 mm, `catch` 0.8 mm, `arm_length` 12 mm or more. If it refuses, it says which length works.
+  A longer or thinner arm, or a smaller catch, stretches less. The nose must reach further than the `clearance`.
+- Set `opened_often` to false only if the user closes the joint once or a few times. The hooks may then stretch further.
+- Choose the print material with the user first (`print_choose_profiles`). How far it may stretch comes from there. If Forge doesn't know
+  that number, the result says so under not checked, and nobody has checked that the hooks survive.
+
+Forge doesn't check the holding force. Tell the user everything that the result lists as not checked. It also says whether the hooks stand up in the suggested print
+position. Standing hooks are weak, because their layers pull apart. Advise a test piece with one hook and one slot.
+
+Hooks and slots follow when you change or move the parts, as long as these still lie on each other. Then run `fasten_check` again, also
+after another print material was chosen.
 
 ## Rules of thumb for 3D-printed parts
 

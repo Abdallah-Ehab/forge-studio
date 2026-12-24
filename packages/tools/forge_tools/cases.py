@@ -25,7 +25,14 @@ from forge_mechanical.geometry import placed
 from forge_parts import get_part
 from pydantic import Field
 
-from forge_tools.fastenings import FastenRemoveIn, fasten_remove, load_fastenings
+from forge_tools.fastenings import (
+    FastenRemoveIn,
+    fasten_parts,
+    fasten_remove,
+    load_fastenings,
+    print_material,
+    snap_numbers,
+)
 from forge_tools.mechanical import (
     CreatePartIn,
     UpdatePartIn,
@@ -107,16 +114,24 @@ class CaseCreateOut(Model):
     long_running=True,
 )
 def case_create(ctx: ToolContext, inp: CaseCreateIn) -> CaseCreateOut:
-    """Build a printed box with a flat screwed lid around the given boards, and place everything in the
-    assembly: standoffs under the mounting holes, and an opening for every item that isn't `inside`. Calling
-    it again replaces the case and its boards. Take dimensions from a drawing that you have read, or ask the
-    user to measure them; never guess. Every connector, switch, knob and LED of the circuit has to be in an
-    item's refs, or in `outside`. It doesn't prove that the case fits: case_check does."""
+    """Build a printed box with a flat lid around the given boards, and place everything in the assembly:
+    standoffs under the mounting holes, and an opening for every item that isn't `inside`. The user chooses
+    in `style.closing` how the lid is held: `screws`, or `snaps`, which adds hooks to the lid and slots to
+    the walls as a joint made with fasten_parts, so check it with fasten_check too. Calling it again
+    replaces the case and its boards. Take dimensions from a drawing that you have read, or ask the user to
+    measure them; never guess. Every connector, switch, knob and LED of the circuit has to be in an item's
+    refs, or in `outside`. It doesn't prove that the case fits: case_check does."""
     store = ctx.project
     problems, remarks = listing_problems(store, inp.contents)
     if problems:
         raise ValidationFailed("the contents don't match the circuit", {"problems": problems})
-    plan = plan_case(inp.contents, inp.style)
+    printed_in = print_material(store.load_print_plan(), LID, inp.material)
+    plan = plan_case(
+        inp.contents,
+        inp.style,
+        snap_numbers(printed_in) if printed_in else None,
+        printed_in.clearance.m_as("mm") if printed_in else 0.5,
+    )
     before = load_contents(store)
     names = {b.id: b.id.replace("-", " ").capitalize() for b in inp.contents.boards} | {
         BASE: "Case",
@@ -159,6 +174,20 @@ def case_create(ctx: ToolContext, inp: CaseCreateIn) -> CaseCreateOut:
         assembly.joints = [j for j in assembly.joints if {x for x in (j.parent, j.child) if x} <= left]
     ctx.emit("assembly.changed", store.load_assembly())
     write_text_atomic(store.artifact_path(*CONTENTS_FILE), inp.contents.model_dump_json(indent=2) + "\n")
+    if plan.lid_joint:
+        try:
+            joined = fasten_parts(ctx, plan.lid_joint)
+        except ValidationFailed as exc:
+            problems = exc.details.get("problems") or [exc.message]
+            raise ValidationFailed(
+                "the case is built, but its lid can't get hooks; change the contents or the style and call "
+                "case_create again, or close the lid with screws",
+                {"problems": problems},
+            ) from exc
+        held = (
+            f"The lid is held by {len(plan.lid_joint.points)} hooks. To open it, press the noses in through "
+        )
+        remarks += [held + "the slots in the walls.", *(f"Not checked: {t}" for t in joined.not_checked)]
     x, y, z = plan.outside_size
     if undone:
         remarks.append(f"The joints {', '.join(undone)} were removed with the old case; make them again.")
@@ -224,6 +253,11 @@ def case_check(ctx: ToolContext, inp: CaseCheckIn) -> CaseCheckOut:
             *(f"{b.id} is held by {b.held_by}." for b in contents.boards if b.held_by),
             *remarks,
             "Not checked: heat, strength, water, dust, and room for cables inside.",
+            *(
+                f"The hooks of {f.id} are checked by fasten_check, not here."
+                for f in load_fastenings(store)
+                if f.method == "snap_fit" and LID in f.instances
+            ),
         ]
     return CaseCheckOut(run=run, failed=[f"{c.name}: {c.message}" for c in run.checks if not c.passed])
 

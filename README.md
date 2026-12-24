@@ -125,12 +125,17 @@ and stronger models make better designs.
 you approve it. The project then has two approvals instead of four, and no 3D tabs.
 
 **A circuit in a case.** Forge builds a printed box with a lid around your boards, and checks that everything fits, that you can reach
-every connector, switch and knob, and that the lid closes. It needs the real dimensions of your boards, so the agent may ask you to
+every connector, switch and knob, and that the lid closes. The lid is held by screws, or by hooks that
+snap into slots in the walls. It needs the real dimensions of your boards, so the agent may ask you to
 measure them. Heat and strength aren't checked, and Forge can't design a circuit board.
 
 **Only 3D parts**, such as a watch, a bracket or something you turn by hand. There is no circuit and no motor, so Forge measures the 3D
 model instead: sizes, holes, gaps and mass, and whether parts overlap when you move them. The card lists the requirements that
 Forge can't check, such as water resistance or strength.
+
+**Joining parts.** You choose how: screws, screws with inserts or nuts, rivets, glue, or snap-fits. For a snap-fit, Forge makes the hooks
+and slots, and refuses hooks that would bend too far for your material. It can't tell you how much force they hold, and hooks that are
+printed standing up break easily, so print one as a test first.
 
 To change the kind of project later, reopen **Concept** at the top.
 

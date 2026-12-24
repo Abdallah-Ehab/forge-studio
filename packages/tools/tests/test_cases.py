@@ -186,3 +186,46 @@ def test_an_opening_at_a_corner_screw_is_explained() -> None:
     contents["boards"][0]["items"][0]["y"] = mm(-15)
     with pytest.raises(ValidationFailed, match="too close to a corner screw"):
         plan_case(CaseContents.model_validate(contents), CaseStyle())
+
+
+def test_a_lid_that_snaps_on(store: ProjectStore, call: Call, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FORGE_CONFIG_DIR", str(store.root.parent.parent / "config"))
+    start(store, call)
+    snaps = {"closing": "snaps"}
+    with pytest.raises(ValidationFailed, match=r"too low .* Raise the standoff by 0.2 mm"):
+        call("case_create", contents=CONTENTS, style=snaps)
+    assert store.list_parts() == []
+
+    made = call("case_create", contents=CONTENTS, style={**snaps, "standoff": mm(9)})
+    notes = " ".join(made["notes"])
+    assert "4 hooks" in notes and "which is less" in notes  # long enough to be printed standing up
+    assert call("case_check")["failed"] == [] and call("fasten_check")["failed"] == []
+    assert call("assembly_check_interference")["report"]["ok"]
+    for n in ("case-base", "case-lid"):
+        box = store.load_part(n).bounding_box
+        assert box is not None
+        size = [round(b - a, 3) for a, b in zip(box.min.value, box.max.value, strict=True)]
+        assert size[:2] == made["outside_size"]["value"][:2]
+        assert "ear" not in store.load_part(n).parameters
+    assert "case_check" in problems(call)
+
+    call("case_create", contents=CONTENTS)  # back to screws
+    assert store.load_part("case-lid").snaps == [] and call("case_check")["failed"] == []
+
+
+def test_hooks_keep_away_from_openings() -> None:
+    contents = copy.deepcopy(CONTENTS)
+    style = CaseStyle(closing="snaps")
+    plan = plan_case(CaseContents.model_validate(contents), style)
+    assert plan.lid_joint is not None and plan.lid_joint.snap is not None
+    front = [
+        p.value[0]
+        for p, way in zip(plan.lid_joint.points, plan.lid_joint.snap.toward, strict=True)
+        if way[1] == -1
+    ]
+    assert front and all(abs(x) > 3 + 4 for x in front)  # SW1 is 6 mm wide, in the middle
+    for x, side in ((0, "front"), (0, "left")):
+        wide = item("X", x, 0, (58, 38, 5), side)
+        contents["boards"][0]["items"].append(wide)
+    with pytest.raises(ValidationFailed, match="no two opposite walls"):
+        plan_case(CaseContents.model_validate(contents), style)
