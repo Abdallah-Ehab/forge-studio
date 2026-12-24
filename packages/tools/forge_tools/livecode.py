@@ -365,6 +365,8 @@ class Session(threading.Thread):
     def _lights(self) -> list[Shot]:
         """What parts show by their current alone, if that has changed."""
         last = self.recent[-_LIGHT_SAMPLES:]
+        if not len(last):
+            return []
         channels = {name: last[:, n] for n, name in enumerate(self.live.channels)}
         dark: Shot = ("", 0.0, 0.0, "", {})
         shots = look_at(self.circuit, {name: float(v.mean()) for name, v in channels.items()}, self.t)
