@@ -568,6 +568,8 @@ parts:
   dht11-module-generic: {use: [header], wires: [DATA, VCC, GND], notes: &order ["Makers put these pins in different orders. Compare the names on the board with those on your module."]}
   dht22-am2302: {use: [header], wires: [VCC, DATA, NC, GND]}
   pir-hc-sr501: {use: [header], wires: [VCC, OUT, GND], notes: *order}
+  mosfet-module-irf520: {wires: [SIG, VCC, GND, VIN, V+, V-], notes: ["The first three go to the module's pins, the others to its screw terminals, where GND is a second time."]}
+  water-pump-mini-3-6v: {wires: *dc}
   soil-moisture-v1.2: {use: [header], wires: [GND, VCC, AOUT], notes: *order}
   tcrt5000-module: {use: [header], wires: [AO, DO, GND, VCC], notes: *order}
   joystick-ky-023: {use: [header], wires: [GND, +5V, VRX, VRY, SW], notes: *order}
@@ -631,6 +633,7 @@ breadboard:
     pir-hc-sr501: It has to look into the room, and its pins are below it. Connect it with wires that have a socket at one end.
     l298n-module: It has screw terminals and a heat sink. Connect its small pins with wires that have a socket at one end.
     l9110s-module: It has screw terminals for the motors. Connect its small pins with wires that have a socket at one end.
+    mosfet-module-irf520: It has screw terminals for the load. Connect its small pins with wires that have a socket at one end.
     soil-moisture-v1.2: It goes into the soil, and has a small plug with three wires. Connect it with those.
     tcrt5000-module: It has to look at the floor from a few millimetres. Connect it with wires that have a socket at one end.
     joystick-ky-023: Its pins usually point sideways, and you push its stick. Connect it with wires that have a socket at one end.

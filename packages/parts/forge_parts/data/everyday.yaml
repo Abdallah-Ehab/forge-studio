@@ -591,6 +591,68 @@
     - "Some boards have GND and VCC the other way round. The names are under the white cap."
     - "Unverified: the output resistance is a guess."
     - "Assumed: jumper at H, so new movement makes it stay on. The pause of 2.5 s after switching off isn't imitated."
+- id: mosfet-module-irf520
+  category: switch
+  name: MOSFET module (IRF520)
+  description: Small red board that lets a pin of an Arduino switch a pump, a motor or an LED strip with up to 24 V. The load is on while SIG is high.
+  params:
+    supply_voltage_max: !q 24 V
+    max_current: !q 5 A
+    input_resistance: !q 1 kohm
+    gate_threshold: !q 4 V
+    transconductance_k: !q 0.77 A/V^2
+    channel_resistance: !q 53 mohm
+    capacitance_gs: !q 326 pF
+    capacitance_gd: !q 34 pF
+    capacitance_ds: !q 116 pF
+    max_voltage: !q 100 V
+  pins: [SIG input, VCC passive, GND ground, VIN power_in, V+ passive, V- passive]
+  spice:
+    kind: behavioral
+    name: forge_mosfet_module
+    path: spice/forge_models.lib
+    pin_order: [SIG, GND, VIN, V+, V-]
+    params: {RG: $input_resistance, VTO: $gate_threshold, K: $transconductance_k, RS: $channel_resistance, CGS: $capacitance_gs,
+             CGD: $capacitance_gd, CDS: $capacitance_ds, BV: $max_voltage}
+  verification: unverified
+  datasheet_url: https://www.vishay.com/docs/91017/irf520.pdf
+  source_urls:
+    - https://protosupplies.com/product/irf520-n-ch-mosfet-module/
+    - https://shillehtek.com/blogs/shillehtek-product-manuals/irf520-mosfet-driver-module-arduino-raspberry-pi-esp32-manual
+  notes:
+    - "VIN and GND take the supply of the load, and the load goes between V+ and V-. V+ is the same as VIN; the module switches V-. Join the grounds of both supplies."
+    - "A motor or a pump needs a diode such as the 1N4007 from V- to V+, with its ring at V+. The module has none."
+    - "The IRF520 needs 10 V at its gate to be fully on. With 5 V it gets warm above 1 A, and 3.3 V are often too little. An IRLZ44N or IRLB8721 does better."
+    - "The model is of the worst IRF520 that the data sheet allows, which lets only about 0.4 A through at 5 V. Sellers measured 3 A with theirs, so many work better than this."
+    - "Unverified: the pins, the 24 V, the 5 A and the resistor of 1 kohm are from sellers' pages. On some boards VCC feeds the lamp, on others it isn't connected; here it does nothing."
+- id: water-pump-mini-3-6v
+  category: motor
+  name: Mini water pump 3 to 6 V
+  description: Small pump that lies under water and pushes 80 to 120 litres per hour through a hose, for watering plants or a small fountain.
+  params:
+    rated_voltage: !q 6 V
+    current_3v: !q 130 mA
+    current_6v: !q 220 mA
+    flow_max: !q 120 l/hour
+    head_max: !q 110 cm
+    mass: !q 31 g
+  pins: [M1 passive, M2 passive]
+  spice:
+    kind: behavioral
+    name: forge_pump
+    path: spice/forge_models.lib
+    pin_order: [M1, M2]
+    params: {I3: $current_3v, I6: $current_6v}
+  verification: unverified
+  source_urls:
+    - https://www.electrokit.com/en/submersible-waterpump-3-6v-120l/h
+    - https://www.mouser.com/pdfDocs/Product_Overview_DFRobot_FIT0800.pdf
+  notes:
+    - "A pin of an Arduino can't drive it. Use a transistor or a MOSFET module, a diode across the pump, and a supply of its own."
+    - "It must stay under water while it runs. Keep the electronics higher than the water, or the hose can empty the tank by itself after the pump stops."
+    - "Unverified: 130 to 220 mA, 80 to 120 l/h and 40 to 110 cm are from sellers. People who measured theirs saw 150 to 170 mA at 5 V."
+    - "When it starts, it takes about 0.5 A for a moment, and more if something blocks it. Nobody publishes that value, and this model leaves it out. Choose a supply for 1 A."
+    - "Assumed: the current rises in a straight line with the voltage. The water, the start and the voltage peak when it's switched off aren't imitated."
 - id: soil-moisture-v1.2
   category: sensor
   name: Soil moisture sensor, capacitive (v1.2)

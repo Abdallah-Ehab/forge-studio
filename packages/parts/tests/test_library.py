@@ -127,6 +127,7 @@ def test_mechanical_parts_are_found_by_word() -> None:
         ("lcd", "lcd-1602-i2c"), ("gyroscope", "mpu6050-gy-521"), ("eeprom", "at24c32"),
         ("yellow motor", "tt-motor-1-48"), ("robot car wheel", "wheel-tt-65mm"),
         ("l298n", "l298n-module"), ("motor driver", "l9110s-module"),
+        ("water pump", "water-pump-mini-3-6v"), ("mosfet module", "mosfet-module-irf520"),
         ("plant", "soil-moisture-v1.2"), ("soil", "soil-moisture-v1.2"),
         ("line follower", "tcrt5000-module"),
         ("white led", "kingbright-wp7113qwc-d"),

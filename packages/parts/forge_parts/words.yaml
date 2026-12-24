@@ -26,6 +26,8 @@ thermistor-ntc-10k: temperature sensor heat thermometer ntc ky-013
 tmp36: temperature sensor heat thermometer analog
 l298n-module: motor driver bridge dc car red board robot l298
 l9110s-module: motor driver bridge dc car l9110 hg7881 robot
+mosfet-module-irf520: mosfet module switch transistor pump motor led strip driver irf520 hcmodu0083
+water-pump-mini-3-6v: water pump plant watering fountain aquarium submersible motor dc
 soil-moisture-v1.2: soil moisture sensor plant water watering garden flower wet dry humidity earth
 tcrt5000-module: line sensor follower tracking floor black white infrared reflective ir robot car ky-033
 pir-hc-sr501: motion sensor movement detector person presence infrared alarm

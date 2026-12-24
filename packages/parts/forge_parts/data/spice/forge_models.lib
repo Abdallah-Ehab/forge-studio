@@ -523,6 +523,17 @@ Bo x GN V={VH}*(0.5+0.5*tanh(200*(V(h)-0.5)))*(0.5+0.5*tanh(4*(V(VCC,GN)-3.5)))
 Ro x OUT {RO}
 Xq VCC GN forge_load IQ={IQ}
 .ends
+* Red module with an IRF520: the load sits between VP, which is VIN, and VN. RG holds the gate low.
+.subckt forge_mosfet_module SIG GN VIN VP VN RG=1k VTO=4 K=0.77 RS=53m CGS=326p CGD=34p CDS=116p BV=100
+R1 VIN VP 10m
+R2 SIG GN {RG}
+X1 SIG VN GN forge_nmos VTO={VTO} K={K} RS={RS} CGS={CGS} CGD={CGD} CDS={CDS} BV={BV}
+.ends
+* A small pump: its current is a straight line through I3 at 3 V and I6 at 6 V.
+* ngspice puts {2*I3-I6} into the formula as it stands, so it needs brackets.
+.subckt forge_pump P N I3=130m I6=220m
+B1 P N I=({2*I3-I6})*tanh(5*V(P,N))+{(I6-I3)/3}*V(P,N)
+.ends
 * Sensor whose output falls in a straight line from V0 at X=0 to V1 at X=1, but never above its supply.
 .subckt forge_falling_sensor VCC GN OUT X=0 V0=3 V1=1.5 RO=10k IQ=5m
 Vx x 0 {X}

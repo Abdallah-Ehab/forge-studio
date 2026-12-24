@@ -36,10 +36,11 @@ Find the parts with `parts_search`; everyday words such as "light sensor" or "be
 | Line sensor, TCRT5000 | `tcrt5000-module` | AO analog, DO digital, high over black | darkness of the floor in percent, threshold (its screw) |
 | Two motors, L298N | `l298n-module` | IN1 to IN4 for the direction, ENA and ENB for the speed; the motors get about 2 V less than its supply | none |
 | Two motors, L9110S | `l9110s-module` | A-IA, A-IB, B-IA, B-IB; 0.8 A per motor | none |
+| Pump or motor in one direction | `water-pump-mini-3-6v` behind a `mosfet-module-irf520` | SIG; on when HIGH. Diode 1N4007 from V- to V+ | none |
 | Relay module | `relay-module-5v-1ch` | IN; on when LOW | none |
 
 The outputs of the 74HC595 and the PCA9685 drive LEDs, transistors and servos in the circuit simulation, and in Motion sim > Live a
-servo at a PCA9685 turns its joint. The last ten are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
+servo at a PCA9685 turns its joint. The last eleven are part of the circuit simulation, so `spice_run` and the live circuit know them too. The others live beside the emulated
 Arduino. They answer only if the circuit gives them power and connects them well; the result says why if they don't. Their sensors have
 no noise, and real contacts bounce while these don't. Tell the user which numbers are ideal. The pin order of cheap modules differs
 between makers, so remind the user to compare the names.

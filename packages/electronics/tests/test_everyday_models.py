@@ -412,6 +412,31 @@ def test_a_motion_sensor_holds_its_output() -> None:
     assert at(0.65) > 3 and at(0.75) < 0.1  # 0.5 s after the last movement
 
 
+@pytest.mark.parametrize(("volts", "amps"), [(3, 0.13), (5, 0.19), (6, 0.22), (-6, -0.22)])
+def test_a_water_pump_takes_what_its_sellers_say(run: Run, volts: float, amps: float) -> None:
+    c = build(
+        {"PS1": f"{abs(volts)} V", "M1": "water-pump-mini-3-6v"},
+        {"A": f"PS1.V+ M1.{'M1' if volts > 0 else 'M2'}", "GND": f"PS1.V- M1.{'M2' if volts > 0 else 'M1'}"},
+    )
+    assert last(run(c), "I(M1)") == pytest.approx(amps, rel=0.02)
+
+
+def test_a_mosfet_module_switches_a_pump(run: Run) -> None:
+    """Fully on at 10 V, as in the data sheet of the IRF520, and with a loss at 5 V."""
+    for gate, drop in (("0 V", None), ("5 V", 0.31), ("10 V", 0.05)):
+        c = build(
+            {"PS1": "6 V", "PS2": gate, "Q1": "mosfet-module-irf520", "M1": "water-pump-mini-3-6v"},
+            {"6V": "PS1.V+ Q1.VIN", "GND": "PS1.V- PS2.V- Q1.GND", "S": "PS2.V+ Q1.SIG",
+             "P": "Q1.V+ M1.M1", "N": "Q1.V- M1.M2"},
+        )  # fmt: skip
+        waves = run(c)
+        if drop is None:
+            assert abs(last(waves, "I(M1)")) < 1e-3
+        else:
+            assert last(waves, "V(N)") == pytest.approx(drop, abs=0.06)
+            assert last(waves, "I(M1)") > 0.2
+
+
 def test_a_soil_sensor_falls_when_it_gets_wet() -> None:
     c = build(
         {"PS1": "5 V", "U1": ("soil-moisture-v1.2", {"moisture": q("0 percent")})},
