@@ -10,7 +10,8 @@ from forge_core.store import ProjectStore, Workspace
 from forge_core.units import q
 from forge_electronics.circuit import add_component, connect
 from forge_parts import all_parts
-from forge_tools.arduino import compile_sketch
+from forge_tools.arduino import compile_sketch, program_of
+from forge_tools.arduino_libraries import missing_libraries
 from forge_tools.firmware import BOARDS
 from forge_tools.registry import ToolContext, call_tool
 
@@ -176,6 +177,54 @@ def test_code_cant_read_other_files(store: ProjectStore, tmp_path: Path, where: 
     board_with(store, f'#include "{path}"\nvoid setup() {{}}\nvoid loop() {{}}\n')
     check = call(store, "firmware_check", ref="U1")["check"]
     assert "No such file" in check["problems"][0]["message"] and "SECRET" not in str(check)
+
+
+def test_the_command_for_a_missing_library(tmp_path: Path) -> None:
+    code = "#include <Wire.h>\n#include <Servo.h>\n #include <LiquidCrystal_I2C.h>\n#include <DHT.h>\n"
+    (tmp_path / "DHT" / "src").mkdir(parents=True)
+    (tmp_path / "DHT" / "src" / "DHT.h").touch()
+    found = missing_libraries("Servo.h: No such file or directory", code, tmp_path)
+    assert [m.command for m in found] == [
+        'arduino-cli lib install "Servo"', 'arduino-cli lib install "LiquidCrystal I2C"',
+    ]  # fmt: skip
+    assert (
+        "Forge doesn't download anything by itself" in found[0].help
+        and str(found[0].command) in found[0].help
+    )
+    [other] = missing_libraries("Strange.h: No such file or directory", "", tmp_path / "nowhere")
+    assert other.library is None and other.command == "arduino-cli lib search Strange"
+    [wifi] = missing_libraries("WiFi.h: No such file or directory", "", tmp_path)
+    assert wifi.command is None and "ESP32" in wifi.help
+    assert missing_libraries("expected ';' before '}'", code, tmp_path) == []
+
+
+LIBRARY = """
+#pragma once
+#include <Arduino.h>
+class Servo { public: void attach(int pin) { pinMode(pin, OUTPUT); } void write(int) {} };
+"""
+
+
+@needs_compiler
+def test_a_library_that_the_user_installs_is_found(
+    store: ProjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "sketchbook"
+    folder.mkdir()
+    monkeypatch.setenv("ARDUINO_DIRECTORIES_USER", str(folder))
+    code = "#include <Servo.h>\nServo s;\nvoid setup() { s.attach(9); s.write(90); }\nvoid loop() {}\n"
+    board_with(store, code)
+    check = call(store, "firmware_check", ref="U1")["check"]
+    assert not check["ok"] and check["problems"][0]["line"] == 1
+    assert [m["command"] for m in check["missing"]] == ['arduino-cli lib install "Servo"']
+    with pytest.raises(ValidationFailed, match='arduino-cli lib install "Servo"'):
+        program_of("U1", code, "arduino:avr:uno")
+    library = folder / "libraries" / "Servo"
+    (library / "src").mkdir(parents=True)
+    (library / "src" / "Servo.h").write_text(LIBRARY)
+    (library / "library.properties").write_text("name=Servo\nversion=1.0.0\narchitectures=avr\n")
+    check = call(store, "firmware_check", ref="U1")["check"]
+    assert check["ok"] and check["missing"] == []
 
 
 @needs_compiler

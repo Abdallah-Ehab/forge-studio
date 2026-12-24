@@ -437,9 +437,10 @@ class FirmwareCheckOut(Model):
 
 @tool(name="firmware_check", title="Check code", read_only=True, destructive=False, long_running=True)
 def firmware_check(ctx: ToolContext, inp: FirmwareCheckIn) -> FirmwareCheckOut:
-    """Compile the saved program of one microcontroller, and return its mistakes with their lines and how much
-    of the board's memory it needs. Works for Arduino Uno and Nano, if arduino-cli is installed. Code
-    that compiles can still do the wrong thing: firmware_run shows what it does."""
+    """Compile the saved program of one microcontroller, and return its mistakes with their lines and how
+    much of the board's memory it needs. If a library is missing, `missing` has the command that installs
+    it, for the user to type; Forge downloads nothing. Works for Arduino Uno and Nano, if arduino-cli is
+    installed. Code that compiles can still do the wrong thing: firmware_run shows what it does."""
     code = code_for(ctx.project, inp.ref)
     check = compile_sketch(inp.ref, code.text, code.board, lambda: ctx.cancelled)
     return FirmwareCheckOut(check=check, revision=code.revision)

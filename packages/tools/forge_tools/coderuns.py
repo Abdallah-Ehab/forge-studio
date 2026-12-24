@@ -41,7 +41,7 @@ from forge_parts import get_part
 from forge_parts.own import base_of
 from pydantic import AwareDatetime, Field, NaiveDatetime
 
-from forge_tools.arduino import build_sketch
+from forge_tools.arduino import program_of
 from forge_tools.bench import (
     Bench,
     BenchChange,
@@ -490,12 +490,7 @@ def firmware_run(ctx: ToolContext, inp: FirmwareRunIn) -> FirmwareRunOut:
     emulated = emulated_parts(parts, inp.clock)
 
     ctx.progress(0.05, "compiling")
-    check, program = build_sketch(inp.ref, code.text, code.board, lambda: ctx.cancelled)
-    if program is None:
-        raise ValidationFailed(
-            "the code has mistakes, so it can't run; firmware_check lists them",
-            {"problems": [p.model_dump() for p in check.problems]},
-        )
+    program = program_of(inp.ref, code.text, code.board, lambda: ctx.cancelled)
 
     def circuit(ran: Emulated, length: float):
         copy = bench.model_copy(deep=True)

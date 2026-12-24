@@ -20,6 +20,8 @@ from forge_core.schemas import Model
 from forge_mechanical.sandbox import bwrap_path, isolation
 from pydantic import Field
 
+from forge_tools.arduino_libraries import MissingLibrary, missing_libraries
+
 WALL_S = 90
 MEMORY = 4 * 1024**3
 MAX_OUTPUT = 32 * 1024**2
@@ -38,6 +40,10 @@ class CodeProblem(Model):
 class CodeCheck(Model):
     ok: bool = Field(description="True if the sketch compiles. That doesn't mean it does what it should")
     problems: list[CodeProblem]
+    missing: list[MissingLibrary] = Field(
+        default_factory=list,
+        description="Libraries that the user has to install. Tell them the command; never run it yourself",
+    )
     program_used: int | None = Field(default=None, description="Bytes of the board's program memory")
     program_max: int | None = None
     memory_used: int | None = Field(default=None, description="Bytes of variables that always exist")
@@ -46,13 +52,15 @@ class CodeCheck(Model):
 
 def _folders(cli: str) -> tuple[Path, Path]:
     """Where the installed boards are, and the user's sketchbook."""
+
+    def folder(name: str) -> Path:
+        # One by one: with ARDUINO_DIRECTORIES_USER set, the answer for all of them has only that one.
+        ask = [cli, "config", "get", f"directories.{name}", "--json"]
+        return Path(json.loads(subprocess.run(ask, capture_output=True, text=True, timeout=20).stdout))
+
     try:
-        done = subprocess.run(
-            [cli, "config", "get", "directories", "--json"], capture_output=True, text=True, timeout=20
-        )
-        found = json.loads(done.stdout)
-        return Path(found["data"]), Path(found["user"])
-    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+        return folder("data"), folder("user")
+    except (OSError, subprocess.TimeoutExpired, ValueError, TypeError) as exc:
         raise ValidationFailed("arduino-cli doesn't answer as expected; try a newer version") from exc
 
 
@@ -143,10 +151,24 @@ def build_sketch(
                     process.wait()
         text = answer.read_text(encoding="utf-8", errors="replace")
         check, program = _read(text, f"{name}.ino"), out / f"{name}.ino.hex"
+        for problem in check.problems:
+            check.missing += missing_libraries(problem.message, code, user / "libraries")
         # The sandbox could write here, so don't follow a link out of it.
         if not check.ok or program.is_symlink() or not program.is_file():
             return check, None
         return check, program.read_text(encoding="ascii", errors="replace")
+
+
+def program_of(name: str, code: str, board: str, cancelled: Callable[[], bool] = lambda: False) -> str:
+    """The program of a sketch, to run it. Raises ValidationFailed if it doesn't compile."""
+    check, program = build_sketch(name, code, board, cancelled)
+    if program is not None:
+        return program
+    why = " ".join(m.help for m in check.missing)
+    raise ValidationFailed(
+        why or "the code has mistakes, so it can't run; firmware_check lists them",
+        {"problems": [p.model_dump() for p in check.problems]},
+    )
 
 
 def _read(text: str, sketch: str) -> CodeCheck:

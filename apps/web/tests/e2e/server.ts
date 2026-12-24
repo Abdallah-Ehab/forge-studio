@@ -22,7 +22,7 @@ export class ForgeServer {
 
   static async create(): Promise<ForgeServer> {
     const dir = await mkdtemp(join(tmpdir(), 'forge-live-'))
-    return new ForgeServer(dir, { ...process.env, FORGE_PROJECTS_DIR: join(dir, 'projects'), FORGE_CONFIG_DIR: join(dir, 'config') })
+    return new ForgeServer(dir, { ...process.env, FORGE_PROJECTS_DIR: join(dir, 'projects'), FORGE_CONFIG_DIR: join(dir, 'config'), ARDUINO_DIRECTORIES_USER: join(dir, 'sketchbook') })
   }
   async start(): Promise<void> {
     // `forge serve` always serves apps/web/dist, so another build folder needs the launcher. So does a scripted agent.

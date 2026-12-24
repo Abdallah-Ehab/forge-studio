@@ -10,9 +10,11 @@ export interface BoardCode {
 }
 
 export interface CodeProblem { severity: 'error' | 'warning'; message: string; line: number | null; column: number | null; file: string | null }
+/** A library that the user has to install first. `help` says it in words, with the command in it. */
+export interface MissingLibrary { header: string; library: string | null; command: string | null; help: string }
 /** What `firmware_check` found. */
 export interface CodeCheck {
-  ok: boolean; problems: CodeProblem[]
+  ok: boolean; problems: CodeProblem[]; missing: MissingLibrary[]
   program_used: number | null; program_max: number | null; memory_used: number | null; memory_max: number | null
 }
 

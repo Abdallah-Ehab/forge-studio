@@ -4,7 +4,7 @@ import { CodeRunner } from '@/components/CodeRunner'
 import { Divider, usePaneSize } from '@/components/Panes'
 import { Empty, Icon, Segmented } from '@/components/ui'
 import { errorText } from '@/lib/api'
-import { CodeFile, type BoardCode, type CodeCheck, type CodeProblem } from '@/lib/code'
+import { CodeFile, type BoardCode, type CodeCheck, type CodeProblem, type MissingLibrary } from '@/lib/code'
 import { useUi } from '@/state/ui'
 import { api, useStudio } from '@/state/studio'
 
@@ -169,6 +169,7 @@ function Result({ check, goTo }: { check: CodeCheck; goTo: (p: CodeProblem) => v
       {check.ok && check.program_used !== null && check.program_max && check.memory_used !== null && check.memory_max && (
         <p className="mt-0.5 text-soft">It fills {share(check.program_used, check.program_max)} of the board’s program memory and {share(check.memory_used, check.memory_max)} of its working memory.</p>
       )}
+      <Missing found={check.missing} />
       <ul className="mt-1 grid gap-0.5">
         {check.problems.map((p, i) => (
           <li key={i} className="flex gap-2">
@@ -179,6 +180,29 @@ function Result({ check, goTo }: { check: CodeCheck; goTo: (p: CodeProblem) => v
         ))}
       </ul>
     </section>
+  )
+}
+
+/** Libraries that aren't installed yet, with one command for all of them. */
+function Missing({ found }: { found: MissingLibrary[] }) {
+  const [copied, setCopied] = useState(false)
+  const names = found.flatMap((m) => m.library ?? [])
+  const command = `arduino-cli lib install ${names.map((n) => `"${n}"`).join(' ')}`
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(command); setCopied(true) } catch { setCopied(false) }
+  }
+  return (
+    <>
+      {names.length > 0 && (
+        <div data-testid="missing-libraries" className="mt-1.5 rounded border border-edge2 bg-raised px-2.5 py-2">
+          <p>This code needs {names.length === 1 ? 'a library that isn’t' : `${names.length} libraries that aren’t`} on this computer: <b className="font-semibold">{names.join(', ')}</b>.
+            {' '}Forge doesn’t download anything by itself. Type this in a terminal, once, and then check the code again:</p>
+          <p className="mt-1.5 flex flex-wrap items-center gap-2"><code className="min-w-0 font-code break-words text-beam select-all">{command}</code>
+            <button className="btn" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</button></p>
+        </div>
+      )}
+      {found.filter((m) => m.library === null).map((m) => <p key={m.header} className="mt-1 text-soft">{m.help}</p>)}
+    </>
   )
 }
 

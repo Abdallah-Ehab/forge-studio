@@ -30,7 +30,7 @@ from forge_electronics.sketch import runnable
 from forge_parts import get_part
 from pydantic import AwareDatetime, Field, NaiveDatetime
 
-from forge_tools.arduino import build_sketch
+from forge_tools.arduino import program_of
 from forge_tools.bench import Bench, BenchChange, current_bench, describe_check, remember_controls
 from forge_tools.busparts import BusPart, Display, Picture, Shot, describe, look_at, seen, shown, strangers
 from forge_tools.coderuns import (
@@ -89,12 +89,7 @@ def program_for(ctx: ToolContext, bench: Bench, ref: Ref, clock: Any = None) -> 
     parts = [p for p in every if p.problem is None]
     quiet = quiet_pins(bench.circuit, ref, numbers, parts) & board.nets.keys()
     ctx.progress(0.2, "compiling", record=False)
-    check, program = build_sketch(ref, code.text, code.board, lambda: ctx.cancelled)
-    if program is None:
-        raise ValidationFailed(
-            "the code has mistakes, so it can't run; firmware_check lists them",
-            {"problems": [p.model_dump() for p in check.problems]},
-        )
+    program = program_of(ref, code.text, code.board, lambda: ctx.cancelled)
     return Program(board, program, every, parts, quiet, numbers, clock)
 
 

@@ -309,7 +309,8 @@ start Forge. To back up a project, copy its folder.
 - **Code runs only for the Arduino Uno and Nano**, up to 20 seconds at a time. You can send text to Serial, and about twenty kinds of
   modules answer the code: displays with dots, digits or letters, colour LEDs, buzzers, a keypad, a remote control, and sensors for distance,
   temperature, humidity, light, motion and more. They are imitated by their datasheets, without noise and without contacts that bounce.
-  Forge never downloads Arduino libraries; its playbook has code for each module that needs none.
+  Forge never downloads Arduino libraries. If your code needs one, Forge tells you the command that installs it, and its playbook has code
+  for each module that needs none.
 - **Not every kind of project works yet.** See [Smaller projects](#smaller-projects).
 - **Forge only listens on your own computer.** The gates stop an agent's mistakes and shortcuts. An agent that can also run
   shell commands on your computer could go around them, so review the commands it asks to run.
