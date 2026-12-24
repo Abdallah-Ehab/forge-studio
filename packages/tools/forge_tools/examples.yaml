@@ -847,7 +847,7 @@
   tips:
     - Press Start in the Motion sim tab, and then SW1. The car drives until something is near, backs off and turns until the way is free.
     - Drag a box in front of it while it drives. Put it back at the start brings the car home again.
-    - Change TOO_NEAR in the Code tab to 5. Now it sees the walls too late and bumps into them.
+    - Change TOO_NEAR in the Code tab to 1. The sensor can't measure less than 2 cm, so the car never notices the box and bumps into it.
     - One battery is for the motors and one for the Arduino. Their minus sides are connected, or the signals wouldn't work.
     - The wheels slip a little at each start, because the motors get their full power at once. analogWrite can start them softly.
     - If a wheel of your real car turns the wrong way, swap the two wires of its motor.

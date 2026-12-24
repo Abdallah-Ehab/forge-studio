@@ -301,6 +301,30 @@ def test_the_robot_arm_goes_where_it_was_before(tmp_path: Path) -> None:
         assert _share_of_strongest(started, out, f"{joint}-motor", "1.2 kgf*cm") < 0.6  # the weakest sold
 
 
+@needs_compiler
+def test_the_car_finds_its_way(tmp_path: Path) -> None:
+    started = Started(tmp_path, "robot-car")
+    assert started.call("assembly_check_interference")["report"]["ok"]
+    machine = started.call("machine_get")
+    assert not machine["problems"] and machine["floor"]["works"]
+    press = [_changes(0.1, SW1__active=True), _changes(0.3, SW1__active=False)]
+    out = started.call("machine_run", length={"value": 5, "unit": S}, moments=press)
+    drive = out["drive"]
+    assert not drive["bumps"] and drive["tips_at"] is None
+    assert drive["distance"]["value"] > 500 and drive["turned"]["value"] > 60
+    ready, go, first, *_ = out["serial"].splitlines()
+    assert (ready, go) == ("ready, press the button", "go") and re.fullmatch(r"2\d cm, turn away", first)
+    # It stops before the first box, whose near side is at about 85 mm, and drives back.
+    way = [p["x"]["value"] for p in drive["path"]]
+    assert -290 < max(way[:8]) < -150 and all(j["top_speed"]["value"] > 0 for j in out["joints"])
+    # The sensor measures no less than 2 cm. With a smaller TOO_NEAR it bumps, as the tips say.
+    code = started.call("firmware_get")["boards"][0]
+    late = code["code"].replace("TOO_NEAR = 25", "TOO_NEAR = 1")
+    started.call("firmware_set", ref="U1", code=late, revision=code["revision"])
+    out = started.call("machine_run", length={"value": 3, "unit": S}, moments=press)
+    assert out["drive"]["bumps"][0]["thing"] == "box1"
+
+
 def test_an_example_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     workspace = Workspace(tmp_path / "projects")
 

@@ -60,12 +60,17 @@ pressed too late, a motor that stalls.
    which joint the magnet of an AS5600 sits. Put an end switch a few millimetres before the limit of the joint, because the machine needs a
    moment to stop. Ask the user where the switches sit if you don't know. An HC-SR04 can measure how far a sliding part is, such as a car.
    A servo is in its middle with the joint at 0. If the joint goes from 0 to 90 degrees instead, link the servo with `at_centre` 45 deg.
-3. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
-4. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
+3. **A machine that drives** stands on a floor from `machine_floor`: name the `wheels` by their joints and the parts it also rests on, such
+   as a caster, in `rests`. Give it a `room` or `walls` and `boxes`. A distance sensor on the machine sees them with a `machine_link` of the
+   kind `sight`. The motors then feel the mass of the whole machine, and the wheels slip when the floor can't hold them. The grip of the
+   floor is assumed unless the user knows it, so say so. `machine_run` returns the path, the bumps and the slipping. Its `moments` can move a
+   box or put the machine back at the start.
+4. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
+5. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
    `events`, `positions` and Serial with what the code should do. End stops that were hit, stalls and lost steps are mistakes to repair.
    A person can push a joint that has limits but no motor. `machine_get` names the control for `moments`, such as "joint:car" in mm.
    Also try what goes wrong: remove the link of an end switch and see whether the code stops the motor anyway.
-5. **Without code**, set `use_code` to false. Then `before` and `moments` set the controller's pins, such as `U1.D9` to high.
+6. **Without code**, set `use_code` to false. Then `before` and `moments` set the controller's pins, such as `U1.D9` to high.
 
 DC gearmotors, hobby servos (at a pin or at a PCA9685), and steppers with a driver are simulated, each as far as the library has its
 data. `analogWrite` takes long to
