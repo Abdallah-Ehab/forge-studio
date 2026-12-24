@@ -102,6 +102,10 @@ class ToolContext:
         """Attach the project that this call just created."""
         self._store = store
 
+    def release_project(self) -> None:
+        """Forget a project that this call has made and thrown away again."""
+        self._store = None
+
     def emit(self, type: str, data: BaseModel | dict[str, Any]) -> None:
         self.project.events.append(type, data, self.actor)
 

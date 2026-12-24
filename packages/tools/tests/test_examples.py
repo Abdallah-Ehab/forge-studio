@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from forge_core.errors import GateLocked, NotFound
+from forge_core.errors import GateLocked, NotFound, SandboxViolation
 from forge_core.store import Workspace
 from forge_core.units import q
 from forge_tools import ToolContext, call_tool
@@ -222,3 +222,15 @@ def test_the_barrier_waits_for_the_car(tmp_path: Path) -> None:
     lights = started.call("spice_get_results", run_id=alone, channels=["I(D1)", "I(D2)"])["traces"]
     lit = {trace["channel"]: max(trace["values"]) for trace in lights}
     assert lit["I(D1)"] > 0.005 and lit["I(D2)"] < 1e-4
+
+
+def test_an_example_that_fails_leaves_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    workspace = Workspace(tmp_path / "projects")
+
+    def broken(*_: Any) -> None:
+        raise SandboxViolation("bwrap (bubblewrap) isn't installed")
+
+    monkeypatch.setattr("forge_tools.examples.build_machine", broken)
+    with pytest.raises(SandboxViolation):
+        call_tool("project_start_example", {"example_id": "sliding-gate"}, ToolContext(workspace))
+    assert workspace.list() == []

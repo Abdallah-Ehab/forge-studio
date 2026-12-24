@@ -2,6 +2,7 @@
 circuit arrives as the user's draft, and nothing is approved or proven by them."""
 
 import functools
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -158,10 +159,15 @@ def project_start_example(ctx: ToolContext, inp: StartExampleIn) -> ExampleProje
         inp.name or example.title, f"{example.summary}\n\nTry this:\n{tips}", ctx.actor
     )
     ctx.bind_project(store)
-    start_draft(ctx, build(example))
-    for ref, code in example.code.items():
-        store.artifact_path("firmware", ref, "x")  # makes the folder
-        write_text_atomic(code_path(store, ref), code)
-        ctx.emit("firmware.changed", FirmwareChanged(ref=ref, exists=True))
-    build_machine(ctx, example)
+    try:
+        start_draft(ctx, build(example))
+        for ref, code in example.code.items():
+            store.artifact_path("firmware", ref, "x")  # makes the folder
+            write_text_atomic(code_path(store, ref), code)
+            ctx.emit("firmware.changed", FirmwareChanged(ref=ref, exists=True))
+        build_machine(ctx, example)
+    except BaseException:
+        ctx.release_project()
+        shutil.rmtree(store.root, ignore_errors=True)  # made a moment ago, and useless without its parts
+        raise
     return ExampleProjectOut(project=store.load_project())
