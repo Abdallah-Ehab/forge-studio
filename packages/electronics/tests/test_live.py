@@ -1,3 +1,7 @@
+import json
+import signal
+import subprocess
+import sys
 import time
 from typing import Any
 
@@ -105,3 +109,31 @@ def test_a_late_first_question_is_answered(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(LiveCircuit, "_go", late)
     with LiveCircuit(circuit(), {}, [("U1", "D9")]) as live:
         assert live.last["V(OUT)"] == pytest.approx(0, abs=1e-3)
+
+
+def test_the_helper_ends_with_forge_and_not_by_itself() -> None:
+    """Even when it's waiting for ngspice, as it does here: this step takes minutes."""
+    netlist = "test\nv1 a 0 dc 0 external\nr1 a 0 1k\n.save v(a)\n.tran 1e-4 1000 0 1e-4\n.end"
+    job = {"netlist": netlist, "vectors": ["a"], "sources": {"v1": 1.0}, "dt": 1e-4}
+    helper = subprocess.Popen(
+        [sys.executable, "-I", str(live_module._WORKER)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    assert helper.stdin and helper.stdout
+    try:
+        for message in (job, {"until": 0.01, "edges": []}):
+            helper.stdin.write(json.dumps(message).encode() + b"\n")
+        helper.stdin.flush()
+        assert "samples" in json.loads(helper.stdout.readline())
+        helper.send_signal(signal.SIGINT)  # Ctrl+C reaches it too, but Forge decides
+        helper.stdin.write(json.dumps({"until": 900, "edges": []}).encode() + b"\n")
+        helper.stdin.flush()
+        with pytest.raises(subprocess.TimeoutExpired):
+            helper.wait(timeout=0.5)
+        helper.stdin.close()  # as when Forge is killed
+        helper.wait(timeout=3)
+    finally:
+        helper.kill()
+        helper.wait()

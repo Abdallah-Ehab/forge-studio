@@ -22,10 +22,12 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import sys
 import threading
 from array import array
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any
 
 import cffi
@@ -240,13 +242,23 @@ def shafts_of(job: dict[str, Any]) -> Any:
 FFI: Any = cffi.FFI()
 
 
+def read(lines: "SimpleQueue[str]") -> None:
+    """In its own thread, so that this process ends when Forge is gone, whatever it's waiting for."""
+    for line in sys.stdin:
+        lines.put(line)
+    os._exit(0)
+
+
 def main() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C is for Forge, and Forge ends this process
     FFI.cdef(CDEF)
     try:
         lib = FFI.dlopen("libngspice.so.0")
     except OSError:
         lib = FFI.dlopen("libngspice.so")
-    job = json.loads(sys.stdin.readline())
+    said: SimpleQueue[str] = SimpleQueue()
+    threading.Thread(target=read, args=(said,), daemon=True).start()
+    job = json.loads(said.get())
     live = Live(job)
     callbacks = [
         FFI.callback("SendChar", live.text),
@@ -267,12 +279,12 @@ def main() -> None:
     lines = [FFI.new("char[]", line.encode()) for line in job["netlist"].splitlines() if line.strip()]
     lib.ngSpice_Circ(FFI.new("char *[]", [*lines, FFI.NULL]))
     lib.ngSpice_Command(b"bg_run")
-    for line in sys.stdin:
-        said = json.loads(line)
-        print(json.dumps(live.step(**said)), flush=True)
+    while True:
+        print(json.dumps(live.step(**json.loads(said.get()))), flush=True)
 
 
 if __name__ == "__main__":
-    main()
-    sys.stdout.flush()
-    os._exit(0)  # a normal exit lets ngspice's own cleanup crash the process
+    try:
+        main()
+    finally:  # nobody reads the answers any more, or something is wrong
+        os._exit(1)  # a normal exit waits for ngspice forever, or lets its own cleanup crash the process
