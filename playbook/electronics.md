@@ -66,7 +66,9 @@ parts, `machine_run` lets the code move them; see the page `mechanical`. For oth
 evidence for a gate.
 
 The user can run the same code live: **Live with code** in the Circuit tab, with buttons, knobs, displays and Serial while it runs. Tell
-them about it when the code works, and what to try. Forge has ready-made circuits for beginners, see `project_list_examples`.
+them about it when the code works, and what to try. Only the user can put it on a real board, with **Upload** in the Code tab.
+If the real thing behaves differently, let the code print what it measures and ask them to press **Show what it prints** there.
+Then read it with `firmware_get_serial` and compare it with the text of `firmware_run`. Forge has ready-made circuits for beginners, see `project_list_examples`.
 
 **Parts that the library lacks.** First search with other words. If the part really isn't there, tell the user, and add it with
 `parts_save_own`: `like` a library part that works the same way, or as a `module` with its pins. Take every number from its datasheet, name

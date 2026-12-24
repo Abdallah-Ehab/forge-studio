@@ -9,6 +9,7 @@ import { api, useStudio } from '@/state/studio'
 import { useUi } from '@/state/ui'
 import { Displays } from './Displays'
 import { Transport } from './Transport'
+import { SerialGraph } from './SerialGraph'
 import { Icon } from './ui'
 
 const HOLD = 0.3 // seconds that a button stays pressed
@@ -175,7 +176,7 @@ export function CodeRunner({ file, onClose }: { file: CodeFile; onClose: () => v
           <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
             {out.images.length > 0 && <Watch out={out} />}
             {out.serial && <div className="min-w-52 flex-1"><h2 className="text-soft">What it printed with Serial</h2>
-              <pre className={`mt-1 overflow-auto rounded border border-edge bg-screen px-2 py-1 font-code whitespace-pre-wrap ${out.images.length ? 'max-h-56' : 'max-h-40'}`} data-testid="serial">{out.serial}</pre></div>}
+              <pre className={`mt-1 overflow-auto rounded border border-edge bg-screen px-2 py-1 font-code whitespace-pre-wrap ${out.images.length ? 'max-h-56' : 'max-h-40'}`} data-testid="serial">{out.serial}</pre><div className="mt-1.5 empty:hidden"><SerialGraph text={`${out.serial}\n`} /></div></div>}
           </div>
         </div>
       )}

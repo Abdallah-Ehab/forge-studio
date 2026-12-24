@@ -149,7 +149,7 @@ To change the kind of project later, reopen **Concept** at the top.
 |---|---|
 | Requirements | what the design has to achieve, and what has been proven |
 | Circuit | the circuit, to change and to try: add parts and ground, drag from pin to pin to connect them, cut wires, press switches, turn knobs, and see at once what happens. Your changes are a draft until you choose **Use as the design**. **Recordings** replays simulations that were kept, by you or by the agent. **Breadboard** shows how to build it without soldering, hole by hole. **Board** makes a circuit board from it |
-| Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. For the Arduino Uno and Nano, **Check code** finds mistakes and **Run code** runs it together with your circuit, and **Upload** puts it on a real board on a USB cable, if you installed `arduino-cli`. Other boards only have the editor |
+| Code | the program of each microcontroller, to read and change, with a list of its connected pins. It saves by itself. For the Arduino Uno and Nano, **Check code** finds mistakes and **Run code** runs it together with your circuit, and **Upload** puts it on a real board on a USB cable and shows what the board prints, with a graph of its numbers, if you installed `arduino-cli`. Other boards only have the editor |
 | Mechanism | the motor and drive options compared |
 | 3D model | the parts and the assembly, with overlaps in red. Click a part to see and change its dimensions, or point at a place and ask for a change |
 | Print | the parts to 3D print, checked against your printer and material |

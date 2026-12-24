@@ -178,6 +178,16 @@ test.describe('code', () => {
       await new Promise((done) => setTimeout(done, 400))
       await r.fulfill({ json: { port: '/dev/ttyACM0', message: 'The program is on the board at /dev/ttyACM0, and it runs now.' } })
     })
+    // It prints a wave, faster than a real board would.
+    let [printed, heard] = [0, '']
+    await page.route('**/tools/firmware_monitor_open', (r) => r.fulfill({ json: { session_id: 'monitor-1', speed: 9600, speeds: [9600, 115200] } }))
+    await page.route('**/tools/firmware_monitor_close', (r) => r.fulfill({ json: { stopped: true } }))
+    await page.route('**/tools/firmware_monitor_read', async (r) => {
+      heard += r.request().postDataJSON().send ?? ''
+      await new Promise((done) => setTimeout(done, 40))
+      const line = () => `light: ${Math.round(500 + 300 * Math.sin(printed++ / 9))}, limit: 400\n`
+      await r.fulfill({ json: { text: Array.from({ length: 5 }, line).join(''), ended: printed > 150 && heard ? 'The board on /dev/ttyACM0 is gone.' : null } })
+    })
     await page.goto(`${BASE}/?project=${id}`)
     await openTab(page, 'Code')
     await page.getByRole('button', { name: 'Upload', exact: true }).click()
@@ -197,6 +207,17 @@ test.describe('code', () => {
     await expect(panel).toContainText('it runs now')
     const { boards: [code] } = (await agent.call('firmware_get', { project_id: id, ref: 'U1' })).data as { boards: { revision: string }[] }
     expect(sent).toEqual([{ ref: 'U1', port: '/dev/ttyACM0', revision: code!.revision }]) // the starter was saved first
+    await panel.getByRole('button', { name: 'Show what it prints' }).click()
+    await expect(panel.getByTestId('board-serial')).toContainText('limit: 400')
+    await expect(panel.getByTestId('serial-graph')).toContainText('light')
+    await expect.poll(() => printed).toBeGreaterThan(90)
+    await page.screenshot({ path: 'test-results/code-monitor.png' })
+    await panel.getByLabel('Text for the board').fill('hello')
+    await panel.getByRole('button', { name: 'Send' }).click()
+    await expect(panel.getByRole('alert')).toContainText('is gone')
+    expect(heard).toBe('hello\n')
+    await panel.getByRole('button', { name: 'Stop reading' }).click()
+    await expect(panel.getByTestId('board-serial')).toHaveCount(0)
     await page.getByRole('textbox', { name: 'Code of U1' }).press('Control+End')
     await page.keyboard.type('// new')
     await expect(panel).not.toContainText('it runs now') // the board has the older code

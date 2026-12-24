@@ -301,7 +301,7 @@ def test_descriptions_are_light_but_complete() -> None:
     for spec in registry.all_tools():
         assert "title" not in spec.input_schema, spec.name
     live = [s.name for s in registry.all_tools() if s.for_app]
-    allowed = ("firmware_live", "machine_live", "firmware_ports", "firmware_upload")
+    allowed = ("firmware_live", "machine_live", "firmware_ports", "firmware_upload", "firmware_monitor")
     assert live and all(name.startswith(allowed) for name in live)
 
 

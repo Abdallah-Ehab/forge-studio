@@ -311,6 +311,8 @@ test.describe('live code', () => {
     const panel = await go(page, /Parking sensor/)
     const tone = panel.getByTestId('tone-BZ1')
     await expect(tone).toHaveAttribute('data-hertz', /^(99\d|100\d)$/, { timeout: 20_000 })
+    await expect(panel.getByTestId('serial-graph')).toBeVisible()
+    expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1) // nothing is cut off
     await page.screenshot({ path: 'test-results/live-parking.png' })
     await expect(panel.getByRole('button', { name: 'Sound on' })).toBeVisible() // silent until somebody wants it
     const distance = page.getByRole('slider', { name: 'U2 Distance' })

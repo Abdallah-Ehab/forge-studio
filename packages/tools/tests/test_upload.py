@@ -19,10 +19,10 @@ from forge_core.errors import ForgeError, ValidationFailed
 from forge_core.schemas import Actor
 from forge_core.store import ProjectStore, Workspace
 from forge_electronics.circuit import add_component
-from forge_tools import upload
+from forge_tools import cables, monitor, upload
 from forge_tools.arduino import program_of
+from forge_tools.cables import ConnectedBoard, connected_boards
 from forge_tools.registry import ToolContext, call_tool, get_tool
-from forge_tools.upload import ConnectedBoard, connected_boards
 
 needs_compiler = pytest.mark.skipif(
     not (Path.home() / ".arduino15/packages/arduino/hardware/avr").is_dir()
@@ -117,7 +117,8 @@ def ready(store: ProjectStore, part: str = "arduino-uno-r3") -> str:
 
 
 def plug(monkeypatch: pytest.MonkeyPatch, *boards: ConnectedBoard) -> None:
-    monkeypatch.setattr(upload, "connected_boards", lambda: [*boards])
+    for module in (upload, monitor):
+        monkeypatch.setattr(module, "connected_boards", lambda: [*boards])
 
 
 @pytest.fixture
@@ -225,7 +226,7 @@ def test_looking_for_boards(monkeypatch: pytest.MonkeyPatch) -> None:
         {"port": {"address": "/dev/ttyS0", "protocol": "serial"}},
         {"port": {"address": "192.168.1.7", "protocol": "network", "properties": usb}},
     ]}  # fmt: skip
-    monkeypatch.setattr(upload, "_cli", lambda: "arduino-cli")
+    monkeypatch.setattr(cables, "arduino_cli", lambda: "arduino-cli")
 
     def answer(text: str) -> None:
         done = subprocess.CompletedProcess([], 0, stdout=text)
@@ -253,3 +254,71 @@ def test_looking_for_boards(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_mistakes_in_words(said: str, why: str) -> None:
     assert why in upload._explain(said, "/dev/ttyACM9")
+
+
+def test_reading_from_a_board(store: ProjectStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    ready(store)
+    end, cable = pty.openpty()
+    port = os.ttyname(cable)
+    plug(monkeypatch, ConnectedBoard(port=port, name=None, board=None))
+    code = "const long SPEED = 57600;\nvoid setup() { Serial.begin(SPEED); }\nvoid loop() {}\n"
+    old = call(store, "firmware_get", ref="U1")["boards"][0]["revision"]
+    call(store, "firmware_set", ref="U1", code=code, revision=old)
+    with pytest.raises(ForgeError, match="nothing was read"):
+        call(store, "firmware_get_serial", actor="agent", ref="U1")
+
+    made = call(store, "firmware_monitor_open", ref="U1", port=port)
+    assert made["speed"] == 57600 and termios.tcgetattr(end)[5] == termios.B57600
+    text = ""
+
+    def follow(until: str, **more: Any) -> None:
+        nonlocal text
+        begun = time.monotonic()
+        while until not in text:
+            assert time.monotonic() - begun < 5, text
+            out = call(store, "firmware_monitor_read", session_id=made["session_id"], **more)
+            text, more = text + out["text"], {}
+
+    degree = "21 °C\r\n".encode()
+    os.write(end, degree[:4])  # in the middle of the sign
+    follow("21 ")
+    os.write(end, degree[4:] + b"\x00\x1b[31mred\n")
+    follow("red\n")
+    assert text == "21 °C\n[31mred\n"
+    os.write(end, b"heard ")
+    follow("heard", send="go\n")
+    assert os.read(end, 100) == b"go\n"
+    assert call(store, "firmware_monitor_close", session_id=made["session_id"])["stopped"]
+    assert call(store, "firmware_monitor_read", session_id=made["session_id"])["ended"]
+    assert call(store, "firmware_get_serial", actor="agent", ref="U1")["text"].endswith("red\nheard ")
+
+    made = call(store, "firmware_monitor_open", ref="U1", port=port, speed=9600)
+    assert termios.tcgetattr(end)[5] == termios.B9600
+    os.close(cable)
+    os.close(end)  # somebody pulls the cable out
+    begun = time.monotonic()
+    while not (said := call(store, "firmware_monitor_read", session_id=made["session_id"])["ended"]):
+        assert time.monotonic() - begun < 5
+    assert "is gone" in said
+    monitor.close_monitors(port)
+    assert not monitor._open_ones
+
+
+def test_only_a_person_opens_the_monitor(store: ProjectStore) -> None:
+    ready(store)
+    with pytest.raises(ForgeError, match="only the user"):
+        call(store, "firmware_monitor_open", actor="agent", ref="U1", port="/dev/ttyACM0")
+
+
+@pytest.mark.parametrize(
+    ("code", "speed"),
+    [
+        ("Serial.begin(115200);", 115200),
+        ("#define BAUD 19200\nSerial . begin ( BAUD );", 19200),
+        ("// Serial.begin(300);\nSerial.begin(9600);", 9600),
+        ("Serial.begin(speed());", 9600),
+        ("", 9600),
+    ],
+)
+def test_the_speed_comes_from_the_code(code: str, speed: int) -> None:
+    assert monitor.speed_in(code) == speed

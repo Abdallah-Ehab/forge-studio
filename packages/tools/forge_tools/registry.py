@@ -46,6 +46,7 @@ TOOL_MODULES = (
     "examples",
     "firmware",
     "upload",
+    "monitor",
     "livecode",
     "machine",
     "busparts",
