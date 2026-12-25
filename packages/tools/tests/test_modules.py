@@ -15,6 +15,7 @@ from forge_core.units import q
 from forge_electronics.circuit import add_component, connect
 from forge_electronics.simulation import load_waveforms
 from forge_tools import ToolContext, call_tool, playbook
+from forge_tools.arduino import _folders
 from forge_tools.coderuns import RUNNER
 
 pytestmark = pytest.mark.skipif(
@@ -523,6 +524,38 @@ def test_a_servo_library_would_work(run: Run, pin: int) -> None:
     assert [n for t, n in found if t > 125] == pytest.approx([2.0] * 6, abs=0.02)
     assert np.diff([t for t, _ in found]) == pytest.approx(20, abs=0.05)
     assert [n for _, n in pulses(out, "B")] == pytest.approx([1.0] * 11, abs=0.02)
+
+
+def has_library(*names: str) -> bool:
+    user = _folders(shutil.which("arduino-cli") or "")[1]
+    return all((user / "libraries" / n).is_dir() for n in names)
+
+
+def test_the_real_servo_and_lcd_libraries(run: Run) -> None:
+    if not has_library("Servo", "LiquidCrystal_I2C"):
+        pytest.skip("the Arduino libraries Servo and LiquidCrystal I2C aren't installed")
+    code = """
+    #include <Servo.h>
+    #include <LiquidCrystal_I2C.h>
+    Servo arm; LiquidCrystal_I2C lcd(0x27, 16, 2);
+    void turn(int angle) { arm.write(angle); lcd.setCursor(0, 1); lcd.print("Angle "); lcd.print(angle); }
+    void setup() { arm.attach(9); lcd.init(); lcd.backlight(); lcd.print("Hello servo"); turn(90); }
+    void loop() { delay(300); turn(180); while (true); }"""
+    nets = {
+        **I2C,
+        "S": "U1.D9 M1.SIG",
+        "5V": I2C["5V"] + " M1.VCC",
+        "GND": I2C["GND"] + " M1.GND",
+    }
+    out = run(code, {"X1": "lcd-1602-i2c", "M1": "towerpro-mg996r"}, nets, length=s(2))
+    assert look(out, 1.99, "X1") == "Hello servo\nAngle 180"
+    # 1.5 ms until the first angle, after the LCD's start; 0 to 180 degrees are 0.544 to 2.4 ms.
+    found = [n for _, n in pulses(out, "S")]
+    nearest = [min((1.5, 1.472, 2.4), key=lambda x: abs(x - n)) for n in found]
+    assert found == pytest.approx(nearest, abs=0.012)
+    assert list(dict.fromkeys(nearest)) == [1.5, 1.472, 2.4] and nearest == sorted(
+        nearest, key=[1.5, 1.472, 2.4].index
+    )
 
 
 def test_servo_pulses_without_a_library(run: Run) -> None:
