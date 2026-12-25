@@ -425,3 +425,27 @@ def test_the_phone_stand_follows_its_sizes(tmp_path: Path) -> None:
         assert low[1] + 10 < weight < high[1] - 10  # it stands, also when it is empty
     with pytest.raises(ForgeError, match="40 to 80"):
         started.call("cad_update_part", part_id="stand", parameters={"angle": {"value": 20, "unit": "deg"}})
+
+
+def test_a_screwdriver_reaches_the_holes_of_the_wall_hook(tmp_path: Path) -> None:
+    from build123d import Axis, Vector
+    from forge_tools.mechanical import part_shape
+
+    started = Started(tmp_path, "wall-hook")
+    store = started.workspace.open(started.project["id"])
+    start_by_hand(store, "mechanical")
+    for reach, tip, screw in ((35, 20, 4), (80, 60, 5)):
+        sizes = {"reach": reach, "tip_height": tip, "screw_diameter": screw}
+        change = {k: {"value": v, "unit": "mm"} for k, v in sizes.items()}
+        out = started.call("cad_update_part", part_id="hook", parameters=change)
+        assert out["report"]["solid_count"] == 1 and out["report"]["is_valid"]
+        low = tip + screw + 3
+        for height in (low, low + 4 * screw + 4):
+            for up in (
+                -0.9 * screw / 2,
+                0,
+                0.9 * screw / 2,
+            ):  # nothing in the way, from the wall to the front
+                assert not part_shape(store, "hook").intersect(
+                    Axis(Vector(0, 0, height + up), Vector(0, 1, 0))
+                )

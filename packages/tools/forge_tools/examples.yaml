@@ -1026,3 +1026,14 @@
     - Click “Test strength” and push on the back. A thicker Wall bends less, but takes longer to print.
     - Print it lying on its side. Then nothing hangs in the air, and the layers run along the bend, where it's strong.
   machine_from: phone_stand.yaml
+
+- id: wall-hook
+  title: Wall hook
+  level: 1
+  summary: A hook with two screw holes, for a coat, a bag or headphones.
+  tips:
+    - Press “Go on without an agent” above the model and click the hook. Reach is how far it stands out, and Tip height keeps things from sliding off.
+    - Click “Test strength”, hold it at the wall and push down on the tip. Look where it bends most. That is why the inner corner is filled.
+    - Measure your screws and change Screw diameter. The holes have room for a flat head.
+    - Print it lying on its side. Standing up, its layers would split where it carries the most.
+  machine_from: wall_hook.yaml

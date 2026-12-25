@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(29)
+  await expect(list.getByRole('button')).toHaveCount(30)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -1033,14 +1033,14 @@ test('gears that mesh, by hand', async ({ page }) => {
 
 test('ready-made things to print open in 3D, move, and can be changed', async ({ page }) => {
   test.setTimeout(180_000)
-  for (const [title, part] of [['Box with a hinged lid', 'Lid'], ['Gears with a crank', 'Crank'], ['Drawer that slides', 'Drawer'], ['Vase from one line', 'Vase'], ['Jar with a screw lid', 'Lid'], ['Phone stand', 'Stand']] as const) {
+  for (const [title, part] of [['Box with a hinged lid', 'Lid'], ['Gears with a crank', 'Crank'], ['Drawer that slides', 'Drawer'], ['Vase from one line', 'Vase'], ['Jar with a screw lid', 'Lid'], ['Phone stand', 'Stand'], ['Wall hook', 'Hook']] as const) {
     await page.goto(BASE)
     await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: new RegExp(title) }).click()
     await expect(page.getByRole('tab', { name: '3D model' })).toHaveAttribute('aria-selected', 'true', { timeout: 60_000 })
     await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveCount(0)
     await page.getByRole('list', { name: 'Parts' }).getByRole('button', { name: part, exact: true }).click()
     const moves = page.getByRole('region', { name: 'Movement' })
-    if (part !== 'Vase' && part !== 'Stand' && !title.startsWith('Jar')) await moves.getByLabel('Try it').fill(part === 'Lid' ? '100' : '45')
+    if (part !== 'Vase' && part !== 'Stand' && part !== 'Hook' && !title.startsWith('Jar')) await moves.getByLabel('Try it').fill(part === 'Lid' ? '100' : '45')
     await page.waitForTimeout(3500) // the parts come together
     await page.screenshot({ path: `test-results/print-${title.split(' ')[0]!.toLowerCase()}.png` })
     await page.getByRole('button', { name: 'Go on without an agent' }).click()

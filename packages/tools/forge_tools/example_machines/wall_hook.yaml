@@ -1,0 +1,41 @@
+# The wall is at y=0 and the hook points to +y. The holes are above the tip, so that a screwdriver gets there.
+- requirements_set:
+    requirements:
+      - {id: SIZE-Z, text: At most 200 mm high, category: constraint, source: user, tags: [geometry], comparator: le, target: {value: 200, unit: mm}}
+- cad_create_part:
+    part_id: hook
+    name: Hook
+    material: petg
+    parameters:
+      reach: {value: 35, unit: mm}
+      tip_height: {value: 20, unit: mm}
+      width: {value: 25, unit: mm}
+      wall: {value: 6, unit: mm}
+      screw_diameter: {value: 4, unit: mm}
+    script: |
+      from build123d import Cone, Cylinder, Plane, Polygon, Pos, Rot, extrude
+
+      def build(reach: float, tip_height: float, width: float, wall: float, screw_diameter: float):
+          if not 3 <= wall <= 15 or not wall + 5 <= tip_height <= 80 or not 15 <= reach <= 100:
+              raise ValueError("wall goes from 3 to 15 mm, reach from 15 to 100 mm, and the tip from wall + 5 to 80 mm")
+          if not 2 <= screw_diameter <= min(width / 3, wall):
+              raise ValueError("the screw is too thick for this hook, or thinner than 2 mm")
+          head = 2 * screw_diameter
+          low = tip_height + head / 2 + 3  # the lower hole
+          high = low + 2 * head + 4
+          top, end = high + head / 2 + 4, wall + reach + wall
+
+          def outline(*points):
+              return extrude(Plane.YZ * Polygon(*points, align=None), amount=width / 2, both=True)
+
+          body = outline((0, 0), (wall, 0), (wall, top), (0, top))
+          body += outline((0, 0), (end, 0), (end, wall), (0, wall))
+          body += outline((end - wall, 0), (end, 0), (end, tip_height), (end - wall, tip_height))
+          slope = min(reach / 3, tip_height - wall)  # the inner corner, where a hook breaks
+          body += outline((wall - 1, wall - 1), (wall + slope + 1, wall - 1), (wall - 1, wall + slope + 1))
+          sink = screw_diameter / 2  # the cone of a flat head
+          for z in (low, high):
+              body -= Pos(0, wall / 2, z) * Rot(-90, 0, 0) * Cylinder(screw_diameter / 2 + 0.2, wall + 2)
+              body -= Pos(0, wall - sink / 2, z) * Rot(-90, 0, 0) * Cone(screw_diameter / 2 + 0.2, head / 2 + 0.2, sink)
+          return body
+- assembly_add_part: {id: hook, part_id: hook}

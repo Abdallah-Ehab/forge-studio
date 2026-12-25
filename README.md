@@ -56,7 +56,7 @@ in the addresses below.
 
 You don't need an AI to begin. If you have never built anything, start with **Learn by building**: nine short lessons, from the first LED to a
 program that plays a melody and a box with a lid to print. You build, and Forge measures it after every change and says what is still missing. The start page has ready-made circuits: a first light, a lamp with a knob, a traffic light with code, motors,
-a weather station with a display, and seven machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier, a robot arm that remembers, a robot car that drives around boxes, one that follows a line and one that you steer with a joystick. Six more are only to print: a box with a hinge, gears with a crank, a drawer, a vase, a jar with a screw lid and a phone stand. Each one opens as your own draft with a list of things to try.
+a weather station with a display, and seven machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier, a robot arm that remembers, a robot car that drives around boxes, one that follows a line and one that you steer with a joystick. Seven more are only to print: a box with a hinge, gears with a crank, a drawer, a vase, a jar with a screw lid, a phone stand and a wall hook. Each one opens as your own draft with a list of things to try.
 
 ## 3. Connect an agent
 
