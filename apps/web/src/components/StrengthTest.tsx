@@ -4,7 +4,7 @@ import { DoubleSide, type BufferAttribute } from 'three'
 import { errorText } from '@/lib/api'
 import { clamp01, easeOut, useEffects } from '@/lib/effects'
 import type { Pointer } from '@/lib/spot'
-import { exaggeration, newtons, readResult, stops, strengthGeometry, testInput, WAYS, type Held, type Pushed, type StrengthResult, type Way } from '@/lib/strength'
+import { drop, exaggeration, newtons, readResult, stops, strengthGeometry, testInput, WAYS, type Held, type Pushed, type StrengthResult, type Way } from '@/lib/strength'
 import { sig } from '@/lib/units'
 import { api, useStudio } from '@/state/studio'
 import { Icon } from './ui'
@@ -97,6 +97,10 @@ export function StrengthPanel({ setup, onSetup, shown, onShown, bend, onBend, on
                 <select aria-label={`Direction of push ${n + 1}`} className="field mt-1.5" value={p.way} onChange={(e) => change('pushes', n, { way: e.target.value as Way })}>
                   {Object.entries(WAYS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select>
                 <Around on={p.around} label={`Push ${n + 1} only near the point`} onChange={(around) => change('pushes', n, { around })} />
+                {setup.pushes.length === 1 && <div className="mt-1 flex items-center gap-2 text-soft">
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={p.falls !== undefined} onChange={(e) => change('pushes', n, { falls: e.target.checked ? '10' : undefined })} />It falls onto the part</label>
+                  {p.falls !== undefined && <label className="flex items-center gap-1">from <input aria-label="Height of the fall in cm" inputMode="decimal" className="field w-14 text-right font-read" value={p.falls} aria-invalid={drop(p.falls) === null} onChange={(e) => change('pushes', n, { falls: e.target.value })} /> cm</label>}
+                </div>}
               </li>
             ))}
           </Places>
@@ -130,13 +134,15 @@ function Result({ shown, bend, onBend, assumptions, onBack }: { shown: Shown; be
   const good = r.holds >= r.safety
   const most = exaggeration(r)
   const breaks = r.force * r.holds
+  const load = r.blow ? 'blow' : 'load'
   const list = stops(r.safety)
   const end = list.at(-1)![0]
   return (
     <div data-testid="strength-result" data-holds={r.holds}>
-      <p className={`mt-2 text-lg font-semibold ${good ? 'text-good' : 'text-bad'}`}>{r.holds >= 100 ? 'Holds more than 100 times this load' : r.holds >= 1 ? `Holds about ${sig(r.holds, 2)} times this load` : 'Breaks under this load'}</p>
-      <p>{good ? `You asked for ${r.safety} times.` : `You asked for ${r.safety} times, so it isn’t strong enough.`} It gives way at about {sig(breaks, 2)} N, the weight of {sig(breaks / 9.81, 2)} kg.</p>
+      <p className={`mt-2 text-lg font-semibold ${good ? 'text-good' : 'text-bad'}`}>{r.holds >= 100 ? `Holds more than 100 times this ${load}` : r.holds >= 1 ? `Holds about ${sig(r.holds, 2)} times this ${load}` : `Breaks under this ${load}`}</p>
+      <p>{good ? `You asked for ${r.safety} times.` : `You asked for ${r.safety} times, so it isn’t strong enough.`} It gives way at about {sig(breaks, 2)} N{r.blow ? '' : `, the weight of ${sig(breaks / 9.81, 2)} kg`}.</p>
       <p className="mt-1.5">{r.layers_part_first ? 'The printed layers come apart first, at the marked place.' : 'It gives way first at the marked place.'}</p>
+      {r.blow && <p className="mt-1.5">When it hits, it pushes with about {sig(r.force, 2)} N for a moment, {sig(r.blow, 2)} times its weight.</p>}
       <p className="mt-1.5">It bends {sig(r.most_moved, 2)} mm.</p>
       <label className="mt-2 flex items-center gap-2 text-soft">Bend shown <input type="range" className="flex-1 accent-beam" min={0} max={most} step={most / 100} value={bend} onChange={(e) => onBend(Number(e.target.value))} /><span className="w-14 font-read text-xs">{sig(bend, 2)}×</span></label>
       <div className="mt-3 h-2.5 rounded" style={{ background: `linear-gradient(90deg, ${list.map(([v, c]) => `${c} ${(100 * v) / end}%`).join(', ')})` }} />

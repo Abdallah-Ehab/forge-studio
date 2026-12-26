@@ -59,6 +59,28 @@ def test_a_bar_holds_what_the_formula_says(store: ProjectStore) -> None:
     assert view["part_id"] == "bar" and view["points"] and view["used"]
 
 
+def test_something_that_falls_counts_more_than_its_weight(store: ProjectStore) -> None:
+    low = store.load_part("bar").bounding_box
+    assert low is not None
+    z = (low.min.m_as("mm")[2] + low.max.m_as("mm")[2]) / 2
+    push = {
+        "point": at(50, 0, z), "force": {"value": 0.5, "unit": "N"}, "direction": [0, 0, -1],
+        "falls_from": {"value": 5, "unit": "cm"},
+    }  # fmt: skip
+    calm, hit = bar(store, 0.5), bar(store, pushes=[push])
+    times = 1 + (1 + 2 * 50 / 0.696) ** 0.5  # it gives way by 0.696 mm under the weight at rest
+    assert calm["blow"] is None and hit["blow"] == pytest.approx(times, rel=0.03)
+    assert hit["holds"] == pytest.approx(calm["holds"] / times, rel=0.03)
+    assert hit["moved"]["value"] == pytest.approx(calm["moved"]["value"] * times, rel=0.03)
+    # The weight that breaks it, dropped from there, is not the force that breaks it.
+    assert hit["breaks_at"]["value"] == pytest.approx(calm["breaks_at"]["value"], rel=0.03)
+    assert any("times its weight" in a for a in hit["advice"])
+    notes = " ".join(hit["run"]["assumptions"])
+    assert "A blow" in notes and "slow push" not in notes
+    with pytest.raises(ValidationFailed, match="one thing that falls"):
+        bar(store, pushes=[push, push])
+
+
 def test_a_larger_load_fails_and_gets_advice(store: ProjectStore) -> None:
     out = bar(store, 20, max_bend={"value": 1, "unit": "mm"})
     assert out["run"]["verdict"] == "fail" and [c["passed"] for c in out["run"]["checks"]] == [False, False]

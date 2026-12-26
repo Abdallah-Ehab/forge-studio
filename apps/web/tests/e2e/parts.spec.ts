@@ -255,6 +255,17 @@ test('the user pushes on a part and sees where it would break', async ({ page })
   await test_.click()
   await expect.poll(async () => Number(await result.getAttribute('data-holds').catch(() => 0)), { timeout: 45_000 }).toBeCloseTo(before / 10, 1)
   await page.screenshot({ path: 'test-results/strength-weak.png' })
+
+  // The first load again, but it falls: that is much harder on the part.
+  await panel.getByRole('button', { name: 'Change the test' }).click()
+  await panel.getByRole('textbox', { name: 'Push 1' }).fill('0,5')
+  await panel.getByRole('checkbox', { name: 'It falls onto the part' }).check()
+  await panel.getByLabel('Height of the fall in cm').fill('5')
+  await page.screenshot({ path: 'test-results/strength-fall-setup.png' })
+  await test_.click()
+  await expect(result).toContainText('times its weight', { timeout: 45_000 })
+  expect(Number(await result.getAttribute('data-holds'))).toBeLessThan(before / 2)
+  await page.screenshot({ path: 'test-results/strength-fall.png' })
   await panel.getByRole('button', { name: 'Close the strength test' }).click()
   await expect(panel).toHaveCount(0)
 

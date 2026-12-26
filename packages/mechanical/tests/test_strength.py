@@ -11,6 +11,7 @@ from forge_mechanical.strength import (
     Push,
     at_points,
     bend,
+    blow,
     face_region,
     grid_of,
     highest,
@@ -42,6 +43,17 @@ def test_a_beam_bends_as_the_formula_says(elements: int) -> None:
     assert np.abs(b.moved).max() == pytest.approx(5 * 100**3 / (3 * 2300 * inertia), rel=0.03)
     assert peak(b) == pytest.approx(5 * 100 * 2.5 / inertia, rel=0.1)
     assert b.reaction == pytest.approx([0, 0, 5], abs=1e-3)  # in balance
+
+
+def test_a_falling_weight_bends_a_beam_as_the_formula_says() -> None:
+    b = solve(Box(100, 10, 5), (-50, 0, 0), (50, 0, 0), (0, 0, -5))
+    still = 5 * 100**3 / (3 * 2300 * 10 * 5**3 / 12)
+    assert b.gave[0] == pytest.approx(still, rel=0.03)
+    assert blow(still, 0) == 2  # let go right above it
+    # At the lowest point the energy of the fall is in the spring.
+    lowest = blow(still, 50) * still
+    assert 5 * (50 + lowest) == pytest.approx(5 / still * lowest**2 / 2)
+    assert blow(b.gave[0], 50) == pytest.approx(blow(still, 50), rel=0.02)
 
 
 def test_a_slanted_beam_is_about_the_same() -> None:

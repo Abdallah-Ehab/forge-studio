@@ -69,6 +69,7 @@ class Bending:
     judged: np.ndarray  # (n,) False right beside a support or a load, where the numbers mean little
     elements: int
     reaction: np.ndarray  # N, what the supports push back; the opposite of the load
+    gave: list[float]  # mm, how far the place of each push gave way, in the direction of that push
 
     @property
     def von_mises(self) -> np.ndarray:
@@ -321,6 +322,7 @@ def bend(
     solid = np.pad(keep, 1)
     load = np.zeros((len(places), 3))
     pushed = np.zeros(len(places), dtype=bool)
+    shares = []
     sides = []
     for axis in range(3):
         for end in (0, 1):
@@ -340,6 +342,7 @@ def bend(
             raise ValidationFailed("a load is on a place that is held, or on a loose or very thin bit")
         load += share[:, None] / share.sum() * push.force
         pushed |= share > 0
+        shares.append(share / share.sum())
     if not np.linalg.norm(load):
         raise ValidationFailed("the loads cancel each other out exactly")
 
@@ -365,7 +368,20 @@ def bend(
     # The outer corners of boxes that are hardly filled lie beside the real part; their stress is too high.
     deep = around / 8 >= _DEPTH
     judged = ~beside & deep if (~beside & deep).any() else ~beside
-    return Bending(grid, places, moved, stress / around[:, None], judged, len(cells), reaction)
+    gave = [
+        float(s @ moved @ p.force / max(np.linalg.norm(p.force), 1e-12))
+        for s, p in zip(shares, pushes, strict=True)
+    ]
+    return Bending(grid, places, moved, stress / around[:, None], judged, len(cells), reaction, gave)
+
+
+def blow(gave: float, height: float) -> float:
+    """How many times its own weight something pushes for a moment, when it falls onto a springy part from
+    `height`. The part gives way by `gave` under the same thing at rest; both lengths have the same unit.
+
+    All the energy of the fall goes into bending the part, as in textbooks (Shigley's Mechanical Engineering
+    Design, shock and impact): W * (h + d) = k * d^2 / 2."""
+    return 1 + float(np.sqrt(1 + 2 * height / gave))
 
 
 def highest(values: np.ndarray, judged: np.ndarray) -> tuple[float, int]:

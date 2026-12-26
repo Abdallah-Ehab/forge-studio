@@ -3,7 +3,7 @@ import type { Pointer } from './spot'
 import { toPart } from './spot'
 
 export interface Held { at: Pointer; around: boolean }
-export interface Pushed extends Held { amount: string; unit: 'N' | 'kg'; way: Way }
+export interface Pushed extends Held { amount: string; unit: 'N' | 'kg'; way: Way; /** From how many cm it falls; undefined if it only pushes. */ falls?: string }
 export const WAYS = {
   into: 'into the surface', down: 'down (−Z)', up: 'up (+Z)', left: 'left (−X)', right: 'right (+X)', front: 'to the front (−Y)', back: 'to the back (+Y)',
 } as const
@@ -20,21 +20,29 @@ export function newtons(p: { amount: string; unit: 'N' | 'kg' }): number | null 
   return p.amount.trim() && Number.isFinite(v) && v > 0 ? v * (p.unit === 'kg' ? G : 1) : null
 }
 
+/** Centimetres from 0 to 1000, or null. */
+export function drop(text: string): number | null {
+  const v = Number(text.trim().replace(',', '.'))
+  return text.trim() && v >= 0 && v <= 1000 ? v : null
+}
+
 /** The input of `cad_test_strength`, or null while something is missing. */
 export function testInput(partId: string, held: Held[], pushes: Pushed[], safety: number) {
   const place = (h: Held) => ({ point: toPart(h.at.point), ...(h.around ? { around: { value: AROUND_MM, unit: 'mm' } } : {}) })
   const forces = pushes.map(newtons)
   if (!held.length || !pushes.length || forces.some((f) => f === null)) return null
+  const falls = pushes.length === 1 ? pushes[0]!.falls : undefined
+  if (falls !== undefined && drop(falls) === null) return null
   return {
     part_id: partId, safety, held: held.map(place),
-    pushes: pushes.map((p, i) => ({ ...place(p), force: { value: forces[i]!, unit: 'N' }, ...(p.way === 'into' ? {} : { direction: DIRECTION[p.way] }) })),
+    pushes: pushes.map((p, i) => ({ ...place(p), force: { value: forces[i]!, unit: 'N' }, ...(p.way === 'into' ? {} : { direction: DIRECTION[p.way] }), ...(falls === undefined ? {} : { falls_from: { value: drop(falls)!, unit: 'cm' } }) })),
   }
 }
 
 /** The file that the tool writes for this view. */
 interface Packed {
   part_id: string; points: string; triangles: string; moved: string; used: string; safety: number; holds: number; most_moved: number
-  weakest: [number, number, number]; force: number; layers: boolean; layers_part_first: boolean; advice: string[]
+  weakest: [number, number, number]; force: number; blow?: number | null; layers: boolean; layers_part_first: boolean; advice: string[]
 }
 export interface StrengthResult extends Omit<Packed, 'points' | 'triangles' | 'moved' | 'used'> {
   points: Float32Array; triangles: Uint32Array; moved: Float32Array; used: Float32Array

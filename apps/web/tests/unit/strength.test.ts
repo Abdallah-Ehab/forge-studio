@@ -25,6 +25,12 @@ it('makes the input of the tool only when it is complete', () => {
   expect(input.pushes[1]).toMatchObject({ direction: [0, 0, -1], force: { value: 10, unit: 'N' } })
   input.pushes[0]!.point.value.forEach((v, i) => expect(v).toBeCloseTo([10, -30, 20][i]!))
 })
+it('lets one thing fall, and only one', () => {
+  const held = [{ at, around: false }]
+  expect(testInput('arm', held, [push({ falls: '12,5' })], 2)!.pushes[0]).toMatchObject({ falls_from: { value: 12.5, unit: 'cm' } })
+  for (const falls of ['', '-1', 'high', '2000']) expect(testInput('arm', held, [push({ falls })], 2)).toBeNull()
+  expect(testInput('arm', held, [push({ falls: '10' }), push()], 2)!.pushes[0]).not.toHaveProperty('falls_from')
+})
 it('turns the result into a surface with y up', () => {
   const r = readResult(file(1))
   const { rest, move } = strengthGeometry(r)

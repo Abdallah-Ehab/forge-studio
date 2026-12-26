@@ -4,6 +4,7 @@ import base64
 import functools
 import json
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from forge_mechanical.strength import (
     Region,
     at_points,
     bend,
+    blow,
     face_region,
     grid_of,
     highest,
@@ -40,12 +42,22 @@ FINE, ROUGH = 25_000, 6_000  # elements
 CAUTION = 1.15  # in the tests against formulas, the highest stress came out 4 to 15 % too low
 POISSON = 0.35  # typical for these plastics; it hardly changes the result
 _FILE = Path(__file__).with_name("material_strength.yaml")
+SOLID = "The part is calculated as solid. Print it with 100 % infill, or with many walls, or it's weaker."
+SLOW = (
+    "It is one slow push. A load that comes back thousands of times, heat, and sagging under a load that "
+    "stays for months aren't checked. Plastics do sag: keep far below the limit for those."
+)
+FALL = (
+    "A blow: something hard falls once, and the part takes up its whole energy by bending. That is rather "
+    "too strict, because some energy goes elsewhere. But plastics, PLA above all, break more easily when "
+    "they are hit fast or are cold, and Forge has only their strength for slow loads. Many small blows "
+    "aren't checked."
+)
 NOTES = [
     "This is an estimate. Compared with formulas for simple shapes, the highest stress came out up to 15 % "
     "too low, so Forge adds 15 %. A real print also depends on the printer, the settings and the filament.",
-    "The part is calculated as solid. Print it with 100 % infill, or with many walls, or it's weaker.",
-    "It is one slow push. Impacts, a load that comes back thousands of times, heat, and sagging under a load "
-    "that stays for months aren't checked. Plastics do sag: keep far below the limit for those.",
+    SOLID,
+    SLOW,
     "What holds the part is taken as completely stiff. Screws, glue and the parts next to it aren't checked.",
 ]
 
@@ -100,6 +112,19 @@ class PushIn(Place):
         default=None, description="In the part's coordinates. Default: straight into a flat face"
     )
 
+    falls_from: Length | None = Field(
+        default=None,
+        description="Something with this weight falls onto the place from this height, instead of pushing "
+        "slowly. Only with a single push",
+    )
+
+    @field_validator("falls_from")
+    @classmethod
+    def _height(cls, value: Quantity | None) -> Quantity | None:
+        if value is not None and not 0 <= value.m_as("m") <= 10:
+            raise ValueError("needs a height from 0 to 10 m")
+        return value
+
     @field_validator("force")
     @classmethod
     def _force(cls, value: Quantity) -> Quantity:
@@ -134,6 +159,9 @@ class TestStrengthOut(Model):
     holds: float = Field(description="How many times the load it holds before it breaks or stays bent")
     breaks_at: Quantity = Field(description="All pushes together at that point")
     moved: Length = Field(description="How far the place that moves most does so, under the given load")
+    blow: float | None = Field(
+        default=None, description="Something falls: how many times its weight it pushes with for a moment"
+    )
     weakest: LengthVec3 = Field(description="Where it gives way first")
     layers_part_first: bool = Field(description="The layers come apart before the plastic itself gives")
     advice: list[str]
@@ -176,6 +204,14 @@ def _force(shape: Shape, push: PushIn) -> np.ndarray:
     return way / np.linalg.norm(way) * push.force.m_as("N")
 
 
+def _fallen(slow: Bending, height: float) -> tuple[Bending, float]:
+    """The same bending at the worst moment of a blow. Everything grows in the same proportion."""
+    if slow.gave[0] <= 1e-9:
+        raise ValidationFailed("the place that is hit doesn't give way at all; choose another place or way")
+    times = blow(slow.gave[0], height)
+    return replace(slow, moved=slow.moved * times, stress=slow.stress * times), times
+
+
 def _packed(values: np.ndarray, kind: str) -> str:
     return base64.b64encode(values.astype(kind).tobytes()).decode()
 
@@ -190,10 +226,14 @@ def _packed(values: np.ndarray, kind: str) -> str:
 def cad_test_strength(ctx: ToolContext, inp: TestStrengthIn) -> TestStrengthOut:
     """Hold one part still at some places, push on others, and calculate how far it bends, where the material
     is loaded the most, and how many times the load it holds. For printed parts it also looks whether the
-    layers come apart, and in which position it would print stronger. Think first about the real use: what
+    layers come apart, and in which position it would print stronger. With `falls_from`, the push is something
+    that falls onto the part. Think first about the real use: what
     holds the part, what pushes on it, and how hard at worst. It's an estimate, and no evidence for a gate:
     never tell the user that a part is safe for people because of it. The user can do the same in the 3D
     view."""
+    falls = inp.pushes[0].falls_from
+    if len(inp.pushes) > 1 and any(p.falls_from for p in inp.pushes):
+        raise ValidationFailed("test one thing that falls at a time, without other pushes")
     store = ctx.project
     part = store.load_part(inp.part_id)
     plan = store.load_print_plan()
@@ -233,6 +273,12 @@ def cad_test_strength(ctx: ToolContext, inp: TestStrengthIn) -> TestStrengthOut:
 
         rough = solve(ROUGH, 0, 0.2)
         fine = solve(FINE, 0.2, 0.9)
+        times = None
+        if falls is not None:
+            height = falls.m_as("mm")
+            rough, _ = _fallen(rough, height)
+            fine, times = _fallen(fine, height)
+            total *= times
 
         bed = None
         if plan.printer and layered:
@@ -284,6 +330,11 @@ def cad_test_strength(ctx: ToolContext, inp: TestStrengthIn) -> TestStrengthOut:
             )
         if moved > 0.1 * float(mesh.size.max()):
             advice.append("It bends so far that the calculation, which is made for small bends, is off.")
+        if times is not None:
+            advice.append(
+                f"For a moment it pushes with about {times:.2g} times its weight. A part that gives way "
+                "more, or something soft on top, makes the blow weaker."
+            )
         if holds < inp.safety:
             advice.append(
                 "To make it stronger: thicker where it is red, a rib in the direction of the push, or a "
@@ -314,7 +365,8 @@ def cad_test_strength(ctx: ToolContext, inp: TestStrengthIn) -> TestStrengthOut:
             + (f", {numbers.across} between the layers" if layered else "")
             + f". From: {numbers.title}.",
             *([f"It goes soft at about {numbers.softens.m_as('degC'):.0f} °C."] if numbers.softens else []),
-            *(NOTES if layered else NOTES[:1] + NOTES[2:]),
+            *(n for n in NOTES if (layered or n is not SOLID) and (times is None or n is not SLOW)),
+            *([FALL] if times is not None else []),
         ]
         ctx.progress(0.95, "drawing", record=False)
         points, triangles = surface_view(mesh, 1.5 * float(fine.grid.cell.max()))
@@ -333,6 +385,7 @@ def cad_test_strength(ctx: ToolContext, inp: TestStrengthIn) -> TestStrengthOut:
                     "most_moved": round(moved, 4),
                     "weakest": [round(float(v), 3) for v in spot],
                     "force": round(total, 3),
+                    "blow": None if times is None else round(times, 2),
                     "layers": layered,
                     "layers_part_first": bool(parts_first),
                     "advice": advice,
@@ -346,6 +399,7 @@ def cad_test_strength(ctx: ToolContext, inp: TestStrengthIn) -> TestStrengthOut:
         breaks_at=q(round(total * holds, 2), "N"),
         moved=q(round(moved, 4), "mm"),
         weakest=mm_vector(np.round(spot, 2)),
+        blow=None if times is None else round(times, 2),
         layers_part_first=bool(parts_first),
         advice=advice,
         view=run.results_ref,
