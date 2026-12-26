@@ -579,8 +579,9 @@ def mjsim_run_scenario(ctx: ToolContext, inp: RunScenarioIn) -> RunScenarioOut:
     collisions along the path, joints moving together. A requirement counts as proven only through
     `measurements`, which compare a measured value with its target; a claim that this run can't measure is
     refused. Keep the torque safety factor at 1.5 or more, and at about 2 for steppers, whose curves are
-    estimates. Returns the run with checks, markers, verdict and assumptions. Parts are rigid; backlash,
-    contact forces and motor heating are not simulated."""
+    estimates. The air slows moving parts; give `wind` for something that stands outside. Joints without
+    friction get an estimate. The run also estimates how warm each motor gets. Returns the run with checks,
+    markers, verdict and assumptions. Parts are rigid; backlash and contact forces are not simulated."""
     store = ctx.project
     requirements = _requirements(store, inp)
     assembly, mech = _model(store)
@@ -604,7 +605,7 @@ def mjsim_run_scenario(ctx: ToolContext, inp: RunScenarioIn) -> RunScenarioOut:
         ctx.progress(0.8 * fraction, "simulating the motion")
 
     try:
-        result = run_scenario(assembly, mech, inp.scenario, on_progress)
+        result = run_scenario(assembly, mech, inp.scenario, on_progress, assembly_parts(store, assembly))
         # First, because a claim that can't be measured is refused.
         measured = _measure(store, assembly, result, inp.measurements, requirements)
         _collisions(ctx, assembly, mech, result, inp)

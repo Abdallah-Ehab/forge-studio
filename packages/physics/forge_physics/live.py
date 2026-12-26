@@ -30,7 +30,7 @@ class LiveJoints:
         """Raises ValidationFailed if the assembly can't be simulated."""
         bare = assembly.model_copy(update={"actuators": []})
         self.mech = build_model(bare, parts)
-        self.dynamics = Dynamics(bare, self.mech)
+        self.dynamics = Dynamics(bare, self.mech, parts)
         self.joints: list[Joint] = self.mech.joints
         self.independent = self.mech.independent
         count = len(self.independent)

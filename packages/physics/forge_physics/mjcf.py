@@ -18,6 +18,7 @@ from forge_core.schemas import Actuator, Assembly, Component, Joint, Part, Trans
 from forge_core.units import Quantity
 
 from forge_physics.motors import Curve, curve_points, motor_curve
+from forge_physics.surroundings import DRY_FRICTION, SHAFT_RADIUS, Warming, rubbing, warming
 
 GRAVITY = 9.80665
 TIMESTEP = 0.001
@@ -35,6 +36,7 @@ class Drive:
     curve: Curve
     rotor_inertia: float
     travel: float | None  # rad, limited by the part itself
+    warming: Warming | None = None
 
 
 @dataclass
@@ -111,10 +113,10 @@ def _si(value: Quantity | None, unit: str, what: str) -> float:
     return value.m_as(unit)
 
 
-def _joint_xml(joint: Joint, armature: float) -> str:
+def _joint_xml(joint: Joint, armature: float, rubs: float = 0.0) -> str:
     turning = joint.kind == "revolute"
     damping = _si(joint.damping, "N*m*s/rad" if turning else "N*s/m", f"damping of joint {joint.id!r}")
-    friction = _si(joint.friction, "N*m" if turning else "N", f"friction of joint {joint.id!r}")
+    friction = _si(joint.friction, "N*m" if turning else "N", f"friction of joint {joint.id!r}") or rubs
     if damping < 0 or friction < 0:
         raise ValidationFailed(f"joint {joint.id!r} can't have negative damping or friction")
     axis = np.array(joint.axis) / np.linalg.norm(joint.axis)
@@ -233,6 +235,7 @@ def _drive(
         curve=curve,
         rotor_inertia=inertia,
         travel=travel.m_as("rad") if isinstance(travel, Quantity) else None,
+        warming=warming(component, curve[0][1]) if component and not linear else None,
     )
 
 
@@ -287,9 +290,6 @@ def build_model(
     free = [j for j in independent if j not in {d.joint for d in drives}]
     if free:
         notes.append(f"Joints without an actuator swing freely: {', '.join(free)}.")
-    bare = [j.id for j in moving if j.damping is None and j.friction is None]
-    if bare:
-        notes.append(f"No bearing friction was given for: {', '.join(bare)}. It is taken as zero.")
     couplings = [j for j in assembly.joints if j.kind in COUPLINGS]
     if any(c.backlash for c in couplings):
         notes.append("Backlash is not simulated.")
@@ -305,6 +305,25 @@ def build_model(
             payloads.setdefault(load.instance_id, []).append((load.magnitude.m_as("kg"), at))
     part_of = {i.id: i.part_id for i in assembly.instances}
 
+    def carried(name: str) -> float:
+        mass = parts[part_of[name]].mass
+        own = (mass.m_as("kg") if mass else 0.0) + sum(m for m, _ in payloads.get(name, []))
+        return own + sum(carried(c) for c in children.get(name, []))
+
+    # A joint whose friction nobody gave still rubs. Zero counts as given.
+    down = np.array([0.0, 0.0, -GRAVITY])
+    rubs = {
+        j.id: rubbing(carried(j.child or ""), down, np.array(j.axis), j.kind == "revolute")
+        for j in moving
+        if j.damping is None and j.friction is None
+    }
+    if rubs:
+        notes.append(
+            f"Assumed friction, because none was given for: {', '.join(rubs)}. Plain joints without oil "
+            f"(coefficient {DRY_FRICTION:g}), on {2000 * SHAFT_RADIUS:g} mm shafts, that carry the weight of "
+            "their parts. A ball bearing rubs far less: set the friction of the joint."
+        )
+
     lines = [
         '<mujoco model="forge">',
         '  <compiler angle="radian"/>',
@@ -317,7 +336,7 @@ def build_model(
         lines.append(f"{pad}<body name={quoteattr(name)}>")
         joint = carrier.get(name)
         if joint and joint.kind != "fixed":
-            lines.append(f"{pad}  {_joint_xml(joint, armature.get(joint.id, 0.0))}")
+            lines.append(f"{pad}  {_joint_xml(joint, armature.get(joint.id, 0.0), rubs.get(joint.id, 0.0))}")
         lines.append(f"{pad}  {_inertial(parts[part_of[name]], transforms[name], payloads.get(name, []))}")
         for child in children.get(name, []):
             body(child, depth + 1)

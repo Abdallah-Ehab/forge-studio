@@ -6,7 +6,7 @@ the independent joints only, so that gears, belts and screws hold exactly. MuJoC
 light rotor on a lead screw slipped by up to 13 mm under a 2 kg load.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import inf, radians
 from typing import Annotated, Literal
@@ -14,12 +14,13 @@ from typing import Annotated, Literal
 import mujoco
 import numpy as np
 from forge_core.errors import NotFound, ValidationFailed
-from forge_core.schemas import Assembly, Id, Joint, Model, ParamValue, SimCheck, SimMarker
+from forge_core.schemas import Assembly, Id, Joint, Model, ParamValue, Part, SimCheck, SimMarker, Vec3
 from forge_core.units import Duration, Quantity, q
 from pydantic import Field
 
 from forge_physics.mjcf import TIMESTEP, Drive, MechModel, to_assembly
 from forge_physics.motors import available
+from forge_physics.surroundings import COOLING, HOT, ROOM, SOFT, Air
 
 BANDWIDTH = 40.0  # rad/s, critically damped
 STALL_WINDOW = 0.5  # s
@@ -79,6 +80,14 @@ class Scenario(Model):
         default=USUAL_SAFETY_FACTOR,
         description="Wanted available torque over required torque. Less gives a warning. Use about 2 for "
         "steppers, because their curves are estimates. A value below 1.5 is reported to the user.",
+    )
+    wind: Quantity | None = Field(
+        default=None,
+        description="Speed of a steady wind on the moving parts, e.g. 10 m/s. Default: still air",
+    )
+    wind_direction: Vec3 = Field(
+        default_factory=lambda: [1.0, 0.0, 0.0],
+        description="Where the wind blows to, in assembly coordinates",
     )
 
 
@@ -305,10 +314,18 @@ def _limit(drive: Drive, torque: float, speed: float) -> float:
 class Dynamics:
     """The equations of motion in terms of the independent joints."""
 
-    def __init__(self, assembly: Assembly, mech: MechModel) -> None:
+    def __init__(
+        self,
+        assembly: Assembly,
+        mech: MechModel,
+        parts: Mapping[str, Part] | None = None,
+        wind: np.ndarray | None = None,
+    ) -> None:
+        """With `parts`, the air slows them; without, there is none."""
         self.model = mech.compile()
         self.data = mujoco.MjData(self.model)
         self.loads = _Loads(assembly, self.model)
+        self.air = Air(assembly, parts or {}, self.model, wind) if parts else None
         self.c = mech.coupling
         self.full = np.zeros((self.model.nv, self.model.nv))
         self.each = np.zeros(self.model.nv)
@@ -330,6 +347,8 @@ class Dynamics:
         mujoco.mj_fwdVelocity(self.model, d)
         mujoco.mj_fullM(self.model, d, self.full)
         self.each = d.qfrc_bias - d.qfrc_passive - self.loads.apply(d)  # by joint, also the coupled ones
+        if self.air:
+            self.each -= self.air.apply(d)
         return self.c.T @ self.full @ self.c, self.c.T @ self.each
 
     def step(
@@ -370,15 +389,60 @@ def _check_scenario(scenario: Scenario) -> None:
             raise ValidationFailed(f"tolerances must be above 0 and at most {most:g} {unit}")
 
 
+def _wind(scenario: Scenario) -> np.ndarray:
+    if scenario.wind is None:
+        return np.zeros(3)
+    if not scenario.wind.is_compatible("m/s") or not 0 <= scenario.wind.m_as("m/s") <= 60:
+        raise ValidationFailed("the wind needs a speed from 0 to 60 m/s")
+    way = np.array(scenario.wind_direction, dtype=float)
+    if not np.linalg.norm(way):
+        raise ValidationFailed("the direction of the wind can't be 0, 0, 0")
+    return way / np.linalg.norm(way) * scenario.wind.m_as("m/s")
+
+
+def _heat(drive: Drive, torque: np.ndarray, parameters: dict[str, ParamValue]) -> tuple[SimCheck | None, str]:
+    """How warm a motor gets if it repeats this run for hours. The torque is at the joint."""
+    name = f"The heat of motor {drive.id!r}"
+    if drive.warming is None:
+        return None, f"{name} isn't known: the library doesn't have enough numbers for it."
+    watts = drive.warming.watts(torque / (drive.ratio * drive.efficiency))
+    parameters[f"heat({drive.id})"] = q(float(f"{watts:.3g}"), "W")
+    hot = drive.warming.temperature(watts)
+    if hot is None:
+        return (
+            None,
+            f"{name} is about {watts:.2g} W. Its size isn't in the library, so its temperature isn't known.",
+        )
+    parameters[f"temperature({drive.id})"] = q(round(hot), "degC")
+    note = (
+        f"{name}: about {watts:.2g} W, which makes it about {hot:.0f} °C if this run repeats for hours "
+        f"in a room of {ROOM:g} °C. A rough estimate: {COOLING:g} W per m² and °C, on its outside only."
+    )
+    if hot > SOFT:
+        note += f" A PLA part that touches it goes soft from about {SOFT:g} °C."
+    check = SimCheck(
+        name=f"motor {drive.id} stays cool enough",
+        expected=q(HOT, "degC"),
+        actual=q(round(hot), "degC"),
+        passed=hot <= HOT,
+        severity="warning",
+        message="An estimate for hours of this run. Less current, rests, a heat sink or a larger motor help.",
+        joint_id=drive.joint,
+    )
+    return check, note
+
+
 def run_scenario(
     assembly: Assembly,
     mech: MechModel,
     scenario: Scenario,
     on_progress: Callable[[float], None] = lambda fraction: None,
+    parts: Mapping[str, Part] | None = None,
 ) -> ScenarioResult:
-    """Simulate. `on_progress` is called often and may raise to stop the run."""
+    """Simulate. With `parts`, whose boxes give their size, the air is part of it. `on_progress` is called
+    often and may raise to stop the run."""
     _check_scenario(scenario)
-    dynamics = Dynamics(assembly, mech)
+    dynamics = Dynamics(assembly, mech, parts, _wind(scenario))
     by_id = {j.id: j for j in mech.joints}
     drives = {d.joint: d for d in mech.drives}
     if not drives:
@@ -478,8 +542,12 @@ def run_scenario(
         low, high = float(judge.x.min()), float(judge.x.max())
         parameters[f"min({drive.joint})"] = q(low, judge.unit).to(unit)
         parameters[f"max({drive.joint})"] = q(high, judge.unit).to(unit)
+    heat = [_heat(d, tau[n], parameters) for n, d in enumerate(mech.drives)]
+    checks += [c for c, _ in heat if c and not c.passed]
     assumptions = [
         *mech.assumptions,
+        *_air_notes(dynamics, scenario),
+        *(note for _, note in heat),
         f"Ideal controller: it knows the masses and tracks with a bandwidth of {BANDWIDTH:g} rad/s. "
         "Only the motor's torque-speed curve limits it.",
         "Steppers follow the same model; lost steps show up as a stall or a missed target.",
@@ -493,6 +561,17 @@ def run_scenario(
     if dynamics.loads.items:
         assumptions.append("External forces and torques keep their direction in assembly coordinates.")
     return ScenarioResult(time, channels, checks, markers, assumptions, parameters, measures)
+
+
+def _air_notes(dynamics: Dynamics, scenario: Scenario) -> list[str]:
+    if not dynamics.air:
+        return ["Air isn't in this run, because the size of the moving parts isn't known."]
+    windy = scenario.wind is not None and scenario.wind.value > 0
+    return [
+        ("A steady wind of " + str(scenario.wind) if windy else "Still air")
+        + " pushes on the box around each moving part. Real parts are rounder, so this is on the high side. "
+        "Lift isn't in it: it can't show whether something flies."
+    ]
 
 
 class _Judge:

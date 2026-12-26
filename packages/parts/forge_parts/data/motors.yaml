@@ -13,6 +13,7 @@
     holding_torque: !q 0.59 N*m
     step_angle: !q 1.8 deg
     rotor_inertia: !q 82 g*cm^2
+    body_length: !q 48 mm
   pins: [A+ passive, A- passive, B+ passive, B- passive]
   spice: &stepper
     kind: behavioral
@@ -215,6 +216,9 @@
     speed: !q 353 deg/s
     travel: !q 120 deg
     mass: !q 55 g
+    body_length: !q 40.7 mm
+    body_width: !q 42.9 mm
+    body_thickness: !q 19.7 mm
     load_fraction: 1.0
   pins: [SIG input, VCC power_in, GND ground]
   spice: &servo
@@ -248,6 +252,9 @@
     speed: !q 600 deg/s
     travel: !q 180 deg
     mass: !q 9 g
+    body_length: !q 22.2 mm
+    body_width: !q 31 mm
+    body_thickness: !q 11.8 mm
     resting_current: !q 10 mA
     running_current: !q 0.25 A
     stall_current: !q 0.75 A

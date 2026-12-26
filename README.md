@@ -204,8 +204,9 @@ For a gear, **Add a gear that meshes** makes a second one with the teeth that yo
 
 **Test strength** shows whether a part is strong enough. Click where it's held, click where something pushes on it, and type how hard.
 Forge bends the part, colours it by how much of its strength is used, marks the weakest place, and says how many times that load it holds.
+Choose **It falls onto the part** to see what happens when something is dropped on it.
 It knows that prints are weaker between their layers, and tells you if another print position would be stronger. It's an estimate: it
-doesn't check impacts, heat or loads that last for months, so never rely on it where somebody could get hurt.
+doesn't check heat or loads that last for months, and a fall is only a rough guess, so never rely on it where somebody could get hurt.
 
 On the start page, the **⋯** menu of a project makes a copy to try something else, or saves the project as one `.forge` file, for a backup
 or another computer. **Open a project file…** opens it there. Both hold the whole design and your own parts that it uses, but no approvals, chat
@@ -336,7 +337,10 @@ start Forge. To back up a project, copy its folder.
   design yourself before you build it or connect it to power.
 - **Parts marked "unverified"** have data that nobody has confirmed against a datasheet.
 - **Print checks are estimates.** They look only at the shape of a part, not at strength, warping or your slicer's settings. A part that
-  is too large for your printer is reported, but Forge can't split it for you yet.
+  is too large for your printer is reported, and you can split it in the 3D model tab.
+- **Air, friction and heat** are estimates. The air slows every moving part as if it were a box, joints without a friction of their own
+  count as dry plastic, and motors warm up in a room of 25 °C. Forge can't show whether something flies, and moving parts don't push
+  each other.
 - **Joints between parts** get matching holes and the right length of screw, but Forge doesn't check how strong they are.
 - **Code runs only for the Arduino Uno and Nano**, up to 20 seconds at a time. You can send text to Serial, and about twenty kinds of
   modules answer the code: displays with dots, digits or letters, colour LEDs, buzzers, a keypad, a remote control, and sensors for distance,
