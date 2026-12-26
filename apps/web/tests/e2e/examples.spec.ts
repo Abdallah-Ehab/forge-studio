@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(30)
+  await expect(list.getByRole('button')).toHaveCount(31)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -432,7 +432,7 @@ test.describe('live code', () => {
 
   test('a robot arm remembers where it was', async ({ page }) => {
     test.setTimeout(170_000)
-    const at = await drive(page, /Robot arm/)
+    const at = await drive(page, /Robot arm that remembers/)
     await page.getByRole('slider', { name: 'RV1 Position' }).fill('0.7')
     await page.getByRole('slider', { name: 'RV2 Position' }).fill('0.8')
     await expect.poll(() => at('turn'), { timeout: 40_000 }).toBeGreaterThan(29)
@@ -456,6 +456,45 @@ test.describe('live code', () => {
     await page.screenshot({ path: 'test-results/example-arm-small.png' })
     await expect(serial).toContainText('done', { timeout: 40_000 })
     expect(await at('turn')).toBeLessThan(-12)
+  })
+
+  test.describe(() => {
+    test.use({ allowErrors: [/status of 422/] }) // the ball that is too heavy
+    test('a robot arm picks up a block that a person can change', async ({ page }) => {
+      test.setTimeout(170_000)
+      await page.setViewportSize({ width: 1600, height: 950 })
+      await page.goto(BASE)
+      await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /carries a block/ }).click()
+      await openTab(page, 'Motion sim')
+      const table = page.getByRole('region', { name: 'Things on the table' })
+      await expect(table.getByTestId('thing-block')).toContainText('10 g')
+      await table.getByRole('button', { name: 'Add a thing…' }).click()
+      const form = page.getByRole('form', { name: 'New thing' })
+      await form.getByRole('radio', { name: 'Ball' }).click()
+      await expect(form).toBeVisible() // a choice saves nothing yet
+      await form.getByLabel('Diameter').fill('18')
+      await form.getByLabel('Place x').fill('0')
+      await form.getByLabel('Place y').fill('-100')
+      await form.getByLabel('Weight').fill('5000000')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(table.getByRole('alert')).toBeVisible() // nothing weighs five tonnes here
+      await form.getByLabel('Weight').fill('2,5')
+      await form.getByRole('button', { name: 'Save' }).click()
+      await expect(table.getByTestId('thing-ball1')).toContainText('2.5 g')
+      await page.screenshot({ path: 'test-results/things.png' })
+      await page.getByRole('button', { name: 'Start', exact: true }).click()
+      await expect(page.getByTestId('live-serial')).toContainText('ready', { timeout: 60_000 })
+      const button = page.getByRole('switch', { name: /SW1/ })
+      await button.click()
+      await expect(page.getByTestId('live-serial')).toContainText('got it', { timeout: 70_000 })
+      await button.click()
+      await page.waitForTimeout(5000)
+      await page.screenshot({ path: 'test-results/things-held.png' })
+      await table.getByRole('button', { name: 'Put them back' }).click()
+      await table.getByRole('button', { name: 'Remove Ball1' }).click()
+      await expect(table.getByTestId('thing-ball1')).toHaveCount(0)
+      await expect(page.getByTestId('machine')).toHaveAttribute('data-running', 'no')
+    })
   })
 
   test('a robot car drives by itself, goes round boxes and can be put back', async ({ page }) => {

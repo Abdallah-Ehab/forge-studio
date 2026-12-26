@@ -477,6 +477,23 @@
       "title": "Run Id",
       "type": "string"
     },
+    "things": {
+      "anyOf": [
+        {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Loose things that a machine can push and lift, as machine_get gives them",
+      "title": "Things"
+    },
     "title": {
       "default": "",
       "title": "Title",
@@ -488,7 +505,8 @@
     "kind",
     "title",
     "circuit",
-    "floor"
+    "floor",
+    "things"
   ],
   "title": "SimStarted",
   "type": "object"

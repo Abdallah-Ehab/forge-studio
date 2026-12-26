@@ -8,10 +8,12 @@ import { Transport } from '@/components/Transport'
 import { Empty, Icon, Segmented, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
 import { FloorScene, Track } from '@/components/FloorScene'
+import { ThingsScene } from '@/components/Things'
 import { floorBounds, pathBounds, placed, placesAt, type RecordedFloor } from '@/lib/floor'
 import { assemblyBounds, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { shownFrom } from '@/lib/markers'
+import { withThings } from '@/lib/things'
 import { si, toBase } from '@/lib/units'
 import { motionPlayback, type Playback } from '@/state/playback'
 import type { RunView } from '@/state/reducer'
@@ -190,11 +192,12 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
   const kin = useMemo(() => new Kinematics(assembly), [assembly])
   const still = useMemo(() => assemblyBounds(assembly, parts), [assembly, parts])
   const { count } = frames
-  const { floor } = r
+  const { floor, things } = r
+  const table = still.isEmpty() ? 0 : still.min.y
   const bounds = useMemo(() => {
     const path = pathBounds(frames, still)
-    return floor ? path.clone().union(floorBounds(floor.floor, toBase(floor.level), still)) : path
-  }, [frames, still, count, floor]) // eslint-disable-line
+    return floor ? path.clone().union(floorBounds(floor.floor, toBase(floor.level), still)) : withThings(path, things, table)
+  }, [frames, still, count, floor, things, table]) // eslint-disable-line
   const place = useCallback((id: string) => placed(kin, assembly, frames, motionPlayback.t).get(id) ?? kin.home.get(id)!, [kin, assembly, frames])
   const tones = useMemo(() => {
     const m = new Map<string, Tone>()
@@ -209,6 +212,7 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
     <Stage3D bounds={bounds} view={view} fitKey={fitKey} snug={!!floor} label={`Motion replay, ${r.run.title}`}>
       <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={tones} clip={null} fresh={none} place={place} />
       <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} />
+      {!!things.length && <ThingsScene things={things} table={table} frames={frames} playback={motionPlayback} />}
       {floor && <RecordedScene floor={floor} />}
       {frames.index.has('floor(x)') && <Track frames={frames} playback={motionPlayback} level={still.isEmpty() ? 0 : still.min.y} />}
     </Stage3D>

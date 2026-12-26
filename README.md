@@ -56,7 +56,7 @@ in the addresses below.
 
 You don't need an AI to begin. If you have never built anything, start with **Learn by building**: nine short lessons, from the first LED to a
 program that plays a melody and a box with a lid to print. You build, and Forge measures it after every change and says what is still missing. The start page has ready-made circuits: a first light, a lamp with a knob, a traffic light with code, motors,
-a weather station with a display, and seven machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier, a robot arm that remembers, a robot car that drives around boxes, one that follows a line and one that you steer with a joystick. Seven more are only to print: a box with a hinge, gears with a crank, a drawer, a vase, a jar with a screw lid, a phone stand and a wall hook. Each one opens as your own draft with a list of things to try.
+a weather station with a display, and eight machines that move in 3D: a sliding gate, a camera head with a joystick, a garage with a barrier, a robot arm that remembers, one that carries a block, a robot car that drives around boxes, one that follows a line and one that you steer with a joystick. Seven more are only to print: a box with a hinge, gears with a crank, a drawer, a vase, a jar with a screw lid, a phone stand and a wall hook. Each one opens as your own draft with a list of things to try.
 
 ## 3. Connect an agent
 
@@ -339,8 +339,9 @@ start Forge. To back up a project, copy its folder.
 - **Print checks are estimates.** They look only at the shape of a part, not at strength, warping or your slicer's settings. A part that
   is too large for your printer is reported, and you can split it in the 3D model tab.
 - **Air, friction and heat** are estimates. The air slows every moving part as if it were a box, joints without a friction of their own
-  count as dry plastic, and motors warm up in a room of 25 °C. Forge can't show whether something flies, and moving parts don't push
-  each other.
+  count as dry plastic, and motors warm up in a room of 25 °C. Forge can't show whether something flies.
+- **A machine can push, hold and lift loose things**: blocks, balls and cans that you put beside it. They are hard and never dent. The parts
+  of the machine itself still pass through each other there, and it doesn't work yet for a machine that drives.
 - **Joints between parts** get matching holes and the right length of screw, but Forge doesn't check how strong they are.
 - **Code runs only for the Arduino Uno and Nano**, up to 20 seconds at a time. You can send text to Serial, and about twenty kinds of
   modules answer the code: displays with dots, digits or letters, colour LEDs, buzzers, a keypad, a remote control, and sensors for distance,

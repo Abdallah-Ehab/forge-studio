@@ -44,6 +44,9 @@ class _Example(Model):
     code: dict[Ref, str] = Field(default_factory=dict)
     code_from: dict[Ref, str] = Field(default_factory=dict, description="Files for longer sketches")
     machine_from: str | None = Field(default=None, description="File with the calls that build its 3D parts")
+    things: list[dict[str, Any]] = Field(
+        default_factory=list, description="Loose things beside the machine, for machine_things"
+    )
 
 
 @functools.cache
@@ -89,6 +92,9 @@ def build_machine(ctx: ToolContext, example: _Example) -> None:
             ctx.check_cancelled()
             spec = get_tool(name)
             spec.fn(ctx, spec.input_model.model_validate(args))
+    if example.things:
+        spec = get_tool("machine_things")
+        spec.fn(ctx, spec.input_model.model_validate({"things": example.things}))
 
 
 class ExampleOut(Model):

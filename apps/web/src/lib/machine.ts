@@ -3,6 +3,7 @@ import type { Display } from './displays'
 import { RunFrames } from './frames'
 import type { CodeState } from './livecode'
 import type { FloorOut } from './floor'
+import type { Thing } from './things'
 import type { Quantity, QuantityVec3 } from '@/types/forge'
 
 export type Link =
@@ -26,6 +27,8 @@ export interface Machine {
   floor: FloorOut | null
   /** Which floor that is, to notice when somebody else has changed it. */
   floor_revision: string
+  /** Loose things on the table, and how high the table is. */
+  things: Thing[]; table: Quantity; things_revision: string
   code: string | null; controls: Control[]; problems: string[]; assumptions: string[]
 }
 interface Started { session_id: string; channels: string[]; motion: string[]; dt: number; displays: Display[]; unfinished: string[]; machine: Machine }

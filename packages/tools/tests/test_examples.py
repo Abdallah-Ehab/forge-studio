@@ -303,6 +303,70 @@ def test_the_robot_arm_goes_where_it_was_before(tmp_path: Path) -> None:
         assert _share_of_strongest(started, out, f"{joint}-motor", "1.2 kgf*cm") < 0.6  # the weakest sold
 
 
+def _carry(tmp_path: Path, seconds: float, closed: int = 4, **changed: Any) -> dict[str, Any]:
+    started = Started(tmp_path, "pick-and-place")
+    block = started.call("machine_get")["things"][0]
+    started.call("machine_things", things=[block | changed])
+    board = started.call("firmware_get")["boards"][0]
+    code = board["code"].replace("CLOSED = 4;", f"CLOSED = {closed};")
+    started.call("firmware_set", ref="U1", code=code, revision=board["revision"])
+    press = [_changes(0.3, SW1__active=True), _changes(0.5, SW1__active=False)]
+    out = started.call("machine_run", length={"value": seconds, "unit": S}, moments=press)
+    return out | out["things"][0]
+
+
+@needs_compiler
+def test_the_arm_carries_a_block_to_the_side(tmp_path: Path) -> None:
+    out = _carry(tmp_path, 16.5)
+    assert out["serial"].splitlines() == ["ready, press the button", "got it", "put down"]
+    x, y, z = out["end"]["value"]
+    assert out["start"]["value"] == [85, -4.5, 0]
+    assert np.hypot(x, y) == pytest.approx(87, abs=5) and np.degrees(np.arctan2(y, x)) == pytest.approx(
+        48, abs=5
+    )
+    assert out["highest"]["value"] > 35 and abs(z) < 0.5 and not out["lifted"]
+
+
+@needs_compiler
+@pytest.mark.parametrize(
+    ("closed", "changed", "holds"),
+    [
+        (4, {"mass": {"value": 100, "unit": "g"}}, False),
+        (4, {"grip": 0.1}, False),
+        (14, {}, False),
+        (0, {"mass": {"value": 100, "unit": "g"}, "width": {"value": 8, "unit": "mm"},
+             "x": {"value": 84, "unit": "mm"}}, True),
+    ],
+    ids=["heavy", "slippery", "open", "narrow"],
+)  # fmt: skip
+def test_the_arm_holds_only_what_it_can(
+    tmp_path: Path, closed: int, changed: dict[str, Any], holds: bool
+) -> None:
+    out = _carry(tmp_path, 8.6, closed, **changed)
+    assert out["lifted"] is holds and (out["highest"]["value"] > 35) is holds
+
+
+def test_things_are_kept_and_guarded(tmp_path: Path) -> None:
+    started = Started(tmp_path, "pick-and-place")
+    machine = started.call("machine_get")
+    ball = {"id": "ball1", "shape": "ball", "width": {"value": 10, "unit": "mm"}}
+    ball |= {
+        "mass": {"value": 5, "unit": "g"},
+        "x": {"value": 0, "unit": "mm"},
+        "y": {"value": 90, "unit": "mm"},
+    }
+    both = [*machine["things"], ball]
+    after = started.call("machine_things", things=both, revision=machine["things_revision"])
+    assert [t["id"] for t in after["things"]] == ["block", "ball1"]
+    with pytest.raises(ForgeError, match="have changed"):
+        started.call("machine_things", things=[], revision=machine["things_revision"])
+    with pytest.raises(ForgeError, match="same id"):
+        started.call("machine_things", things=[ball, ball])
+    started.call("machine_link", links=[])  # links leave the things alone
+    assert len(started.call("machine_get")["things"]) == 2
+    assert started.call("machine_things", things=[])["things_revision"] == "none"
+
+
 @needs_compiler
 def test_the_car_finds_its_way(tmp_path: Path) -> None:
     started = Started(tmp_path, "robot-car")

@@ -8,6 +8,7 @@ import { Divider, GraphStack, usePaneSize } from '@/components/Panes'
 import { Instances, makeSharedView, Stage3D, type SharedView, type Tone } from '@/components/Scene3D'
 import { Scope } from '@/components/Scope'
 import { Empty, Icon, Segmented } from '@/components/ui'
+import { ThingsPanel, ThingsScene } from '@/components/Things'
 import { WheelForm } from '@/components/Wheels'
 import { ApiError, errorText } from '@/lib/api'
 import type { Control, ControlValue } from '@/lib/bench'
@@ -16,6 +17,7 @@ import { atStart, floorBounds, Odometer, placed, RESTART, speedAt, type Floor, t
 import { assemblyBounds, Kinematics } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { LiveMachine, linkText, type FloorSaved, type Link, type Machine, type MachineJoint, type MachineState } from '@/lib/machine'
+import { withThings, type Thing } from '@/lib/things'
 import { floorWithPlaces, MOST_FAR } from '@/lib/track'
 import { si, sig, toBase } from '@/lib/units'
 import { drives, forwards, mountOf, standOf } from '@/lib/wheels'
@@ -27,6 +29,7 @@ import type { Group } from 'three'
 
 const none = {}
 const noControls: Control[] = []
+const noThings: Thing[] = []
 const noTones = new Map<string, Tone>()
 
 /** The whole machine live: code, circuit and moving parts, while the user presses the buttons. */
@@ -69,12 +72,14 @@ function useMachine(projectId: string, assembly: Assembly) {
   const design = useStudio((s) => s.live.circuit)
   const code = useStudio((s) => s.live.code)
   const draft = useStudio((s) => s.live.fresh.draft)
+  const asked = useRef(0)
   const look = useCallback(async (): Promise<Machine | null> => {
+    const mine = ++asked.current // an older answer may come later, and mustn't replace this one
     try {
       const found = (await api.callTool(projectId, 'machine_get', {})) as Machine
-      if (alive.current) { setMachine(found); setError(null) }
+      if (alive.current && mine === asked.current) { setMachine(found); setError(null) }
       return found
-    } catch (e) { if (alive.current) { setMachine(null); setError(errorText(e, 'The machine wasn’t read.')) }; return null }
+    } catch (e) { if (alive.current && mine === asked.current) { setMachine(null); setError(errorText(e, 'The machine wasn’t read.')) }; return null }
   }, [projectId])
   useEffect(() => { stop(); void look() }, [look, stop, design, code, draft, assembly])
 
@@ -126,11 +131,24 @@ function useMachine(projectId: string, assembly: Assembly) {
       return 'saved'
     } catch (e) { return e instanceof ApiError && e.code === 'Conflict' ? 'conflict' : { error: errorText(e, 'The floor wasn’t saved.') } }
   }, [projectId, stop])
-  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor, letGo }
+  /** Resolves to what went wrong, or null. */
+  const saveThings = useCallback(async (things: Thing[], revision: string): Promise<string | null> => {
+    try {
+      const next = (await api.callTool(projectId, 'machine_things', { things, revision })) as Machine
+      stop()
+      if (alive.current) setMachine(next)
+      return null
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === 'Conflict')) return errorText(e, 'The things weren’t saved.')
+      await look()
+      return 'Somebody else, such as your agent, has just changed the things. Look at them and try again.'
+    }
+  }, [projectId, stop, look])
+  return { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor, saveThings, letGo }
 }
 
 function Live({ projectId, assembly, modes }: { projectId: string; assembly: Assembly; modes: ReactNode }) {
-  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor, letGo } = useMachine(projectId, assembly)
+  const { machine, state, frames, version, running, error, note, start, stop, operate, send, link, look, saveFloor, saveThings, letGo } = useMachine(projectId, assembly)
   const [shared] = useState<SharedView>(makeSharedView)
   const [fitKey, setFitKey] = useState(0)
   const [byHand, setByHand] = useState(false)
@@ -200,6 +218,8 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
         {machine && (floor || machine.floor || canDrive) && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} places={places}
           edit={floor && (() => setEditing({ given: floor, revision: machine.floor_revision }))} keep={(at) => putFloor(floorWithPlaces(machine.floor!.floor, at))}
           form={(close) => <WheelForm assembly={assembly} parts={parts} floor={machine.floor?.floor ?? null} save={putFloor} cancel={close} />} />}
+        {machine && !machine.floor && works && <ThingsPanel things={machine.things} on={running === 'yes'} operate={operate} save={(t) => saveThings(t, machine.things_revision)}
+          beside={Math.ceil((assemblyBounds(assembly, parts).max.x + 0.03) * 100) * 10} />}
         {editing && <FloorPad {...editing} running={on} save={saveFloor} onClose={() => setEditing(null)}
           fresh={async () => { const m = await look(); return m && { floor: m.floor, revision: m.floor_revision } }} />}
         {shown && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
@@ -287,10 +307,13 @@ function Scene({ assembly, frames, view, fitKey, floor, machine, places, move, f
   const versions = useStudio((s) => s.live.partVersion)
   const groups = useRef(new Map<string, Group>())
   const kin = useMemo(() => new Kinematics(assembly), [assembly])
+  const things = (!machine?.floor && machine?.things) || noThings
+  const table = machine ? toBase(machine.table) : 0
   const bounds = useMemo(() => {
     const still = assemblyBounds(assembly, parts)
-    return floor ? floorBounds(floor.floor, toBase(floor.level), still) : still
-  }, [assembly, parts, floor])
+    if (floor) return floorBounds(floor.floor, toBase(floor.level), still)
+    return things.length ? withThings(still, things, table) : still
+  }, [assembly, parts, floor, things, table])
   const poses = useCallback(() => {
     if (frames?.count) return placed(kin, assembly, frames, machinePlayback.t)
     if (!floor) return kin.home
@@ -302,6 +325,7 @@ function Scene({ assembly, frames, view, fitKey, floor, machine, places, move, f
     <Stage3D bounds={bounds} view={view} fitKey={fitKey} snug={!!floor} label="The machine, live">
       <Instances instances={assembly.instances} parts={parts} versions={versions} groups={groups} tones={noTones} clip={null} fresh={none} place={place} />
       {frames && <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} playback={machinePlayback} />}
+      {!!things.length && <ThingsScene things={things} table={table} frames={frames} playback={machinePlayback} />}
       {floor && <FloorScene out={floor} places={places} move={move} />}
       {floor && frames && <Track frames={frames} playback={machinePlayback} level={toBase(floor.level)} />}
       {floor && frames && follow && <FollowCamera frames={frames} playback={machinePlayback} out={floor} />}

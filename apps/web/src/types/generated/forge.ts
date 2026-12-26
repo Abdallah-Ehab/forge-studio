@@ -721,6 +721,8 @@ export interface SimStarted {
   circuit: Circuit | null;
   /** What a machine on wheels drives over, as machine_get gives it. `moves`: the boxes that somebody moved meanwhile */
   floor: Record<string, unknown> | null;
+  /** Loose things that a machine can push and lift, as machine_get gives them */
+  things: Record<string, unknown>[] | null;
 }
 
 export interface SpiceModel {

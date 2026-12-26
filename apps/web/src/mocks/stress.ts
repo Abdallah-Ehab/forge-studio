@@ -53,12 +53,12 @@ export function stressSteps(): Step[] {
   return [
     { wait: 0, type: 'project.created', actor: 'user', data: project },
     ...parts.map((p) => step('circuit.component_added', p)), ...nets.map((n) => step('circuit.net_connected', n)),
-    step('sim.started', { run_id: 'big-spice', kind: 'spice_tran', title: '300 components', circuit: null, floor: null }),
+    step('sim.started', { run_id: 'big-spice', kind: 'spice_tran', title: '300 components', circuit: null, floor: null, things: null }),
     ...batches('big-spice', 'spice_tran', 1e-4, 240, spice, (c, t) => (c < nets.length ? 5 * (1 - ((c % (COLS - 1)) + 1) / COLS) : 0.02 * Math.sin(t * 300 + row(c - nets.length)))),
     step('sim.completed', makeRun('big-spice', 'spice_tran', '300 components', {})),
     ...kinds.map((k) => step('cad.part_created', mockPart(k))),
     step('assembly.changed', { name: 'main', instances, joints, actuators: [], loads: [] }),
-    step('sim.started', { run_id: 'big-motion', kind: 'mujoco', title: '200 parts', circuit: null, floor: null }),
+    step('sim.started', { run_id: 'big-motion', kind: 'mujoco', title: '200 parts', circuit: null, floor: null, things: null }),
     ...batches('big-motion', 'mujoco', 1 / 60, 240, joints.map((j) => `q(${j.id})`), (c, t) => t * (1 + (c % 5))),
     step('sim.completed', makeRun('big-motion', 'mujoco', '200 parts', {})),
   ]

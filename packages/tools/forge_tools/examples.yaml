@@ -840,6 +840,51 @@
     U1: robot_arm.ino
   machine_from: robot_arm.yaml
 
+- id: pick-and-place
+  title: Robot arm that carries a block
+  level: 3
+  summary: Press a button, and the arm picks up a block, carries it to the side and puts it down. The next time it brings it back.
+  tips:
+    - Press Start in the Motion sim tab, then press SW1. The arm really holds the block between its fingers. Nothing is glued. When it has put it down, press SW1 again.
+    - Below “Things on the table”, change the weight of the block to 100 g. It slips out. The motor is strong enough, but around a block of 10 mm the fingers aren't parallel, so they squeeze it out like a wet pip.
+    - Now make the block 8 mm wide, put it at x 84 mm, and change CLOSED in the Code tab to 0. The fingers are nearly parallel, and the same 100 g hold.
+    - Change the friction to 0.1, like wet soap. Does the block slip out?
+    - Move the block 30 mm to the side. The arm has no eyes, so it misses.
+    - Change CLOSED to 14. The fingers don't quite reach the block, and it stays where it is.
+    - While it holds the block, the servo of the gripper pushes all the time and draws a lot of current. A real one gets warm, so don't let it hold for minutes.
+  parts:
+    PS1: {part: generic-dc-source, at: [48, 22], set: {output_voltage: 5 V, max_current: 4 A}}
+    U1: {part: arduino-uno-r3, at: [0, 0]}
+    U2: {part: adafruit-815, at: [28, 0]}
+    M1: {part: towerpro-sg90, at: [52, -12]}
+    M2: {part: towerpro-sg90, at: [52, -4]}
+    M3: {part: towerpro-sg90, at: [52, 4]}
+    M4: {part: towerpro-sg90, at: [52, 12]}
+    C1: {part: capacitor-electrolytic-generic, value: 1000 uF, at: [36, 22]}
+    SW1: {part: pushbutton-generic, at: [-22, 4]}
+  nets:
+    5V: U1.5V U2.VCC
+    SERVO5V: PS1.V+ U2.V+ M1.VCC M2.VCC M3.VCC M4.VCC C1.+
+    SDA: U1.A4 U2.SDA
+    SCL: U1.A5 U2.SCL
+    BUTTON: U1.D2 SW1.1
+    SERVO1: U2.PWM0 M1.SIG
+    SERVO2: U2.PWM1 M2.SIG
+    SERVO3: U2.PWM2 M3.SIG
+    SERVO4: U2.PWM3 M4.SIG
+    GND: PS1.V- U1.GND U2.GND M1.GND M2.GND M3.GND M4.GND C1.- SW1.2
+  code_from:
+    U1: pick_and_place.ino
+  machine_from: robot_arm.yaml
+  things:
+    - id: block
+      width: {value: 10, unit: mm}
+      depth: {value: 14, unit: mm}
+      height: {value: 20, unit: mm}
+      mass: {value: 10, unit: g}
+      x: {value: 85, unit: mm}
+      y: {value: -4.5, unit: mm}
+
 - id: robot-car
   title: Robot car that finds its way
   level: 3

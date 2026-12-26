@@ -8,13 +8,15 @@ slowly: the inertia that each joint feels, gravity, and the friction in coupling
 """
 
 import base64
+import functools
 import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import partial
-from itertools import pairwise
+from itertools import pairwise, product
 from math import degrees, isfinite, pi, radians
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import numpy as np
@@ -45,9 +47,14 @@ from forge_electronics.circuit import find_component, param, quantity
 from forge_electronics.devices import DEVICES, Reading
 from forge_electronics.live import SAMPLE_S, LiveCircuit, ShaftMotor
 from forge_electronics.sketch import runnable
+from forge_mechanical.convex import convex_pieces
+from forge_mechanical.geometry import load_shape
 from forge_parts import get_part
 from forge_parts.own import base_of
 from forge_physics.live import LiveJoints
+from forge_physics.mjcf import to_assembly
+from forge_physics.things import MOST as MOST_THINGS
+from forge_physics.things import Thing, Things, thing_channels
 from pydantic import (
     AwareDatetime,
     Field,
@@ -93,7 +100,7 @@ from forge_tools.livecode import (
     stop_session,
     waves_of,
 )
-from forge_tools.mechanical import assembly_parts
+from forge_tools.mechanical import _brep, assembly_parts
 from forge_tools.physics import PLAYBACK_RATE
 from forge_tools.registry import ToolContext, tool
 
@@ -108,6 +115,7 @@ _STUCK_S = 0.1
 _POSITIONS = 21  # of each joint, in the facts
 _MAX_EVENTS = 200
 _BATCH_BYTES = 48 * 1024
+_THINGS_BACK = "things:restart"
 _HAND = "joint:"
 """Begins the control of a joint that a person pushes by hand."""
 _HAND_SPEED = {"m": 0.3, "rad": pi}
@@ -220,11 +228,12 @@ Link = Annotated[
 class Links(Model):
     items: list[Link] = Field(default_factory=list)
     floor: Floor | None = None
+    things: list[Thing] = Field(default_factory=list)
 
     @model_serializer(mode="wrap")
     def _short(self, make: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """A machine without a floor is saved as it always was."""
-        return {k: v for k, v in make(self).items() if k != "floor" or v is not None}
+        """A machine without a floor and things is saved as it always was."""
+        return {k: v for k, v in make(self).items() if k not in ("floor", "things") or v}
 
 
 def load_links(store: ProjectStore) -> Links:
@@ -365,6 +374,8 @@ class Machine:
     ground: Ground | None = None
     """The floor, for a machine on wheels."""
     eyes: dict[Ref, Eye] = field(default_factory=dict)
+    things: Things | None = None
+    """What it can push and lift. Only made for a run, because it takes a moment."""
 
 
 def _drive(a: Actuator, circuit: Circuit, joints: LiveJoints, links: list[Link], notes: list[str]) -> Drive:
@@ -477,7 +488,8 @@ def machine_of(
     begins = joints.start(positions)
     drives, still = list[Drive](), dict[Id, str]()
     notes = [
-        "Rigid bodies. Parts don't touch or stop each other; only the limits of the joints are end stops",
+        "Rigid bodies. Parts of the machine don't touch or stop each other; only the limits of the joints "
+        "are end stops",
         "Backlash, bending, heat, and how a motor changes when it gets warm are not simulated",
     ]
     for a in assembly.actuators:
@@ -552,7 +564,9 @@ def machine_of(
             "high as it is, also from slanted and soft surfaces, where a real one often hears nothing"
         )
     if bare := [j.id for j in joints.joints if j.damping is None and j.friction is None]:
-        notes.append(f"No bearing friction was given for {', '.join(bare)}, so it is taken as zero")
+        notes.append(
+            f"No friction was given for {', '.join(bare)}, so it is estimated as dry plastic on a thin shaft"
+        )
     if any(d.kind == "dc_brushed" for d in drives):
         notes.append("A gearmotor without power holds only by its own friction; gears often hold better")
     inertia = [i for i in range(len(joints.independent)) if joints.rotors[i]]
@@ -592,6 +606,10 @@ class MachineEngine(Engine):
         self.names += [f"tau({d.actuator.id})" for d in machine.drives]
         self.ground = machine.ground
         self.names += floor_channels(self.ground) if self.ground else []
+        self.things = machine.things
+        self.names += thing_channels(self.things.things) if self.things else []
+        self._pulled = [0.0] * len(machine.drives)
+        self._pulled_for = 0.0
         self.where = {n: k for k, n in enumerate(ids)}
         self.told: dict[str, Any] = {}
         self.hands: dict[Id, float] = {}
@@ -619,6 +637,21 @@ class MachineEngine(Engine):
         out = self.machine.joints.frozen(self.x, self.v, ahead)
         if self.machine.ground:
             out["body"] = self.machine.ground.frozen()
+        if self.things and ahead > 0:
+            pushed = self.things.on(self.x, self.v, self._pull(), ahead)
+            out["load"] = [a - float(b) for a, b in zip(out["load"], pushed, strict=True)]
+            self._pulled_for = ahead
+        return out
+
+    def _pull(self) -> Any:
+        """How strongly the motors turned each joint in the time just before, in N*m."""
+        out = np.zeros(len(self.x))
+        shafts = self.live.shafts if self._pulled_for else None
+        now = (shafts and shafts.impulse) or self._pulled
+        if self._pulled_for:
+            for d, a, b in zip(self.machine.drives, now, self._pulled, strict=True):
+                out[d.motor.joint] += (a - b) / self._pulled_for * d.motor.ratio
+        self._pulled = list(now)
         return out
 
     def controls(self) -> list[Control]:
@@ -633,6 +666,8 @@ class MachineEngine(Engine):
         if self.ground and change.control.startswith(FLOOR):
             self.ground.check(change.control, change.value)
             return
+        if self.things and change.control == _THINGS_BACK:
+            return
         ref = change.control.partition(".")[0]
         for link in self.machine.links:
             if link.ref == ref and not isinstance(link, ServoLink):
@@ -642,6 +677,10 @@ class MachineEngine(Engine):
     def operate(self, control: str, value: ControlValue) -> list[list[Any]]:
         if self.ground and control.startswith(FLOOR):
             self.ground.operate(control, value)
+            return []
+        if self.things and control == _THINGS_BACK:
+            if value:
+                self.things.restart()
             return []
         if not control.startswith(_HAND):
             return super().operate(control, value)
@@ -709,7 +748,8 @@ class MachineEngine(Engine):
         turned = [(a - b) / SAMPLE_S * r for a, b, r in zip(now, before, ratios, strict=True)]
         self._impulse = now
         there = floor_row(self.ground) if self.ground else []
-        self.motion.append([*joints.positions(self.x), *joints.positions(self.v), *turned, *there])
+        loose = self.things.row() if self.things else []
+        self.motion.append([*joints.positions(self.x), *joints.positions(self.v), *turned, *there, *loose])
 
     def _linked(self) -> dict[str, Any]:
         """The controls that joints operate, with their values now."""
@@ -876,6 +916,13 @@ class MachineOut(Model):
     problems: list[str] = Field(description="What isn't simulated, by name and with the reason")
     assumptions: list[str]
     floor: FloorOut | None = Field(default=None, description="For a machine on wheels")
+    things: list[Thing] = Field(
+        default_factory=list, description="Loose things on the table, from machine_things"
+    )
+    things_revision: str = Field(
+        description="Of these things. With it, machine_things keeps somebody else's change"
+    )
+    table: Quantity = Field(description="Height of the table in the assembly: its lowest point")
     floor_revision: str = Field(
         description="Of the floor in the project. With it, machine_floor keeps somebody else's change"
     )
@@ -883,6 +930,10 @@ class MachineOut(Model):
 
 def _floor_revision(floor: Floor | None) -> str:
     return content_hash([floor])[:16] if floor else "none"
+
+
+def _things_revision(things: list[Thing]) -> str:
+    return content_hash(things)[:16] if things else "none"
 
 
 def _floor_out(floor: Floor | None, ground: Ground | None) -> FloorOut | None:
@@ -983,7 +1034,10 @@ def _describe(store: ProjectStore, bench: Bench) -> MachineOut:
         ],
         problems=machine.problems,
         assumptions=machine.assumptions,
-        floor=_floor_out(floor := load_links(store).floor, machine.ground),
+        floor=_floor_out(floor := (kept := load_links(store)).floor, machine.ground),
+        things=kept.things,
+        things_revision=_things_revision(kept.things),
+        table=q(round(_table(store) * 1000, 2) + 0.0, "mm"),
         floor_revision=_floor_revision(floor),
     )  # fmt: skip
 
@@ -1017,7 +1071,7 @@ def machine_link(ctx: ToolContext, inp: LinkIn) -> MachineOut:
             if problem := _link_problem(link, bench.circuit, joints, assembly):
                 raise ValidationFailed(problem)
             items[link.ref] = link
-        _save(store, Links(items=list(items.values()), floor=kept.floor))
+        _save(store, Links(items=list(items.values()), floor=kept.floor, things=kept.things))
     return _describe(store, bench)
 
 
@@ -1048,7 +1102,101 @@ def machine_floor(ctx: ToolContext, inp: FloorIn) -> MachineOut:
             assembly = store.load_assembly()
             parts = assembly_parts(store, assembly)
             ground_of(inp.floor, assembly, parts, LiveJoints(assembly, parts), [])  # raises what is wrong
-        _save(store, Links(items=kept.items, floor=inp.floor))
+        if inp.floor and kept.things:
+            raise ValidationFailed(
+                "loose things don't work with a machine that drives yet; remove them first"
+            )
+        _save(store, Links(items=kept.items, floor=inp.floor, things=kept.things))
+    return _describe(store, bench)
+
+
+# --- Loose things ---------------------------------------------------------------------------------
+
+
+def _table(store: ProjectStore) -> float:
+    """The machine stands on a table, so that is where its lowest part ends, in m."""
+    assembly = store.load_assembly()
+    parts = assembly_parts(store, assembly)
+    lowest = []
+    for i in assembly.instances:
+        if box := parts[i.part_id].bounding_box:
+            a, b = box.min.m_as("m"), box.max.m_as("m")
+            corners = [np.array(c) for c in product(*zip(a, b, strict=True))]
+            lowest += [float(to_assembly(i.transform, c)[2]) for c in corners]
+    return min(lowest, default=0.0)
+
+
+@functools.lru_cache(maxsize=256)
+def _pieces(path: str, changed: int, size: int) -> tuple[list[Any], float]:
+    return convex_pieces(load_shape(Path(path)))
+
+
+def _with_things(ctx: ToolContext, machine: Machine) -> None:
+    """Put the loose things of the project beside the machine."""
+    store = ctx.project
+    things = load_links(store).things
+    if not things:
+        return
+    if machine.ground:
+        machine.problems.append("Loose things don't work with a machine that drives yet; they are left out")
+        return
+    assembly = store.load_assembly()
+    pieces, rough = dict[str, list[Any]](), []
+    names = sorted({i.part_id for i in assembly.instances})
+    for n, name in enumerate(names):
+        ctx.check_cancelled()
+        ctx.progress(0.05 * n / len(names), "finding out where parts can touch things", record=False)
+        path = _brep(store, name)
+        if not path.exists():
+            raise NotFound(f"part {name!r} has no geometry; create it again")
+        about = path.stat()
+        pieces[name], extra = _pieces(str(path), about.st_mtime_ns, about.st_size)
+        if extra > 0.1:
+            rough.append(store.load_part(name).name)
+    joints = machine.joints
+    machine.things = Things(things, assembly, joints.mech, pieces, joints.rotors, _table(store))
+    machine.problems += machine.things.inside(machine.start)
+    machine.assumptions.append(
+        "Loose things are hard and slide by the friction coefficient of each. They touch the parts and the "
+        "table, but not wires or screws that aren't in the assembly. Hands don't feel them exactly"
+    )
+    if rough:
+        machine.assumptions.append(
+            f"Hollows of {', '.join(rough)} are partly filled for touching, so nothing fits deep inside them"
+        )
+
+
+class ThingsIn(Model):
+    things: Annotated[list[Thing], Field(max_length=MOST_THINGS)] = Field(
+        description="In place of those before. An empty list takes all of them away"
+    )
+    revision: str | None = Field(
+        default=None,
+        description="The things_revision of machine_get that this is based on. Then it is refused if "
+        "somebody has changed them since",
+    )
+
+
+@tool(name="machine_things", title="Put loose things on the table", read_only=True, destructive=False)
+def machine_things(ctx: ToolContext, inp: ThingsIn) -> MachineOut:
+    """Put boxes, balls and cans beside a machine that stands still, such as a robot arm, so that machine_run
+    and the live mode show whether it can push, hold and lift them. They fall, slide and roll, and the motors
+    feel their weight. `machine_get` gives the height of the table; x and y are those of the assembly. In
+    machine_run, the control `things:restart` with true puts them back. It doesn't work with machine_floor.
+    This is kept in the project and isn't part of what the gates approve."""
+    store, bench = ctx.project, current_bench(ctx.project)
+    if len({t.id for t in inp.things}) < len(inp.things):
+        raise ValidationFailed("two things have the same id")
+    with store.lock("machine"):
+        kept = load_links(store)
+        now = _things_revision(kept.things)
+        if inp.revision is not None and inp.revision != now:
+            raise Conflict("the things have changed since they were read", {"revision": now})
+        if kept.floor and inp.things:
+            raise ValidationFailed(
+                "loose things don't work with a machine that drives yet; use the boxes of machine_floor"
+            )
+        _save(store, Links(items=kept.items, floor=kept.floor, things=inp.things))
     return _describe(store, bench)
 
 
@@ -1073,6 +1221,7 @@ def _prepare(ctx: ToolContext, inp: MachineIn) -> tuple[Bench, Machine, Program 
     if not machine.drives:
         why = " ".join(f"{p}." for p in machine.problems)
         raise ValidationFailed(f"no motor of the circuit moves a joint. {why}".strip())
+    _with_things(ctx, machine)
     board = _board(store, bench.circuit, inp.ref) if inp.use_code else None
     return bench, machine, program_for(ctx, bench, board, inp.clock) if board else None
 
@@ -1133,6 +1282,16 @@ class MotorFacts(Model):
     lost_steps: int | None = Field(description="Steppers: full steps that the shaft didn't follow")
 
 
+class ThingFact(Model):
+    """x and y of its middle, and the height of its lowest point above the table."""
+
+    id: Id
+    start: QuantityVec3
+    end: QuantityVec3
+    highest: Quantity
+    lifted: bool = Field(description="At the end it is off the table: held, or lying on something")
+
+
 class LinkFact(Model):
     at: Duration
     ref: Ref
@@ -1148,6 +1307,7 @@ class RunOut(Model):
     motors: list[MotorFacts]
     events: list[LinkFact] = Field(description="When joints pressed and let go their switches")
     drive: DriveFacts | None = Field(default=None, description="What a machine on wheels did on its floor")
+    things: list[ThingFact] = Field(default_factory=list, description="Where loose things went")
     friction_loss: Quantity = Field(description="Lost in gears, bearings and couplings")
     serial: str = Field(description="What the code printed with Serial")
     parts: list[BusPart] = Field(description="Displays, sensors and clocks on I2C or SPI: did they answer?")
@@ -1380,6 +1540,19 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     for j in joints:
         for hit in j.end_stops[:3]:
             problems.append(f"{j.joint_id} runs into its {hit.end} end stop at {hit.at} with {hit.speed}")
+    lay = list[ThingFact]()
+    if engine.things:
+        wide = len(thing_channels(engine.things.things))
+        lay = [
+            ThingFact(
+                id=f.id,
+                start=QuantityVec3(value=[round(v * 1000, 1) + 0.0 for v in f.start], unit="mm"),
+                end=QuantityVec3(value=[round(v * 1000, 1) + 0.0 for v in f.end], unit="mm"),
+                highest=q(round(f.highest * 1000, 1) + 0.0, "mm"),
+                lifted=f.lifted,
+            )
+            for f in engine.things.facts(motion[:, len(engine.names) - wide :])
+        ]
     drove = None
     if engine.ground:
         there = motion[:, len(engine.names) - len(floor_channels(engine.ground)) :]
@@ -1414,6 +1587,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
                 machine.joints.mech.xml,
                 inp,
                 *([engine.ground.floor] if engine.ground else []),
+                *(engine.things.things if engine.things else []),
             ]
         ),
         parameters={"draft": True, "stop_time": q(seconds, "s")},
@@ -1433,6 +1607,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
     ctx.emit("sim.started", SimStarted(
         run_id=run.id, kind=run.kind, title=run.title, circuit=bench.circuit,
         floor=stands.model_dump(mode="json") | {"moves": _moves(inp)} if stands else None,
+        things=[t.model_dump(mode="json") for t in engine.things.things] if engine.things else None,
     ))  # fmt: skip
     for batch in _frames(run.id, [*engine.names, *channels], kept):
         ctx.emit("sim.frame_batch", batch)
@@ -1446,6 +1621,7 @@ def machine_run(ctx: ToolContext, inp: RunIn) -> RunOut:
         motors=motors,
         events=[LinkFact(at=_seconds(e.t), ref=e.ref, what=e.text) for e in engine.happened],
         drive=drove,
+        things=lay,
         friction_loss=q(round(engine.live.shafts.rubbed, 4), "J"),
         serial=said.serial.decode(errors="replace"),
         parts=parts,

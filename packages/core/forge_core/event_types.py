@@ -145,6 +145,9 @@ class SimStarted(Model):
         description="What a machine on wheels drives over, as machine_get gives it. `moves`: "
         "the boxes that somebody moved meanwhile",
     )
+    things: list[dict[str, Any]] | None = Field(
+        default=None, description="Loose things that a machine can push and lift, as machine_get gives them"
+    )
 
 
 class SimProgress(Model):

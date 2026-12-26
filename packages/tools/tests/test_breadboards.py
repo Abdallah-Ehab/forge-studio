@@ -66,6 +66,7 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
     assert len(plan["wires"]) <= {
         "running-light": 28,
         "robot-arm": 33,
+        "pick-and-place": 24,
         "robot-car": 21,
         "line-follower": 22,
         "joystick-car": 20,
