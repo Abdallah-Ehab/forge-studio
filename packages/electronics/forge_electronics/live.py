@@ -20,6 +20,7 @@ import numpy as np
 from forge_core.errors import SimFailed, ValidationFailed
 from forge_core.schemas import Circuit, ParamValue, PinId, Ref
 from forge_core.units import q
+from forge_parts import get_part
 
 from forge_electronics.circuit import quantity
 from forge_electronics.netlist import Analysis, Builder, OpenSteps, Stimulus, word_of
@@ -48,13 +49,16 @@ class ShaftMotor:
     """Servos: the shortest and the longest pulse, in seconds."""
     angles: tuple[float, float] = (0.0, 0.0)
     """Servos: where the joint is with these two, in rad."""
+    esc: Ref | None = None
+    """Brushless motors: their speed controller, from `esc_wires`."""
 
 
 Frozen = dict[str, Any]
 """What holds for the joints during a short time, in SI units: `mass` and `damping` (matrices), and lists of
 `load` (the torque that holds a joint against gravity), `friction`, `low` and `high`. `hands`, if somebody
-pushes joints: rows of the joint, where to, and the highest speed and force. `body`, for a machine on wheels:
-see `Body` in `_shafts.py`."""
+pushes joints: rows of the joint, where to, and the highest speed and force. `heard`, for speed controllers
+whose signal comes straight from the code: rows of the motor, the time, and 1 for up or 0 for down. `body`,
+for a machine on wheels: see `Body` in `_shafts.py`."""
 
 
 @dataclass
@@ -74,6 +78,10 @@ class ShaftState:
     negative."""
     target: list[float | None] = field(default_factory=list)
     """Where a servo wants to go."""
+    throttle: list[float | None] = field(default_factory=list)
+    """Speed controllers: the share of the battery's voltage that the motor gets."""
+    armed: list[bool | None] = field(default_factory=list)
+    """Speed controllers: whether they have heard pulses for no throttle long enough to start."""
     rubbed: float = 0.0
     """Lost in gears and friction."""
     stopped: float = 0.0
@@ -109,7 +117,7 @@ class LiveCircuit:
         self._steps = OpenSteps((), {k: (v,) for k, v in changing.items()}, {p: states(*p) for p in pins})
         # The models of a short run are the exact ones. The real length goes in below.
         analysis = Analysis(stop_time=q(0.5, "s"), averaged=False)
-        driven = {m.ref for m in motors}
+        driven = {ref for m in motors for ref in (m.ref, m.esc) if ref}
         self._builder = Builder(circuit, analysis, self._steps, unfinished=True, driven=driven)
         self.netlist = self._builder.build()
         self.channels = list(self.netlist.channels)
@@ -192,6 +200,14 @@ class LiveCircuit:
             [t, f"v_{word}_{end}", self._steps.sources[f"v_{word}_{end}"][n], over] for end in ("en", "dc")
         ]
 
+    def mean_edges(self, t: float, ref: Ref, pin: PinId, share: float) -> list[list[Any]]:
+        """The same for a pin with pulses that nobody has to see one by one: its average voltage, when it is
+        high for this share of the time."""
+        source = f"v_{self._builder.words[ref]}_{word_of(pin)}_dc"
+        levels = self._steps.sources[source]
+        low, high = levels[STATES.index("low")], levels[STATES.index("high")]
+        return [[t, source, low + (high - low) * share, 1e-4]]
+
     def _setting(self, ref: Ref, name: str) -> str:
         return f"vx_{self._builder.setting_word(ref, name)}"
 
@@ -243,6 +259,59 @@ def _finite(frozen: Frozen) -> Frozen:
     return frozen | {k: [min(max(x, -1e30), 1e30) for x in frozen[k]] for k in ("low", "high")}
 
 
+def esc_wires(circuit: Circuit, ref: Ref) -> tuple[Ref, tuple[PinId, ...]]:
+    """The speed controller of a brushless motor, and the pins of the motor at its outputs A, B and C.
+    Raises ValidationFailed if it has none, or not all three wires lead to the same one."""
+    nets = {(p.ref, p.pin): n for n in circuit.nets for p in n.pins}
+    found: dict[Ref, dict[PinId, PinId]] = {}
+    for pin in ("U", "V", "W"):
+        net = nets.get((ref, pin))
+        for p in net.pins if net else ():
+            if p.pin in ("A", "B", "C") and _is_esc(circuit, p.ref):
+                found.setdefault(p.ref, {})[p.pin] = pin
+    for esc, wires in found.items():
+        if len(wires) == 3:
+            return esc, (wires["A"], wires["B"], wires["C"])
+    if found:
+        raise ValidationFailed(f"{ref} needs all three wires at A, B and C of the same speed controller")
+    raise ValidationFailed(f"{ref} is brushless, so it only turns with a speed controller (ESC) at its wires")
+
+
+def _is_esc(circuit: Circuit, ref: Ref) -> bool:
+    instance = next(c for c in circuit.components if c.ref == ref)
+    spice = get_part(instance.component_id).spice
+    return bool(spice and spice.name == "forge_esc")
+
+
+def _brushless(
+    builder: Builder, motor: ShaftMotor, instance: Any, part: Any, number: Any, current: Any
+) -> dict[str, Any]:
+    ref, esc = motor.ref, motor.esc
+    if esc is None:
+        raise ValidationFailed(f"{ref} has no speed controller")
+    _, wires = esc_wires(builder.circuit, ref)
+    own, its = next(c for c in builder.circuit.components if c.ref == esc), builder.parts[esc]
+
+    def node(pin: PinId) -> str | None:
+        net = builder.nets.get((esc, pin))
+        name = builder.nodes[net.name] if net else "0"
+        return None if name == "0" else name.lower()
+
+    # U, V, W at A, B, C turns it one way, and swapping any two wires the other way.
+    way = 1.0 if wires in (("U", "V", "W"), ("V", "W", "U"), ("W", "U", "V")) else -1.0
+    half = {wires[0]: way / 2, wires[1]: -way / 2, wires[2]: 0.0}
+    k = number("back_emf_constant")
+    return {
+        "kind": "brushless", "k": k, "gears": 1.0, "friction": number("idle_current") * k,
+        "ohms": number("winding_resistance"), "henry": number("winding_inductance"), "way": way,
+        "shape": [half[p] for p in ("U", "V", "W")], "current": current(wires[0]),
+        "sources": [*builder.driven[ref], *builder.driven[esc]],
+        "signal": node("SIG"), "signal_minus": node("GND"), "plus": node("BAT+"), "minus": node("BAT-"),
+        "pulses": [quantity(own, its, n, "s") for n in ("pulse_off", "pulse_full")],
+        "arming": quantity(own, its, "arming_time", "s"),
+    }  # fmt: skip
+
+
 def shaft_job(builder: Builder, motor: ShaftMotor) -> dict[str, Any]:
     """What `_shafts.py` has to know about a motor. Raises ValidationFailed if the library lacks a value."""
     ref = motor.ref
@@ -266,6 +335,8 @@ def shaft_job(builder: Builder, motor: ShaftMotor) -> dict[str, Any]:
         "sources": builder.driven[ref],
     }  # fmt: skip
     kind = part.params.get("motor_type")
+    if kind == "bldc":
+        return job | _brushless(builder, motor, instance, part, number, current)
     if kind == "dc_brushed":
         volts, amps = number("back_emf_constant"), number("torque_constant")
         return job | {

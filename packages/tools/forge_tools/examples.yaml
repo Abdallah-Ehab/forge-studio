@@ -885,6 +885,61 @@
       x: {value: 85, unit: mm}
       y: {value: -4.5, unit: mm}
 
+- id: drone
+  title: Drone that you can fly
+  level: 3
+  summary: Four propellers, a remote control, and an Arduino that keeps it level 250 times a second. Take off, fly around and land.
+  tips:
+    - Press Start in the Motion sim tab, and wait for “ready” in the serial monitor. Turn on Switch A of U4, and push the throttle up. The drone climbs to that height and stays there. Pull it down again to land.
+    - The right stick (roll and pitch) leans the drone, so that it flies that way. Let go, and it levels itself, but it keeps gliding for a while. That is how real ones fly too.
+    - The box “Will it fly?” knows before the first flight how strong the propellers are against the weight. While it runs, pull the voltage of BT1 down to 6 V. Press Stop, and it says “Only just”.
+    - Change TURN_P in the Code tab from 1.3 to 0. It sways more and more. With 6 it shakes, and the motors take more current than their speed controllers can give.
+    - Give it a wind of 5 m/s. It stays level and at its height, but it drifts away, because nothing on it knows where it is. For that it would need GPS or a camera.
+    - Swap the wires U and V of one motor. Its propeller then pushes down, and the drone turns over.
+    - For a real one, first test without propellers, then tied to the ground outside. Four propellers with 200 W each cut deeply. Real sensors shake and drift, so the numbers in the code need tuning.
+  parts:
+    BT1: {part: lipo-3s-2200, at: [0, 30]}
+    U1: {part: arduino-uno-r3, at: [14, 8]}
+    U2: {part: mpu6050-gy-521, at: [-14, 0]}
+    U3: {part: hc-sr04, at: [-14, 12]}
+    U4: {part: flysky-fs-ia6b, at: [-14, 22]}
+    U5: {part: tmotor-air-20a, at: [42, -8]}
+    U6: {part: tmotor-air-20a, at: [42, 4]}
+    U7: {part: tmotor-air-20a, at: [42, 16]}
+    U8: {part: tmotor-air-20a, at: [42, 28]}
+    M1: {part: tmotor-air2216ii-kv920, at: [64, -8]}
+    M2: {part: tmotor-air2216ii-kv920, at: [64, 4]}
+    M3: {part: tmotor-air2216ii-kv920, at: [64, 16]}
+    M4: {part: tmotor-air2216ii-kv920, at: [64, 28]}
+  nets:
+    BATTERY12V: BT1.V+ U1.VIN U5.BAT+ U6.BAT+ U7.BAT+ U8.BAT+
+    5V: U1.5V U2.VCC U3.VCC U4.VCC
+    SDA: U1.A4 U2.SDA
+    SCL: U1.A5 U2.SCL
+    RADIO: U1.D2 U4.PPM
+    ECHO: U1.D3 U3.ECHO
+    TRIGGER: U1.D8 U3.TRIG
+    SPEED1: U1.D4 U5.SIG
+    SPEED2: U1.D5 U6.SIG
+    SPEED3: U1.D6 U7.SIG
+    SPEED4: U1.D7 U8.SIG
+    M1A: U5.A M1.V
+    M1B: U5.B M1.U
+    M1C: U5.C M1.W
+    M2A: U6.A M2.U
+    M2B: U6.B M2.V
+    M2C: U6.C M2.W
+    M3A: U7.A M3.V
+    M3B: U7.B M3.U
+    M3C: U7.C M3.W
+    M4A: U8.A M4.U
+    M4B: U8.B M4.V
+    M4C: U8.C M4.W
+    GND: BT1.V- U1.GND U2.GND U3.GND U4.GND U5.GND U6.GND U7.GND U8.GND U5.BAT- U6.BAT- U7.BAT- U8.BAT-
+  code_from:
+    U1: drone.ino
+  machine_from: drone.yaml
+
 - id: robot-car
   title: Robot car that finds its way
   level: 3

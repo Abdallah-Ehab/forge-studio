@@ -202,6 +202,17 @@ DEVICES: dict[str, Device] = {
         "irreceiver", "infrared receiver", {"VS": None}, lines={"out": "OUT"}, heard=("out",),
         readings=(Reading("key", "Button on the remote", kind="keys", keys=REMOTE),),
     ),
+    "flysky-fs-ia6b": Device(
+        "ppmreceiver", "radio receiver", {"VCC": None}, lines={"ppm": "PPM"}, heard=("ppm",),
+        readings=(
+            Reading("roll", "Right stick, left and right", "percent", -100, 100),
+            Reading("pitch", "Right stick, down and up", "percent", -100, 100),
+            Reading("throttle", "Left stick, from the bottom up", "percent", 0, 100),
+            Reading("yaw", "Left stick, left and right", "percent", -100, 100),
+            Reading("switch_a", "Switch A", "percent", 0, 100, step=100),
+            Reading("knob", "Knob", "percent", 0, 100),
+        ),
+    ),
     "rotary-encoder-ky-040": Device(
         "encoder", "rotary encoder", {"+5V": None}, lines={"clk": "CLK", "dt": "DT", "sw": "SW"},
         heard=("clk", "dt", "sw"), pulled=("clk", "dt"), enough=(("clk", "dt", "sw"),),

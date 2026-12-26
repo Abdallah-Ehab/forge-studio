@@ -1,0 +1,224 @@
+# Tool calls that build the drone, in order. It stands on the floor at z = 0, its nose looks along +X, and +Y is to the
+# left. From motor to motor it is 450 mm across. The sizes of bought parts are typical; measure yours before you print.
+- cad_create_part:
+    part_id: arm
+    name: Arm with a leg
+    material: petg
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          # Along +X from the middle of the drone. The motor sits at the end, 225 mm out.
+          body = Pos(122, 0, 6) * Box(200, 16, 12) - Pos(135, 0, 4) * Box(130, 11, 8)
+          body += Pos(225, 0, 9.5) * Cylinder(17, 5)
+          body += Pos(225, 0, -26.5) * Cylinder(5, 67) + Pos(225, 0, -58) * Cylinder(9, 4)
+          for x, y in ((8, 0), (-8, 0), (0, 9.5), (0, -9.5)):
+              body -= Pos(225 + x, y, 9.5) * Cylinder(1.6, 5)
+          return body - [Pos(x, 0, 6) * Cylinder(1.6, 12) for x in (34, 54)]
+- cad_create_part:
+    part_id: plate
+    name: Middle plate
+    material: petg
+    script: |
+      from build123d import Box, Cylinder, Pos, RegularPolygon, extrude
+      from math import cos, pi, sin
+      def build():
+          body = extrude(RegularPolygon(68, 8), 2.4)
+          for k in range(4):
+              a = pi / 4 + k * pi / 2
+              for r in (34, 54):
+                  body -= Pos(r * cos(a), r * sin(a), 1.2) * Cylinder(1.6, 2.4)
+          for x, y in ((0, 48), (0, -48), (50, 0), (-50, 0)):
+              body -= Pos(x, y, 1.2) * Cylinder(8, 2.4)
+          return body
+- cad_create_part:
+    part_id: motor
+    name: Brushless motor
+    mass: {value: 64, unit: g}
+    component_id: tmotor-air2216ii-kv920
+    script: |
+      from build123d import Cylinder, Pos
+      def build():
+          return Pos(0, 0, 2) * Cylinder(11, 4) + Pos(0, 0, 14.5) * Cylinder(14, 21) + Pos(0, 0, 32) * Cylinder(3, 14)
+- cad_create_part: &blades
+    part_id: propeller_ccw
+    name: Propeller that turns counterclockwise
+    mass: {value: 13, unit: g}
+    component_id: tmotor-t1045
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Cylinder(9, 9)
+          for half in (0, 180):
+              for r, wide, lean in ((22, 18, 24), (45, 26, 17), (68, 23, 13), (91, 18, 10), (113, 12, 8)):
+                  body += Rot(0, 0, half) * Pos(r, 0, 0) * Rot(lean, 0, 0) * Box(27, wide, 2.2 if r < 50 else 1.3)
+          return body - Cylinder(3.1, 9)
+- cad_create_part:
+    <<: *blades
+    part_id: propeller_cw
+    name: Propeller that turns clockwise
+    script: |
+      from build123d import Box, Cylinder, Pos, Rot
+      def build():
+          body = Cylinder(9, 9)
+          for half in (0, 180):
+              for r, wide, lean in ((22, 18, 24), (45, 26, 17), (68, 23, 13), (91, 18, 10), (113, 12, 8)):
+                  body += Rot(0, 0, half) * Pos(r, 0, 0) * Rot(-lean, 0, 0) * Box(27, wide, 2.2 if r < 50 else 1.3)
+          return body - Cylinder(3.1, 9)
+- cad_create_part:
+    part_id: controller
+    name: Speed controller
+    mass: {value: 21, unit: g}
+    component_id: tmotor-air-20a
+    script: |
+      from build123d import Box, Pos
+      def build():
+          return Pos(0, 0, 3.5) * Box(53, 22, 7)
+- cad_create_part:
+    part_id: battery
+    name: Lithium battery 3S
+    mass: {value: 143, unit: g}
+    component_id: lipo-3s-2200
+    script: |
+      from build123d import Box
+      def build():
+          return Box(74.7, 33.5, 25.4)
+- cad_create_part:
+    part_id: board
+    name: Arduino Uno on spacers
+    mass: {value: 27, unit: g}
+    component_id: arduino-uno-r3
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          body = Pos(0, 0, 5.8) * Box(68.6, 53.4, 1.6)
+          body += Pos(-31, 14, 11.5) * Box(16, 12, 11) + Pos(-30, -19, 11.5) * Box(14, 9, 11)
+          body += Pos(8, 24, 10.8) * Box(44, 2.5, 8.5) + Pos(12, -24, 10.8) * Box(38, 2.5, 8.5)
+          body += Pos(12, -8, 8.5) * Box(35, 7, 4)
+          return body + [Pos(x, y, 2.5) * Cylinder(3, 5) for x in (-26, 26) for y in (-20, 20)]
+- cad_create_part:
+    part_id: feeler
+    name: Motion sensor on soft tape
+    mass: {value: 3, unit: g}
+    component_id: mpu6050-gy-521
+    script: |
+      from build123d import Box, Pos
+      def build():
+          # X on its board points along +X, and the chip looks up.
+          return Pos(0, 0, 1) * Box(18, 14, 2) + Pos(0, 0, 2.8) * Box(21, 16, 1.6) + Pos(0, 0, 4.1) * Box(4, 4, 1)
+- cad_create_part:
+    part_id: receiver
+    name: Radio receiver
+    mass: {value: 14.9, unit: g}
+    component_id: flysky-fs-ia6b
+    script: |
+      from build123d import Box, Pos
+      def build():
+          return Pos(0, 0, 7.5) * Box(26.2, 47, 15)
+- cad_create_part:
+    part_id: sonar
+    name: Distance sensor that looks down
+    mass: {value: 9, unit: g}
+    component_id: hc-sr04
+    script: |
+      from build123d import Box, Cylinder, Pos
+      def build():
+          return Pos(0, 0, 12.8) * Box(20, 45, 1.6) + [Pos(0, y, 6) * Cylinder(8, 12) for y in (-13, 13)]
+- cad_create_part:
+    part_id: wires
+    name: Wires, plugs, screws and straps
+    mass: {value: 70, unit: g}
+    script: |
+      from build123d import Box, Pos
+      def build():
+          # All together as one piece in the middle, so that their weight counts.
+          return Pos(0, 0, 1.5) * Box(30, 30, 3)
+- assembly_add_part: {id: plate, part_id: plate, transform: {translation: {value: [0, 0, 57.6], unit: mm}}}
+- assembly_add_part: {id: plate_top, part_id: plate, transform: {translation: {value: [0, 0, 72], unit: mm}}}
+- assembly_add_part: {id: arm_fl, part_id: arm, transform: {translation: {value: [0, 0, 60], unit: mm}, rotation: [0.9238795, 0, 0, 0.3826834]}}
+- assembly_add_part: {id: arm_fr, part_id: arm, transform: {translation: {value: [0, 0, 60], unit: mm}, rotation: [0.9238795, 0, 0, -0.3826834]}}
+- assembly_add_part: {id: arm_br, part_id: arm, transform: {translation: {value: [0, 0, 60], unit: mm}, rotation: [0.3826834, 0, 0, -0.9238795]}}
+- assembly_add_part: {id: arm_bl, part_id: arm, transform: {translation: {value: [0, 0, 60], unit: mm}, rotation: [0.3826834, 0, 0, 0.9238795]}}
+- assembly_add_part: {id: motor_fl, part_id: motor, transform: {translation: {value: [159.1, 159.1, 72], unit: mm}}}
+- assembly_add_part: {id: motor_fr, part_id: motor, transform: {translation: {value: [159.1, -159.1, 72], unit: mm}}}
+- assembly_add_part: {id: motor_br, part_id: motor, transform: {translation: {value: [-159.1, -159.1, 72], unit: mm}}}
+- assembly_add_part: {id: motor_bl, part_id: motor, transform: {translation: {value: [-159.1, 159.1, 72], unit: mm}}}
+- assembly_add_part: {id: blades_fl, part_id: propeller_cw, transform: {translation: {value: [159.1, 159.1, 104], unit: mm}}}
+- assembly_add_part: {id: blades_fr, part_id: propeller_ccw, transform: {translation: {value: [159.1, -159.1, 104], unit: mm}}}
+- assembly_add_part: {id: blades_br, part_id: propeller_cw, transform: {translation: {value: [-159.1, -159.1, 104], unit: mm}}}
+- assembly_add_part: {id: blades_bl, part_id: propeller_ccw, transform: {translation: {value: [-159.1, 159.1, 104], unit: mm}}}
+- assembly_add_part: {id: esc_fl, part_id: controller, transform: {translation: {value: [90, 90, 72], unit: mm}, rotation: [0.9238795, 0, 0, 0.3826834]}}
+- assembly_add_part: {id: esc_fr, part_id: controller, transform: {translation: {value: [90, -90, 72], unit: mm}, rotation: [0.9238795, 0, 0, -0.3826834]}}
+- assembly_add_part: {id: esc_br, part_id: controller, transform: {translation: {value: [-90, -90, 72], unit: mm}, rotation: [0.3826834, 0, 0, -0.9238795]}}
+- assembly_add_part: {id: esc_bl, part_id: controller, transform: {translation: {value: [-90, 90, 72], unit: mm}, rotation: [0.3826834, 0, 0, 0.9238795]}}
+- assembly_add_part: {id: battery, part_id: battery, transform: {translation: {value: [-5, 0, 44.9], unit: mm}}}
+- assembly_add_part: {id: sonar, part_id: sonar, transform: {translation: {value: [46, 0, 44], unit: mm}}}
+- assembly_add_part: {id: feeler, part_id: feeler, transform: {translation: {value: [0, 0, 60], unit: mm}}}
+- assembly_add_part: {id: wires, part_id: wires, transform: {translation: {value: [0, 0, 67], unit: mm}}}
+- assembly_add_part: {id: board, part_id: board, transform: {translation: {value: [14, 0, 74.4], unit: mm}}}
+- assembly_add_part: {id: receiver, part_id: receiver, transform: {translation: {value: [-46, 0, 74.4], unit: mm}}}
+- assembly_add_joint: {id: arm_fl_fixed, kind: fixed, parent: plate, child: arm_fl}
+- assembly_add_joint: {id: arm_fr_fixed, kind: fixed, parent: plate, child: arm_fr}
+- assembly_add_joint: {id: arm_br_fixed, kind: fixed, parent: plate, child: arm_br}
+- assembly_add_joint: {id: arm_bl_fixed, kind: fixed, parent: plate, child: arm_bl}
+- assembly_add_joint: {id: plate_top_fixed, kind: fixed, parent: arm_fl, child: plate_top}
+- assembly_add_joint: {id: motor_fl_fixed, kind: fixed, parent: arm_fl, child: motor_fl}
+- assembly_add_joint: {id: motor_fr_fixed, kind: fixed, parent: arm_fr, child: motor_fr}
+- assembly_add_joint: {id: motor_br_fixed, kind: fixed, parent: arm_br, child: motor_br}
+- assembly_add_joint: {id: motor_bl_fixed, kind: fixed, parent: arm_bl, child: motor_bl}
+- assembly_add_joint: {id: esc_fl_fixed, kind: fixed, parent: arm_fl, child: esc_fl}
+- assembly_add_joint: {id: esc_fr_fixed, kind: fixed, parent: arm_fr, child: esc_fr}
+- assembly_add_joint: {id: esc_br_fixed, kind: fixed, parent: arm_br, child: esc_br}
+- assembly_add_joint: {id: esc_bl_fixed, kind: fixed, parent: arm_bl, child: esc_bl}
+- assembly_add_joint: {id: battery_fixed, kind: fixed, parent: plate, child: battery}
+- assembly_add_joint: {id: sonar_fixed, kind: fixed, parent: plate, child: sonar}
+- assembly_add_joint: {id: feeler_fixed, kind: fixed, parent: plate, child: feeler}
+- assembly_add_joint: {id: wires_fixed, kind: fixed, parent: plate, child: wires}
+- assembly_add_joint: {id: board_fixed, kind: fixed, parent: plate_top, child: board}
+- assembly_add_joint: {id: receiver_fixed, kind: fixed, parent: plate_top, child: receiver}
+- assembly_add_joint:
+    id: spin_fl
+    kind: revolute
+    parent: motor_fl
+    child: blades_fl
+    axis: [0, 0, 1]
+    origin: {value: [159.1, 159.1, 104], unit: mm}
+- assembly_add_joint:
+    id: spin_fr
+    kind: revolute
+    parent: motor_fr
+    child: blades_fr
+    axis: [0, 0, 1]
+    origin: {value: [159.1, -159.1, 104], unit: mm}
+- assembly_add_joint:
+    id: spin_br
+    kind: revolute
+    parent: motor_br
+    child: blades_br
+    axis: [0, 0, 1]
+    origin: {value: [-159.1, -159.1, 104], unit: mm}
+- assembly_add_joint:
+    id: spin_bl
+    kind: revolute
+    parent: motor_bl
+    child: blades_bl
+    axis: [0, 0, 1]
+    origin: {value: [-159.1, 159.1, 104], unit: mm}
+- assembly_set_actuator:
+    {id: motor-fl, joint_id: spin_fl, kind: bldc, component_id: tmotor-air2216ii-kv920, circuit_ref: M1}
+- assembly_set_actuator:
+    {id: motor-fr, joint_id: spin_fr, kind: bldc, component_id: tmotor-air2216ii-kv920, circuit_ref: M2}
+- assembly_set_actuator:
+    {id: motor-br, joint_id: spin_br, kind: bldc, component_id: tmotor-air2216ii-kv920, circuit_ref: M3}
+- assembly_set_actuator:
+    {id: motor-bl, joint_id: spin_bl, kind: bldc, component_id: tmotor-air2216ii-kv920, circuit_ref: M4}
+- machine_link:
+    links:
+      - {kind: motion, ref: U2, instance_id: feeler, point: {value: [0, 0, 4], unit: mm}}
+      - {kind: sight, ref: U3, instance_id: sonar, direction: [0, 0, -1]}
+- machine_flight:
+    flight:
+      rotors:
+        - {joint_id: spin_fl, propeller: tmotor-t1045, kind: cw}
+        - {joint_id: spin_fr, propeller: tmotor-t1045, kind: ccw}
+        - {joint_id: spin_br, propeller: tmotor-t1045, kind: cw}
+        - {joint_id: spin_bl, propeller: tmotor-t1045, kind: ccw}

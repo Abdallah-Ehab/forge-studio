@@ -613,14 +613,17 @@ def spot_of(assembly: Assembly, ref: str, instance_id: str, point: Any) -> Eye:
     return Eye(ref, instance_id, to_assembly(instance.transform, np.array(point.m_as("m"))), np.zeros(3))
 
 
-def eye_of(assembly: Assembly, ref: str, instance_id: str, point: Any, direction: Any) -> Eye:
+def eye_of(
+    assembly: Assembly, ref: str, instance_id: str, point: Any, direction: Any, level: bool = True
+) -> Eye:
     instance = next((i for i in assembly.instances if i.id == instance_id), None)
     if instance is None:
         raise ValidationFailed(f"{ref}: there is no part {instance_id!r} in the assembly")
     at = to_assembly(instance.transform, np.array(point.m_as("m")))
     way = to_assembly(instance.transform, np.array(direction, dtype=float))
     way = way - to_assembly(instance.transform, np.zeros(3))
-    if abs(way[2]) > sin(_LEVEL):
+    # In the air, it may also look down, at the floor.
+    if way[2] > sin(_LEVEL) or (level and way[2] < -sin(_LEVEL)):
         raise ValidationFailed(
             f"{ref} looks up or down. It has to look along the floor to see walls and boxes"
         )

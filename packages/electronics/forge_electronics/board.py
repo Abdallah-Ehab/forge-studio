@@ -265,7 +265,23 @@ def motor_amps(c: ComponentInstance) -> float | None:
     names = ("stall_current", "load_current", "rated_current", "running_current")
     if part.category != "motor":
         return None
+    if part.params.get("motor_type") == "bldc":
+        names = ("max_current", *names)
     return next((a for name in names if (a := quantity(c, part, name, "A"))), None)
+
+
+def _controllers(circuit: Circuit) -> dict[str, tuple[float, list[str]]]:
+    """For every net that feeds speed controllers of brushless motors: their largest currents together."""
+    out: dict[str, tuple[float, list[str]]] = {}
+    for c in circuit.components:
+        part = get_part(c.component_id)
+        if not part.spice or part.spice.name != "forge_esc":
+            continue
+        net = next((n for n in circuit.nets if any(p.ref == c.ref and p.pin == "BAT+" for p in n.pins)), None)
+        if net and (amps := quantity(c, part, "max_current", "A")):
+            before, refs = out.get(net.name, (0.0, []))
+            out[net.name] = (before + amps, [*refs, c.ref])
+    return out
 
 
 def net_needs(board: Board) -> dict[str, NetNeed]:
@@ -308,6 +324,9 @@ def net_needs(board: Board) -> dict[str, NetNeed]:
             ):
                 raise_to(net.name, amps, f"worst-case current of {c.ref}")
                 total = max(total, amps or 0)
+    for name, (amps, refs) in _controllers(circuit).items():
+        raise_to(name, amps, f"worst-case current of {', '.join(refs)}")
+        total = max(total, amps)
     links = [t for c in circuit.components if (t := _through(circuit, c))]
     grounded = {g.net for g in grounds}
     for _ in links:

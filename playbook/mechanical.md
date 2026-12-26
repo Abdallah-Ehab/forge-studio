@@ -71,6 +71,13 @@ pressed too late, a motor that stalls.
    A machine that stands still, such as a robot arm, can push, hold and lift loose things from `machine_things`: boxes, balls and cans with
    their weight and friction. `machine_run` says how high each one came and whether it is held at the end. If something slips out, look at
    the angle between the fingers before you choose a stronger motor: fingers that aren't parallel squeeze it out.
+   **A machine that flies** needs `machine_flight`: which joint carries which propeller, and whether that one is made for turning to the left (`ccw`) or
+   right (`cw`), seen from above. Neighbours are of different kinds. The motors are brushless, each with a speed controller (ESC) that the code sends
+   pulses of 1 to 2 ms. Swapping two of the three wires of a motor turns it round. Look at `flight.check` before you run anything: a push of 2 times the
+   weight is good. Put everything that weighs something into the assembly, wires and screws too. Link the MPU6050 with the kind `motion` and an HC-SR04 that looks
+   down with the kind `sight`. The code has to correct the angle and the turning speed at least 200 times a second, and must not wait for anything
+   meanwhile, such as `pulseIn`. The example `drone` has code that works. Its motors never start before a switch has been off once: keep it so. Tell
+   the user to test a real one first without propellers.
 4. **Look at the result** of `machine_get`. `problems` names every motor that can't be simulated, with the reason. Its joint stands still.
 5. **Run** `machine_run` with `moments` that press the buttons as a person would, and long enough to see the end of the movement. Compare
    `events`, `positions` and Serial with what the code should do. End stops that were hit, stalls and lost steps are mistakes to repair.

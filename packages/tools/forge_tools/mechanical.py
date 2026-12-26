@@ -2,8 +2,13 @@
 
 import hashlib
 import json
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+from threading import Event
 from typing import Annotated, Any, Literal, NamedTuple
 
 from build123d.topology import Shape
@@ -191,6 +196,27 @@ class Built(NamedTuple):
     notes: list[str]
 
 
+_ahead: ContextVar[dict[str, Future[Shape]]] = ContextVar("scripts_ahead", default={})  # noqa: B039
+
+
+@contextmanager
+def scripts_ahead(ctx: ToolContext, scripts: Iterable[str]) -> Iterator[None]:
+    """Run these scripts side by side. Inside, `build_shape` takes their shapes. Each runs isolated in its own
+    process, which spends most of its time on starting."""
+
+    def run(script: str) -> Shape:
+        return run_script(script, {}, cancelled=lambda: stop.is_set() or ctx.cancelled).shape
+
+    stop = Event()
+    with ThreadPoolExecutor(max(1, min(3, (os.cpu_count() or 2) - 1))) as pool:
+        before = _ahead.set({s: pool.submit(run, s) for s in dict.fromkeys(scripts)})
+        try:
+            yield
+        finally:
+            stop.set()  # what still runs isn't needed any more
+            _ahead.reset(before)
+
+
 def build_shape(ctx: ToolContext, source: PartSource) -> Built:
     """Build and measure a part without saving anything."""
     generator, script, parameters = source.generator, source.script, source.parameters
@@ -217,7 +243,13 @@ def build_shape(ctx: ToolContext, source: PartSource) -> Built:
         shape, parameters = open_file(ctx.project.resolve(source.file), parameters, lambda: ctx.cancelled)
         material = material or "pla"
     else:
-        shape = run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
+        # Each shape is used once, so that no two parts share it.
+        ready = _ahead.get().pop(script or "", None) if not parameters else None
+        shape = (
+            ready.result()
+            if ready
+            else run_script(script or "", parameters, cancelled=lambda: ctx.cancelled).shape
+        )
         material = material or "pla"
     shape = finished(shape, source)
     density = density_of(material)

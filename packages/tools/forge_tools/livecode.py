@@ -246,6 +246,10 @@ class Engine:
             out[p.ref] = [(now, volts[f"V({p.supply[0]})"] - volts[f"V({p.supply[1]})"])]
         return out
 
+    def takes(self, t: float, pin: int, state: int) -> bool:
+        """Whether a change of an output goes another way than through the circuit."""
+        return False
+
     def _together(
         self, emulator: Emulator, until: float, edges: list[list[Any]], typed: Typed
     ) -> tuple[float, list[Any]]:
@@ -259,7 +263,7 @@ class Engine:
             ran = emulator.go(until, self._voltages(self.program), self._readings(self.program), typed)
             moved, ran.changes, typed = ran.changes, [], []
             for t, pin, state in moved:
-                if pin in self.pins:
+                if pin in self.pins and not self.takes(t, pin, state):
                     at = min(max(t, self.live.t + 1e-7), until)
                     over = self.edge_s if pin not in self.linked and state < 2 else 1e-7
                     ref, name = self.pins[pin]

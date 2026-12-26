@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { FloorScene, FollowCamera, Sight, Track, type Places } from '@/components/FloorScene'
 import { ControlRow } from '@/components/Controls'
+import { FlightScene, FlyingPanel, RemoteControl } from '@/components/Flying'
 import { FloorPad } from '@/components/FloorPad'
 import { useKeyboard } from '@/components/Keyboard'
 import { LiveCodePanel } from '@/components/LiveCodePanel'
@@ -13,6 +14,7 @@ import { WheelForm } from '@/components/Wheels'
 import { ApiError, errorText } from '@/lib/api'
 import type { Control, ControlValue } from '@/lib/bench'
 import type { RunFrames } from '@/lib/frames'
+import { atRest, FLIGHT_BACK, sticksOf } from '@/lib/flight'
 import { atStart, floorBounds, Odometer, placed, RESTART, speedAt, type Floor, type FloorOut } from '@/lib/floor'
 import { assemblyBounds, Kinematics } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
@@ -103,6 +105,7 @@ function useMachine(projectId: string, assembly: Assembly) {
         p.kick()
       },
       onState: (next) => { if (live.current === run) { setState(next); setVersion((v) => v + 1) } },
+      onKept: () => { if (alive.current && !live.current) void look() },
       onEnd: (why) => {
         if (live.current !== run) return
         stop()
@@ -111,7 +114,7 @@ function useMachine(projectId: string, assembly: Assembly) {
       },
     })
     live.current = run
-  }, [projectId, stop])
+  }, [projectId, stop, look])
   const operate = useCallback((id: string, value: ControlValue, each = false) => live.current?.change(id, value, each), [])
   const send = useCallback((text: string) => live.current?.send(text), [])
   /** Resolves to what went wrong, or null. */
@@ -152,12 +155,14 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
   const [shared] = useState<SharedView>(makeSharedView)
   const [fitKey, setFitKey] = useState(0)
   const [byHand, setByHand] = useState(false)
-  const [follow, setFollow] = useState(false)
+  const [chosen, setFollow] = useState<boolean | null>(null)
   const [places, setPlaces] = useState<Places>({})
   const [editing, setEditing] = useState<{ given: FloorOut; revision: string } | null>(null)
   const parts = useStudio((s) => s.live.parts)
   const floor = machine?.floor?.works ? machine.floor : null
+  const flies = machine?.flight?.works ? machine.flight : null
   const canDrive = useMemo(() => drives(standOf(assembly, parts)), [assembly, parts])
+  const follow = chosen ?? !!flies // or it is soon out of sight
   const putFloor = async (next: Parameters<typeof saveFloor>[0]) => {
     const r = await saveFloor(next, machine!.floor_revision)
     if (r === 'conflict') { await look(); return 'Somebody else, such as your agent, has just changed the floor. Look at it and try again.' }
@@ -177,7 +182,12 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
   const problems = [...new Set([...(state?.problems ?? []), ...(shown?.problems ?? [])])]
   const coded = !!machine?.code && !byHand
   const keyboard = useKeyboard({ project: projectId, controls: shown?.controls ?? noControls, on: running === 'yes', operate })
-  letGo.current = keyboard.letGo
+  const remotes = useMemo(() => sticksOf(shown?.controls ?? noControls), [shown?.controls])
+  letGo.current = () => { keyboard.letGo(); for (const [id, value] of atRest(remotes)) operate(id, value) }
+  // How far a propeller has turned tells nobody anything.
+  const rotors = new Set(machine?.flight?.flight.rotors.map((r) => r.joint_id))
+  const joints = (shown?.joints ?? []).filter((j) => !rotors.has(j.joint_id))
+  const steered = new Set(remotes.flatMap((s) => [s.roll, s.pitch, s.throttle, s.yaw, s.switchA, s.knob].map((c) => c?.id)))
   return (
     <div className="flex h-full" data-testid="machine" data-running={running}>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -190,8 +200,8 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
             <Icon name={on ? 'cross' : 'play'} />{on ? 'Stop' : 'Start'}</button>
           {running === 'starting' && <span role="status" className="text-soft">{coded ? 'Compiling the code and starting…' : 'Starting…'}</span>}
           {running === 'yes' && state && <Clock speed={state.code.speed} />}
-          {floor && running === 'yes' && <button className="btn" onClick={() => operate(RESTART, true)}>Put it back at the start</button>}
-          {floor && frames && <button className={`btn ${follow ? 'btn-on' : ''}`} aria-pressed={follow} onClick={() => { if (follow) setFitKey(fitKey + 1); setFollow(!follow) }}>Follow it</button>}
+          {(floor || flies) && running === 'yes' && <button className="btn" onClick={() => operate(floor ? RESTART : FLIGHT_BACK, true)}>Put it back at the start</button>}
+          {(floor || flies) && frames && <button className={`btn ${follow ? 'btn-on' : ''}`} aria-pressed={follow} onClick={() => { if (follow) setFitKey(fitKey + 1); setFollow(!follow) }}>Follow it</button>}
           <button className="btn ml-auto" onClick={() => setFitKey(fitKey + 1)}><Icon name="fit" />Fit</button>
         </div>
         {error && <p role="alert" className="border-b border-edge px-3 py-1.5 text-sm text-bad">{error}</p>}
@@ -211,20 +221,22 @@ function Live({ projectId, assembly, modes }: { projectId: string; assembly: Ass
         )}
         {on && shown && (
           <section aria-label="Controls" className="grid gap-4 border-b border-edge p-3">
-            {shown.controls.length ? shown.controls.map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} keys={keyboard.chips(c)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
+            {remotes.map((s) => <RemoteControl key={s.ref} s={s} set={(id, v) => operate(id, v)} chips={keyboard.chips} />)}
+            {shown.controls.length ? shown.controls.filter((c) => !steered.has(c.id)).map((c) => <ControlRow key={c.id} c={c} set={(v) => operate(c.id, v)} keys={keyboard.chips(c)} />) : <p className="text-soft">This circuit has nothing to operate by hand.</p>}
             {keyboard.any && <p className="text-soft">The keys beside the names work while it runs. Click one to change it.</p>}
           </section>
         )}
-        {machine && (floor || machine.floor || canDrive) && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} places={places}
+        {machine?.flight && <FlyingPanel key={running} out={machine.flight} frames={frames?.motion ?? null} playback={machinePlayback} operate={running === 'yes' ? operate : null} />}
+        {machine && !machine.flight && (floor || machine.floor || canDrive) && <Drive floor={floor} frames={frames?.motion ?? null} on={running === 'yes'} places={places}
           edit={floor && (() => setEditing({ given: floor, revision: machine.floor_revision }))} keep={(at) => putFloor(floorWithPlaces(machine.floor!.floor, at))}
           form={(close) => <WheelForm assembly={assembly} parts={parts} floor={machine.floor?.floor ?? null} save={putFloor} cancel={close} />} />}
-        {machine && !machine.floor && works && <ThingsPanel things={machine.things} on={running === 'yes'} operate={operate} save={(t) => saveThings(t, machine.things_revision)}
+        {machine && !machine.floor && !machine.flight && works && <ThingsPanel things={machine.things} on={running === 'yes'} operate={operate} save={(t) => saveThings(t, machine.things_revision)}
           beside={Math.ceil((assemblyBounds(assembly, parts).max.x + 0.03) * 100) * 10} />}
         {editing && <FloorPad {...editing} running={on} save={saveFloor} onClose={() => setEditing(null)}
           fresh={async () => { const m = await look(); return m && { floor: m.floor, revision: m.floor_revision } }} />}
-        {shown && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
+        {shown && !!joints.length && <section aria-label="Joints" className="grid gap-3 border-b border-edge p-3">
           <h3 className="font-semibold">Joints</h3>
-          {shown.joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} push={running === 'yes' ? operate : null} />)}
+          {joints.map((j) => <JointRow key={j.joint_id} j={j} frames={frames?.motion ?? null} push={running === 'yes' ? operate : null} />)}
         </section>}
         {shown && <section aria-label="Motors" className="grid gap-2 border-b border-edge p-3">
           <h3 className="font-semibold">Motors</h3>
@@ -307,7 +319,8 @@ function Scene({ assembly, frames, view, fitKey, floor, machine, places, move, f
   const versions = useStudio((s) => s.live.partVersion)
   const groups = useRef(new Map<string, Group>())
   const kin = useMemo(() => new Kinematics(assembly), [assembly])
-  const things = (!machine?.floor && machine?.things) || noThings
+  const things = (!machine?.floor && !machine?.flight && machine?.things) || noThings
+  const flies = !!machine?.flight?.works
   const table = machine ? toBase(machine.table) : 0
   const bounds = useMemo(() => {
     const still = assemblyBounds(assembly, parts)
@@ -328,7 +341,9 @@ function Scene({ assembly, frames, view, fitKey, floor, machine, places, move, f
       {!!things.length && <ThingsScene things={things} table={table} frames={frames} playback={machinePlayback} />}
       {floor && <FloorScene out={floor} places={places} move={move} />}
       {floor && frames && <Track frames={frames} playback={machinePlayback} level={toBase(floor.level)} />}
-      {floor && frames && follow && <FollowCamera frames={frames} playback={machinePlayback} out={floor} />}
+      {flies && <FlightScene frames={frames} playback={machinePlayback} level={table} />}
+      {flies && frames && <Track frames={frames} playback={machinePlayback} level={table} />}
+      {(floor || flies) && frames && follow && <FollowCamera frames={frames} playback={machinePlayback} out={floor} level={floor ? toBase(floor.level) : table} near={floor ? 0.75 : 1.9} />}
       {floor && machine?.links.map((l) => l.kind === 'sight' && typeof sees[l.ref] === 'number'
         && <Sight key={l.ref} link={l} far={(sees[l.ref] as number) / 100} pose={() => poses().get(l.instance_id)} playback={machinePlayback} />)}
     </Stage3D>
@@ -404,7 +419,8 @@ function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Mac
   const wheels = machine.floor?.works ? machine.floor.wheels.filter((w) => motion.index.has(`qd(${w.joint_id})`)) : []
   return (
     <GraphStack id="machine-graphs">
-      {wheels.length ? <Scope title="Speed of the wheels" unit="rpm" scale={30 / Math.PI} run={motion} traces={wheels.map((w, slot) => ({ channel: `qd(${w.joint_id})`, slot }))} {...shared} />
+      {machine.flight?.works ? <Scope title="Height" unit="cm" scale={100} run={motion} traces={[{ channel: 'flight(z)', slot: 3 }]} {...shared} />
+        : wheels.length ? <Scope title="Speed of the wheels" unit="rpm" scale={30 / Math.PI} run={motion} traces={wheels.map((w, slot) => ({ channel: `qd(${w.joint_id})`, slot }))} {...shared} />
         : <Scope title={humanize(joint.joint_id)} unit={joint.turns ? '°' : 'mm'} scale={joint.turns ? 180 / Math.PI : 1000} run={motion} traces={[{ channel: `q(${joint.joint_id})`, slot: 3 }]} {...shared} />}
       <Scope title="Current" unit="A" run={circuit} traces={currents} {...shared} />
     </GraphStack>
@@ -415,7 +431,7 @@ function Graphs({ machine, motion, circuit, version, on, speed }: { machine: Mac
 function Links({ machine, pressed, link, assembly, parts }: { assembly: Assembly; parts: Record<string, Part>; machine: Machine; pressed: Record<string, boolean | number>; link: (args: { links?: Link[]; remove?: string[] }) => Promise<string | null> }) {
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const free = machine.linkable.filter((l) => l.kind !== 'servo' && (l.kind !== 'line' || machine.floor?.works) && !machine.links.some((x) => x.ref === l.ref))
+  const free = machine.linkable.filter((l) => l.kind !== 'servo' && (l.kind !== 'line' || machine.floor?.works) && (l.kind !== 'motion' || machine.flight?.works) && !machine.links.some((x) => x.ref === l.ref))
   const run = async (args: { links?: Link[]; remove?: string[] }) => {
     const problem = await link(args)
     setError(problem)
@@ -425,7 +441,7 @@ function Links({ machine, pressed, link, assembly, parts }: { assembly: Assembly
   if (!links.length && !free.length) return null
   return (
     <section aria-label="Pressed by the machine" className="border-b border-edge p-3">
-      <h3 className="font-semibold">{links.some((l) => l.kind === 'sight' || l.kind === 'line') ? 'Switches and sensors' : 'Pressed by the machine'}</h3>
+      <h3 className="font-semibold">{links.some((l) => l.kind === 'sight' || l.kind === 'line' || l.kind === 'motion') ? 'Switches and sensors' : 'Pressed by the machine'}</h3>
       <ul className="mt-1 grid gap-1.5">
         {links.map((l) => {
           // Over the edge of a line, a sensor sees some of it.
@@ -456,12 +472,13 @@ function LinkForm({ machine, free, save, cancel, assembly, parts }: { assembly: 
   const [side, setSide] = useState<'above' | 'below'>('above')
   const [at, setAt] = useState('')
   const [full, setFull] = useState('')
-  const drivesNow = !!machine.floor?.works
+  const flies = !!machine.flight?.works
+  const drivesNow = !!machine.floor?.works || flies
   const [ahead, setAhead] = useState(drivesNow)
-  const [way, setWay] = useState<'front' | 'back' | 'left' | 'right'>('front')
+  const [way, setWay] = useState<'front' | 'back' | 'left' | 'right' | 'down'>(flies ? 'down' : 'front')
   const [carrier, setCarrier] = useState('')
   // On a machine that drives, a sensor sits on a part and looks at the floor or over it.
-  const rides = part?.kind === 'line' || (part?.kind === 'distance' && drivesNow && ahead)
+  const rides = part?.kind === 'line' || part?.kind === 'motion' || (part?.kind === 'distance' && drivesNow && ahead)
   const taken = new Set(machine.links.flatMap((l) => ('instance_id' in l ? [l.instance_id] : [])))
   const own = assembly.instances.filter((i) => parts[i.part_id]?.component_id === part?.component_id)
   const on = assembly.instances.find((i) => i.id === carrier) ?? own.find((i) => !taken.has(i.id)) ?? own[0] ?? assembly.instances[0]
@@ -469,8 +486,13 @@ function LinkForm({ machine, free, save, cancel, assembly, parts }: { assembly: 
     const shape = on && parts[on.part_id]
     if (!on || !shape) return null
     const [x, y] = forwards(assembly, machine.floor?.wheels.map((w) => w.joint_id) ?? [])
-    const [dx, dy] = { front: [x, y], back: [-x, -y], left: [-y, x], right: [y, -x] }[way] as [number, number]
-    const m = mountOf(shape, on.transform, part?.kind === 'line' ? [0, 0, -1] : [dx, dy, 0])
+    const [dx, dy] = { front: [x, y], back: [-x, -y], left: [-y, x], right: [y, -x], down: [0, 0] }[way] as [number, number]
+    if (part?.kind === 'motion') {
+      const up = mountOf(shape, on.transform, [0, 0, 1])
+      const ahead = mountOf(shape, on.transform, [1, 0, 0])
+      return up && ahead && { kind: 'motion', ref, instance_id: on.id, point: up.point, x_axis: ahead.direction, z_axis: up.direction }
+    }
+    const m = mountOf(shape, on.transform, part?.kind === 'line' || way === 'down' ? [0, 0, -1] : [dx, dy, 0])
     return m && (part?.kind === 'line' ? { kind: 'line', ref, instance_id: on.id, point: m.point } : { kind: 'sight', ref, instance_id: on.id, ...m })
   }
   const unit = j?.turns ? 'deg' : 'mm'
@@ -495,7 +517,7 @@ function LinkForm({ machine, free, save, cancel, assembly, parts }: { assembly: 
       {rides && <label className="flex items-center justify-between gap-2"><span className="text-soft">Sits on</span>
         <select className="field w-40 py-1" value={on?.id ?? ''} onChange={(e) => setCarrier(e.target.value)}>{assembly.instances.map((i) => <option key={i.id} value={i.id}>{humanize(i.id)}</option>)}</select></label>}
       {rides && part?.kind === 'distance' && <label className="flex items-center justify-between gap-2"><span className="text-soft">Looks to the</span>
-        <select className="field w-40 py-1" value={way} onChange={(e) => setWay(e.target.value as typeof way)}><option value="front">Front</option><option value="back">Back</option><option value="left">Left</option><option value="right">Right</option></select></label>}
+        <select className="field w-40 py-1" value={way} onChange={(e) => setWay(e.target.value as typeof way)}><option value="front">Front</option><option value="back">Back</option><option value="left">Left</option><option value="right">Right</option>{flies && <option value="down">Floor</option>}</select></label>}
       {!rides && <label className="flex items-center justify-between gap-2"><span className="text-soft">Joint</span>
         <select className="field w-40 py-1" value={j?.joint_id ?? ''} onChange={(e) => setJoint(e.target.value)}>{joints.map((x) => <option key={x.joint_id} value={x.joint_id}>{humanize(x.joint_id)}</option>)}</select></label>}
       {part?.kind === 'switch' && <>

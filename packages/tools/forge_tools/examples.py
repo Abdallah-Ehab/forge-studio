@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from forge_tools.bench import start_draft
 from forge_tools.firmware import code_path
+from forge_tools.mechanical import scripts_ahead
 from forge_tools.registry import ToolContext, get_tool, tool
 
 _FILE = Path(__file__).with_name("examples.yaml")
@@ -87,11 +88,13 @@ def build_machine(ctx: ToolContext, example: _Example) -> None:
     calls: list[dict[str, Any]] = yaml.safe_load(
         _MACHINES.joinpath(example.machine_from).read_text(encoding="utf-8")
     )
-    for call in calls:
-        for name, args in call.items():
-            ctx.check_cancelled()
-            spec = get_tool(name)
-            spec.fn(ctx, spec.input_model.model_validate(args))
+    parts = [args for call in calls for name, args in call.items() if name == "cad_create_part"]
+    with scripts_ahead(ctx, [p["script"] for p in parts if p.get("script") and not p.get("parameters")]):
+        for call in calls:
+            for name, args in call.items():
+                ctx.check_cancelled()
+                spec = get_tool(name)
+                spec.fn(ctx, spec.input_model.model_validate(args))
     if example.things:
         spec = get_tool("machine_things")
         spec.fn(ctx, spec.input_model.model_validate({"things": example.things}))

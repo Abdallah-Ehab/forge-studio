@@ -1,0 +1,153 @@
+- id: tmotor-air2216ii-kv920
+  category: motor
+  name: Brushless drone motor, 920 KV (T-Motor AIR2216II)
+  description: Outrunner for drones of about 1 to 1.5 kg with propellers of 10 inches. Needs a speed controller (ESC), which drives its three wires.
+  manufacturer: T-Motor
+  mpn: AIR2216II KV920
+  params:
+    motor_type: bldc
+    rated_voltage: !q 14.8 V
+    no_load_speed: !q 13616 rpm
+    back_emf_constant: !q 0.01038 V*s/rad
+    torque_constant: !q 0.01038 N*m/A
+    winding_resistance: !q 253 mohm
+    winding_inductance: !q 20 uH
+    idle_current: !q 0.8 A
+    max_current: !q 17 A
+    rotor_inertia: !q 60 g*cm^2
+    mass: !q 64 g
+  pins: [U passive, V passive, W passive]
+  spice:
+    kind: behavioral
+    name: forge_bldc
+    path: spice/forge_models.lib
+    pin_order: [U, V, W]
+    params: {RW: $winding_resistance, LW: $winding_inductance}
+  verification: unverified
+  datasheet_url: https://store.tmotor.com/goods.php?id=1220
+  source_urls: [https://www.ligpower.com/goods-1220-Air_Gear_450.html]
+  notes:
+    - "KV920 means 920 turns a minute for each volt without a load. back_emf_constant and torque_constant are that number in other units."
+    - "The maker measured the winding at 115 mohm. winding_resistance is higher, because it is fitted to the maker's table with the T1045 propeller at 16 V, so that it also has the losses in the ESC and in the iron. With it the thrust agrees within 7 % from 35 to 100 % throttle, and the current within 15 % from 40 to 95 %."
+    - "At 30 % throttle the maker measured 12 % more thrust and a third more current than this model gives. At full throttle the model draws a fifth too much."
+    - "Swap any two of its three wires, and it turns the other way."
+    - "Unverified: winding_inductance and rotor_inertia are guesses. The propeller's inertia is ten times larger, so they hardly matter."
+    - "max_current is the maker's peak for 180 s. Take the propeller off whenever you test on a table."
+
+- id: tmotor-air-20a
+  category: driver
+  name: Speed controller for a brushless motor, 20 A (T-Motor AIR 20A)
+  description: ESC for one brushless motor. An Arduino tells it the speed with the same pulses as a servo, 1 to 2 ms long.
+  manufacturer: T-Motor
+  mpn: AIR 20A
+  params:
+    supply_voltage_min: !q 9 V
+    supply_voltage_max: !q 17 V
+    max_current: !q 20 A
+    peak_current: !q 30 A
+    pulse_off: !q 1000 us
+    pulse_full: !q 2000 us
+    arming_time: !q 1 s
+    throttle: 0.0
+    mass: !q 21 g
+  pins: [SIG input, GND ground, BAT+ power_in, BAT- ground, A output, B output, C output]
+  spice:
+    kind: behavioral
+    name: forge_esc
+    path: spice/forge_models.lib
+    pin_order: [SIG, GND, BAT+, BAT-, A, B, C]
+    params: {THR: $throttle}
+  verification: unverified
+  datasheet_url: https://www.ligpower.com/goods-1220-Air_Gear_450.html
+  source_urls: ["https://store.tmotor.com/goods.php?id=367"]
+  notes:
+    - "The maker says: 3 to 4 lithium cells, 20 A all the time, 30 A for 10 s, 50 to 600 pulses a second. It has no 5 V output, so the Arduino needs power from somewhere else."
+    - "Unverified: the length of the pulses and the arming are how most of these work, not from the maker. After power-on it waits for pulses for no throttle, 1 ms long, for a second. Until then it doesn't turn the motor, so that nobody loses a finger."
+    - "Assumed: it gives the motor a share of the battery's voltage, which is averaged, without its fast switching. Its own losses are in winding_resistance of the motor. It also brakes when the throttle goes down."
+    - "throttle is only for circuit simulations without code: 0 is off and 1 is full."
+
+- id: lipo-3s-2200
+  category: power
+  name: Lithium battery 3S for drones (11.1 V, 2200 mAh)
+  description: Light rechargeable pack of three lithium polymer cells for strong motors, 35C.
+  manufacturer: Gens Ace
+  mpn: GEA223S35X6GT
+  params:
+    output_voltage: !q 11.1 V
+    max_current: !q 77 A
+    internal_resistance: !q 20 mohm
+    capacity: !q 2200 mA*h
+    supply_kind: source
+    mass: !q 143 g
+  pins: [V+ power_out, V- ground]
+  spice:
+    kind: behavioral
+    name: forge_supply
+    path: spice/forge_models.lib
+    pin_order: [V+, V-]
+    params: {VNOM: $output_voltage, RS: $internal_resistance}
+  verification: unverified
+  datasheet_url: https://horizonhobby.com/product/11.1v-2200mah-3s-35c-g-tech-smart-bashing-lipo-battery-xt60/GEA223S35X6GT.html
+  source_urls:
+    - https://www.flitetest.com/articles/LiPo_Battery_Internal
+  notes:
+    - "It has 12.6 V when full, 11.1 V most of the time, and must not go below about 9.9 V (3.3 V a cell), or it is damaged. Land before that."
+    - "max_current is 35C x 2.2 Ah, as printed. Such numbers are often too good."
+    - "Unverified: 20 mohm is what one person measured on another pack of this size. Weight and size are from shops; packs of 2200 mAh weigh 140 to 180 g."
+    - "Danger: a lithium pack that is pierced, short-circuited or charged wrongly burns fiercely. Use a balance charger, stay near it, and never charge a swollen pack."
+    - "Assumed: the voltage stays the same while it gets empty."
+
+- id: flysky-fs-ia6b
+  category: sensor
+  name: Radio receiver for a remote control (FlySky FS-iA6B)
+  description: Hears a remote control with two sticks. Its PPM wire tells an Arduino all eight channels on one pin. For drones, planes, cars and boats.
+  manufacturer: FlySky
+  mpn: FS-iA6B
+  params:
+    supply_voltage_min: !q 4.0 V
+    supply_voltage_max: !q 8.4 V
+    supply_current: !q 30 mA
+    roll: !q 0 percent
+    pitch: !q 0 percent
+    throttle: !q 0 percent
+    yaw: !q 0 percent
+    switch_a: !q 0 percent
+    knob: !q 0 percent
+    mass: !q 14.9 g
+  pins: [PPM output, VCC power_in, GND ground]
+  spice:
+    kind: behavioral
+    name: forge_load
+    path: spice/forge_models.lib
+    pin_order: [VCC, GND]
+    params: {IQ: $supply_current}
+  verification: unverified
+  datasheet_url: https://originhobbies.com/wp-content/uploads/2025/11/FS-iA6B-User-manual-20240327.pdf
+  source_urls: [https://en.wikipedia.org/wiki/Pulse-position_modulation]
+  notes:
+    - "PPM is the pin with PPM/CH1 printed beside it. Choose PPM in the menu of the remote control first."
+    - "Each channel is the time from one rising edge to the next: 1 to 2 ms. The line is high, with low pulses of 0.3 ms between the channels, and a long pause before the first one."
+    - "Channels here: 1 roll, 2 pitch, 3 throttle, 4 yaw, 5 switch, 6 knob. Remote controls can be set to another order, so print the numbers of yours first."
+    - "Unverified: the supply current, the order and the 22.5 ms between two rounds are what is common, not from the manual. Only the PPM pin is imitated, not the pins for servos, i-BUS and S.BUS. It never loses the connection here."
+
+- id: tmotor-t1045
+  category: mechanical
+  name: Propeller 10 x 4.5 inches for drones (T-Motor T1045)
+  description: Plastic propeller, 254 mm wide. Comes in two kinds, for motors that turn left and right.
+  manufacturer: T-Motor
+  mpn: T1045
+  params:
+    mechanical_type: propeller
+    diameter: !q 254 mm
+    pitch: !q 114.3 mm
+    thrust_coefficient: 0.0972
+    torque_coefficient: 0.0054
+    zero_thrust_advance: 0.6
+    max_thrust: !q 1.2 kgf
+    mass: !q 13 g
+  verification: unverified
+  datasheet_url: https://store.tmotor.com/goods.php?id=1220
+  notes:
+    - "thrust_coefficient CT and torque_coefficient CQ are fitted to the maker's table with the AIR2216II KV920 motor: thrust = CT x 1.2 kg/m3 x n2 x D4 and torque = CQ x 1.2 kg/m3 x n2 x D5, with n in turns a second and D the diameter. From 40 to 100 % throttle the thrust in the table agrees within 5 %."
+    - "Unverified: zero_thrust_advance is a guess from the pitch. It says how fast it can climb before the blades only slip through the air: speed = 0.6 x n x D."
+    - "It cuts skin easily. Take it off when you test your motors and your code."

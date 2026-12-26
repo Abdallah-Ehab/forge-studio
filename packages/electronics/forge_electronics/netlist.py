@@ -37,7 +37,10 @@ PULL_UP_OHM = 36e3
 _INPUT_OHM = 1e7
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 _ASSUMED = "Assumed: "
-_SHAFT_SOURCES = {"forge_dc_motor": 1, "forge_stepper": 2, "forge_unipolar_stepper": 4, "forge_servo": 1}
+_SHAFT_SOURCES = {
+    "forge_dc_motor": 1, "forge_stepper": 2, "forge_unipolar_stepper": 4, "forge_servo": 1, "forge_bldc": 3,
+    "forge_esc": 1,
+}  # fmt: skip
 """How many values a `_driven` model takes from its shaft: voltages that turning makes, or how hard it
 works."""
 

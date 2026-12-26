@@ -11,11 +11,16 @@ export type Changes = [control: string, value: ControlValue][]
 const STICKS = [['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'], ['KeyA', 'KeyD', 'KeyS', 'KeyW'], ['KeyJ', 'KeyL', 'KeyK', 'KeyI']] as const
 const MOST_DIGITS = 9
 /** Of a joystick, and the knob of a potentiometer. Voltages, loads and what sensors measure don't belong in the hand that steers. */
-const isStick = (c: Control) => c.kind === 'slider' && !c.reading && ['x', 'y', 'position'].includes(c.id.slice(c.ref.length + 1))
+const nameOf = (c: Control) => c.id.slice(c.ref.length + 1)
+/** Those of a remote control are readings, because its receiver tells them to the code and not to the circuit. */
+const REMOTE = ['roll', 'pitch', 'yaw', 'throttle']
+const isStick = (c: Control) => c.kind === 'slider' && (c.reading ? REMOTE : ['x', 'y', 'position']).includes(nameOf(c))
 /** It stays where it is turned to, unlike a stick. */
-export const isKnob = (c: Pick<Control, 'id'>) => c.id.endsWith('.position')
+export const isKnob = (c: Pick<Control, 'id'>) => /\.(position|throttle)$/.test(c.id)
+/** A switch that only has two places, although it is told as a number. */
+const isFlip = (c: Control) => c.kind === 'slider' && nameOf(c) === 'switch_a'
 const KNOB_STEP = 0.05 // of its way
-const isPress = (c: Control) => c.kind === 'button' || c.kind === 'switch'
+const isPress = (c: Control) => c.kind === 'button' || c.kind === 'switch' || isFlip(c)
 
 export function slotsOf(controls: Control[]): Slot[] {
   const slot = (c: Control, role: Role): Slot => ({ id: `${c.id}:${role}`, control: c.id, role })
@@ -84,6 +89,7 @@ export class Keys {
     if (again) return []
     if (slot.role === 'press') {
       this.down.set(code, slot)
+      if (isFlip(c)) { const [low, high] = [c.minimum ?? 0, c.maximum ?? 1]; return [[c.id, (c.value as number) > (low + high) / 2 ? low : high]] }
       return [[c.id, c.kind === 'switch' ? c.value !== true : true]]
     }
     this.down.set(code, slot)

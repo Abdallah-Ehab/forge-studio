@@ -16,7 +16,7 @@ test.afterAll(async () => { await server?.remove() })
 test('a ready-made circuit works at once, and says what to try', async ({ page }) => {
   await page.goto(BASE)
   const list = page.getByRole('region', { name: 'Examples' })
-  await expect(list.getByRole('button')).toHaveCount(31)
+  await expect(list.getByRole('button')).toHaveCount(32)
   await page.screenshot({ path: 'test-results/examples.png', fullPage: true })
   await list.getByRole('button', { name: /My first light/ }).click()
   await expect(page.getByRole('tab', { name: 'Circuit' })).toHaveAttribute('aria-selected', 'true')
@@ -495,6 +495,61 @@ test.describe('live code', () => {
       await expect(table.getByTestId('thing-ball1')).toHaveCount(0)
       await expect(page.getByTestId('machine')).toHaveAttribute('data-running', 'no')
     })
+  })
+
+  test('a drone takes off, flies with two sticks and lands', async ({ page }) => {
+    test.setTimeout(170_000)
+    await page.setViewportSize({ width: 1600, height: 950 })
+    await page.goto(BASE)
+    const read = page.waitForRequest(/tools\/machine_get$/, { timeout: 60_000 })
+    await page.getByRole('region', { name: 'Examples' }).getByRole('button', { name: /Drone that you can fly/ }).click()
+    await openTab(page, 'Motion sim')
+    const check = page.getByTestId('fly-check')
+    await expect(check).toHaveAttribute('data-verdict', 'yes', { timeout: 60_000 })
+    await expect(check).toContainText('times its weight')
+    await page.screenshot({ path: 'test-results/drone-ready.png' })
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(page.getByTestId('live-serial')).toContainText('ready', { timeout: 60_000 })
+    await page.getByRole('switch', { name: /Switch A/ }).click()
+    await expect(page.getByTestId('live-serial')).toContainText('motors on', { timeout: 20_000 })
+    const height = async () => parseFloat(await page.getByTestId('fly-height').innerText())
+    const left = page.getByTestId('stick-left')
+    const b = (await left.boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.87)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await expect(left).toHaveAccessibleName('Left stick: Turn 0 %, Throttle 50 %') // it stays there
+    await expect.poll(height, { timeout: 60_000 }).toBeGreaterThan(55)
+    await page.keyboard.down('ArrowUp')
+    await expect.poll(async () => parseFloat(await page.getByTestId('fly-leans').innerText()), { timeout: 20_000 }).toBeGreaterThan(8)
+    await page.screenshot({ path: 'test-results/drone-flies.png' })
+    await page.keyboard.up('ArrowUp')
+    await expect.poll(async () => parseFloat(await page.getByTestId('fly-away').innerText()), { timeout: 30_000 }).toBeGreaterThan(0.4)
+    await page.screenshot({ path: 'test-results/drone-away.png' })
+    await page.getByRole('slider', { name: 'BT1 Voltage' }).fill('6')
+    await page.getByRole('button', { name: 'Put it back at the start' }).click()
+    await expect.poll(async () => parseFloat(await page.getByTestId('fly-away').innerText()), { timeout: 20_000 }).toBeLessThan(0.3)
+    await page.getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(page.getByTestId('machine')).toHaveAttribute('data-running', 'no')
+
+    await expect(check).toHaveAttribute('data-verdict', 'barely') // of the battery as it was left
+
+    // The same as a recording, as an agent makes it.
+    const asked = await read
+    await page.evaluate(async ([url, sent]) => {
+      const kept = Object.fromEntries(Object.entries(sent).filter(([k]) => /^(content-type|authorization|x-)/.test(k)))
+      const s = (value: number) => ({ value, unit: 's' })
+      const moments = [{ at: s(0), changes: [{ control: 'BT1.output_voltage', value: 11.1 }] }, { at: s(1.9), changes: [{ control: 'U4.switch_a', value: 100 }] }, { at: s(2), changes: [{ control: 'U4.throttle', value: 50 }] }]
+      const r = await fetch(url.replace('machine_get', 'machine_run'), { method: 'POST', headers: kept, body: JSON.stringify({ length: s(3.6), moments }) })
+      if (!r.ok) throw new Error(await r.text())
+    }, [asked.url(), await asked.allHeaders()] as const)
+    await page.getByRole('radio', { name: 'Recordings' }).click()
+    await expect(page.getByTestId('motion-pane')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('slider', { name: 'Time' }).press('End')
+    await expect(page.getByTestId('motion-pane')).toContainText(/[2-9]\d\.\d cm/) // the drone was put down before, so it starts again
+    await page.waitForTimeout(1500) // the first picture of a 3D view takes a moment
+    await page.screenshot({ path: 'test-results/drone-recorded.png' })
   })
 
   test('a robot car drives by itself, goes round boxes and can be put back', async ({ page }) => {

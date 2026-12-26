@@ -651,3 +651,50 @@ R8 H 0 100meg
 .subckt forge_pixels P GN N=8 IP=60m
 Xq P GN forge_load IQ={N*IP}
 .ends
+* ---- Brushless motors and their speed controllers -------------------------------------------------
+* The controller gives the motor a share THR of the battery's voltage between A and B, with C halfway, and
+* takes the same power from the battery. Without its fast switching, that is what a real one does on average.
+.subckt forge_esc SIG GN BP BN A B C THR=0
+Rs SIG GN 100k
+Rq BP BN 20k
+Ba a1 BN V={min(max(THR,0),1)}*V(BP,BN)
+Va a1 a2 0
+Ra a2 A 1m
+Rb B BN 1m
+Bc c1 BN V={min(max(THR,0),1)}*V(BP,BN)/2
+Rc c1 C 1k
+Bi BP BN I={min(max(THR,0),1)}*I(Va)
+.ends
+.subckt forge_esc_driven SIG GN BP BN A B C CT THR=0
+Rs SIG GN 100k
+Rq BP BN 20k
+Ba a1 BN V=V(CT)*V(BP,BN)
+Va a1 a2 0
+Ra a2 A 1m
+Rb B BN 1m
+Bc c1 BN V=V(CT)*V(BP,BN)/2
+Rc c1 C 1k
+Bi BP BN I=V(CT)*I(Va)
+.ends
+* RW and LW are those between two of the wires.
+.subckt forge_bldc U V W RW=0.2 LW=20u
+Ru U u1 {RW/2}
+Lu u1 s {LW/2}
+Rv V v1 {RW/2}
+Lv v1 s {LW/2}
+Rw W w1 {RW/2}
+Lw w1 s {LW/2}
+Rs s 0 10meg
+.ends
+.subckt forge_bldc_driven U V W CU CV CW RW=0.2 LW=20u
+Ru U u1 {RW/2}
+Lu u1 u2 {LW/2}
+Bu u2 s V=V(CU)
+Rv V v1 {RW/2}
+Lv v1 v2 {LW/2}
+Bv v2 s V=V(CV)
+Rw W w1 {RW/2}
+Lw w1 w2 {LW/2}
+Bw w2 s V=V(CW)
+Rs s 0 10meg
+.ends

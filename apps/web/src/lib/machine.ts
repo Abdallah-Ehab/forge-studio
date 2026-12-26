@@ -2,6 +2,7 @@ import { addChange, firstOf, type Change, type Control, type ControlValue } from
 import type { Display } from './displays'
 import { RunFrames } from './frames'
 import type { CodeState } from './livecode'
+import type { FlightOut } from './flight'
 import type { FloorOut } from './floor'
 import type { Thing } from './things'
 import type { Quantity, QuantityVec3 } from '@/types/forge'
@@ -13,6 +14,7 @@ export type Link =
   | { kind: 'distance'; ref: string; joint_id: string; at_zero: Quantity; grows: 'above' | 'below' }
   | { kind: 'sight'; ref: string; instance_id: string; point: QuantityVec3; direction: [number, number, number] }
   | { kind: 'line'; ref: string; instance_id: string; point: QuantityVec3 }
+  | { kind: 'motion'; ref: string; instance_id: string; point: QuantityVec3; x_axis: [number, number, number]; z_axis: [number, number, number] }
   | { kind: 'servo'; ref: string; centre: Quantity; at_centre: Quantity; per_degree: Quantity }
 /** What became of a floor that was sent. `conflict`: somebody else has changed it since it was read. */
 export type FloorSaved = 'saved' | 'conflict' | { error: string }
@@ -25,6 +27,8 @@ export interface Machine {
   lights: { ref: string; name: string; color: string; bright: number }[]
   /** What a machine on wheels drives over. */
   floor: FloorOut | null
+  /** For a machine with propellers. */
+  flight: FlightOut | null
   /** Which floor that is, to notice when somebody else has changed it. */
   floor_revision: string
   /** Loose things on the table, and how high the table is. */
@@ -71,6 +75,8 @@ export class LiveMachine {
     /** A few times a second, for everything that isn't drawn from the samples. */
     onState: (state: MachineState) => void
     onEnd: (why: unknown) => void
+    /** After it was stopped: the draft now has the switches and knobs as they were left. */
+    onKept?: () => void
   }) { void this.go() }
 
   change(control: string, value: ControlValue, each = false): void {
@@ -81,7 +87,7 @@ export class LiveMachine {
   stop(): void {
     if (this.stopped) return
     this.stopped = true
-    if (this.session) void this.o.call('machine_live_stop', { session_id: this.session, changes: this.changes }).catch(() => undefined)
+    if (this.session) void this.o.call('machine_live_stop', { session_id: this.session, changes: this.changes }).then(() => this.o.onKept?.(), () => undefined)
   }
 
   private set(next: Partial<MachineState>): void {
@@ -137,7 +143,9 @@ export function linkText(link: Link): string {
   if (link.kind === 'switch') return `pressed when ${link.joint_id} is ${link.pressed} ${at(link.at)}`
   if (link.kind === 'knob') return `turned by ${link.joint_id}, from ${at(link.at_zero)} to ${at(link.at_full)}`
   if (link.kind === 'distance') return `measures how far ${link.joint_id} is from ${at(link.at_zero)}`
+  if (link.kind === 'sight' && link.direction[2] < -0.7) return `measures the height, from ${link.instance_id}`
   if (link.kind === 'sight') return `sees walls and boxes from ${link.instance_id}`
+  if (link.kind === 'motion') return `feels how the machine leans and turns, on ${link.instance_id}`
   if (link.kind === 'line') return `looks for a dark line, from ${link.instance_id}`
   if (link.kind === 'angle') return `measures the angle of ${link.joint_id}`
   return `at ${at(link.at_centre)} with pulses of ${at(link.centre)}`

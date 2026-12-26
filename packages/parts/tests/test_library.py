@@ -100,7 +100,7 @@ def test_results_are_copies() -> None:
     "limit, expected",
     [
         (ParamConstraint(name="motor_type", equals="smart_servo"), {"robotis-xl430-w250-t"}),
-        (ParamConstraint(name="motor_type", equals="bldc"), {"iflight-gm4108h-120t"}),
+        (ParamConstraint(name="idle_current", max=q("1 A")), {"tmotor-air2216ii-kv920"}),
         (ParamConstraint(name="max_force", min=q("50 N")), {"actuonix-l16-100-63-12-p"}),
         (ParamConstraint(name="holding_torque", min=q("1 N*m")), {"pololu-1474"}),
         (ParamConstraint(name="dynamic_load_rating", min=q("3000 N")), {"skf-608"}),
@@ -126,6 +126,8 @@ def test_mechanical_parts_are_found_by_word() -> None:
         ("remote control", "ir-receiver-tsop38238"),
         ("lcd", "lcd-1602-i2c"), ("gyroscope", "mpu6050-gy-521"), ("eeprom", "at24c32"),
         ("yellow motor", "tt-motor-1-48"), ("robot car wheel", "wheel-tt-65mm"),
+        ("drone motor", "tmotor-air2216ii-kv920"), ("esc", "tmotor-air-20a"), ("lipo", "lipo-3s-2200"),
+        ("propeller", "tmotor-t1045"), ("radio receiver", "flysky-fs-ia6b"),
         ("l298n", "l298n-module"), ("motor driver", "l9110s-module"),
         ("water pump", "water-pump-mini-3-6v"), ("mosfet module", "mosfet-module-irf520"),
         ("plant", "soil-moisture-v1.2"), ("soil", "soil-moisture-v1.2"),

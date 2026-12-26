@@ -2,6 +2,7 @@
 // the scene has y up, so (x, y) on the floor is (x, 0, -y) there.
 import { Box3, Matrix4, Vector3 } from 'three'
 import type { Assembly, Quantity } from '@/types/forge'
+import { flownTo } from './flight'
 import type { RunFrames } from './frames'
 import { jointPositions, type Kinematics } from './kinematics'
 import { courseOf } from './track'
@@ -41,6 +42,8 @@ export const RESTART = 'floor:restart'
 const THICK = 0.01
 /** In metres: what no small machine does in one sample of 5 ms. Then somebody has put it back at the start. */
 export const JUMP = 0.02
+/** What flies may be faster than anything on wheels. */
+export const jumpOf = (run: RunFrames): number => (run.index.has('flight(x)') ? 0.3 : JUMP)
 const ROOM_HEIGHT = 0.15
 
 /** Something with four straight sides on the floor. `turned` counts from x towards y. */
@@ -83,14 +86,14 @@ export const onFloor = (x: number, y: number, turned: number): Matrix4 => new Ma
 
 export const atStart = (f: Floor): Matrix4 => onFloor(toBase(f.start.x), toBase(f.start.y), toBase(f.start.turned))
 
-/** Where a run has the machine at a time, or null if it stands still in its place. */
-export function driven(run: RunFrames, t: number): { x: number; y: number; turned: number; matrix: Matrix4 } | null {
-  if (!run.index.has('floor(x)') || !run.count) return null
+/** Where a run has the machine at a time, on the floor or in the air, or null if it stands still in its place. */
+export function driven(run: RunFrames, t: number): { x: number; y: number; up: number; turned: number; matrix: Matrix4 } | null {
+  if (!run.index.has('floor(x)') || !run.count) return flownTo(run, t)
   const [x, y, turned] = ['floor(x)', 'floor(y)', 'floor(turn)'].map((c) => run.value(c, t)) as [number, number, number]
-  return Number.isFinite(x) ? { x, y, turned, matrix: onFloor(x, y, turned) } : null
+  return Number.isFinite(x) ? { x, y, up: 0, turned, matrix: onFloor(x, y, turned) } : null
 }
 
-/** Where a run has every part, also when the whole machine drives. */
+/** Where a run has every part, also when the whole machine drives or flies. */
 export function placed(kin: Kinematics, a: Assembly, run: RunFrames, t: number): Map<string, Matrix4> {
   const pose = kin.pose(jointPositions(a, run, t))
   const at = driven(run, t)
@@ -98,9 +101,12 @@ export function placed(kin: Kinematics, a: Assembly, run: RunFrames, t: number):
   return at ? new Map([...pose].map(([id, m]) => [id, new Matrix4().multiplyMatrices(at.matrix, m)])) : pose
 }
 
+/** Whether the whole machine moves in this run, and not only its joints. */
+export const moves = (run: RunFrames): boolean => run.index.has('floor(x)') || run.index.has('flight(x)')
+
 /** Everywhere that a recorded machine has been. */
 export function pathBounds(run: RunFrames | undefined, machine: Box3): Box3 {
-  if (!run?.index.has('floor(x)')) return machine
+  if (!run || !moves(run)) return machine
   const all = new Box3()
   const every = Math.max(1, Math.floor(run.count / 200))
   for (let n = 0; n < run.count; n += every) { const at = driven(run, n * run.dt); if (at) all.union(machine.clone().applyMatrix4(at.matrix)) }
@@ -120,8 +126,8 @@ export function floorBounds(f: Floor, level: number, machine: Box3): Box3 {
 
 function step(run: RunFrames, n: number): number {
   const [a, b] = [driven(run, n * run.dt), driven(run, (n + 1) * run.dt)]
-  const far = a && b ? Math.hypot(b.x - a.x, b.y - a.y) : 0
-  return far < JUMP ? far : 0
+  const far = a && b ? Math.hypot(b.x - a.x, b.y - a.y, b.up - a.up) : 0
+  return far < jumpOf(run) ? far : 0
 }
 
 /** Metres per second, over the last tenth of a second. */

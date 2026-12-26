@@ -3,7 +3,7 @@ import { useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, EdgesGeometry, Group, LineBasicMaterial, Line as ThreeLine, type Matrix4, Mesh, Plane, Vector3 } from 'three'
 import type { OrbitControls } from '@react-three/drei'
-import { atStart, boxSlab, brightFloor, driven, JUMP, linesOf, wallsOf, type FloorOut, type Slab } from '@/lib/floor'
+import { atStart, boxSlab, brightFloor, driven, jumpOf, linesOf, wallsOf, type FloorOut, type Slab } from '@/lib/floor'
 import type { RunFrames } from '@/lib/frames'
 import type { Playback } from '@/state/playback'
 import { metres, toScene } from '@/lib/kinematics'
@@ -71,7 +71,7 @@ function Block({ s, color, opacity, move, level = 0 }: { s: Slab; color: string;
 const MOST = 6000 // places on the drawn way
 const APART = 0.004
 
-/** The way that the machine has driven, up to the moment that is shown. */
+/** The way that the machine has driven or flown, up to the moment that is shown. */
 export function Track({ frames, playback, level }: { frames: RunFrames; playback: Playback; level: number }) {
   const invalidate = useThree((s) => s.invalidate)
   const line = useMemo(() => {
@@ -87,19 +87,19 @@ export function Track({ frames, playback, level }: { frames: RunFrames; playback
   useEffect(() => {
     const at = line.geometry.getAttribute('position') as BufferAttribute
     let [count, next] = [0, 0]
-    let last: { x: number; y: number } | null = null
+    let last: { x: number; y: number; up: number } | null = null
     return playback.onTick((t) => {
       const end = Math.min(frames.count - 1, Math.floor(t / frames.dt))
       if (end < next - 1) { count = 0; next = 0; last = null }
       for (; next <= end; next++) {
         const p = driven(frames, next * frames.dt)
         if (!p) break
-        if (last && Math.hypot(p.x - last.x, p.y - last.y) > JUMP) count = 0 // put back at the start
+        if (last && Math.hypot(p.x - last.x, p.y - last.y, p.up - last.up) > jumpOf(frames)) count = 0 // put back at the start
         last = p
-        const far = count ? Math.hypot(p.x - at.getX(count - 1), -p.y - at.getZ(count - 1)) : 1
+        const far = count ? Math.hypot(p.x - at.getX(count - 1), level + 0.001 + p.up - at.getY(count - 1), -p.y - at.getZ(count - 1)) : 1
         if (far < APART && count) continue
         if (count === MOST) { at.copyArray(at.array.slice(3)); count-- }
-        at.setXYZ(count++, p.x, level + 0.001, -p.y)
+        at.setXYZ(count++, p.x, level + 0.001 + p.up, -p.y)
         at.needsUpdate = true
       }
       line.geometry.setDrawRange(0, count)
@@ -110,28 +110,28 @@ export function Track({ frames, playback, level }: { frames: RunFrames; playback
 }
 
 /** Moves the camera along with the machine, however the person has turned it. */
-export function FollowCamera({ frames, playback, out }: { frames: RunFrames; playback: Playback; out: FloorOut }) {
+export function FollowCamera({ frames, playback, out, level, near }: { frames: RunFrames; playback: Playback; out: FloorOut | null; level: number; /** How close it comes, in m. */ near: number }) {
   const { camera, controls } = useThree()
   useEffect(() => {
     const orbit = controls as ComponentRef<typeof OrbitControls> | null
     if (!orbit) return
     const now = driven(frames, playback.t)
-    const at = now ? new Vector3(now.x, 0, -now.y) : new Vector3().setFromMatrixPosition(atStart(out.floor))
+    const at = now ? new Vector3(now.x, now.up, -now.y) : out ? new Vector3().setFromMatrixPosition(atStart(out.floor)) : new Vector3()
     // First look at it from close by, from the side that the person looks from.
-    const arm = camera.position.clone().sub(orbit.target).setLength(0.75)
-    orbit.target.copy(at).setY(toBase(out.level) + 0.04)
+    const arm = camera.position.clone().sub(orbit.target).setLength(near)
+    orbit.target.copy(at).setY(at.y + level + 0.04)
     camera.position.copy(orbit.target).add(arm)
     orbit.update()
     return playback.onTick((t) => {
       const p = driven(frames, t)
       if (!p) return
-      const step = new Vector3(p.x - at.x, 0, -p.y - at.z)
+      const step = new Vector3(p.x - at.x, p.up - at.y, -p.y - at.z)
       at.add(step)
       camera.position.add(step)
       orbit.target.add(step)
       orbit.update()
     })
-  }, [frames, playback, out, camera, controls])
+  }, [frames, playback, out, level, near, camera, controls])
   return null
 }
 

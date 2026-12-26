@@ -21,6 +21,10 @@ _ROUNDS = 50
 _LONGEST_S = 1e-3
 _LIMP_S = 0.1
 """A servo without pulses for this long lets go."""
+_IDLE = 0.03
+"""Below this share, a speed controller takes a pulse as no throttle at all."""
+_DEAD_V = 5.0
+"""A speed controller with less than this doesn't work."""
 _BANDWIDTH = 40.0
 """Of a servo's own control, in rad/s. The same as for the moves of a motion run."""
 _HAND = 20.0
@@ -206,6 +210,79 @@ class Servo:
         return torque, 0.0, 0.0
 
 
+class Brushless(Motor):
+    """A brushless motor with its speed controller, which turns the length of pulses into a share of the
+    battery's voltage. Which way it turns follows from the order of its three wires."""
+
+    def __init__(self, job: dict[str, Any]) -> None:
+        super().__init__(job)
+        self.way: float = job["way"]
+        self.shape: list[float] = job["shape"]  # what each winding's voltage is of the whole
+        self.signal, self.signal_minus = job["signal"], job["signal_minus"]
+        self.plus, self.minus = job["plus"], job["minus"]
+        self.feels = [self.current, self.signal, self.signal_minus, self.plus, self.minus]
+        self.pulses: list[float] = job["pulses"]
+        self.arming: float = job["arming"]
+        self.high_since: float | None = None
+        self.heard: float | None = None
+        self.quiet_since: float | None = None
+        """Since when it has heard only pulses for no throttle."""
+        self.armed = False
+        self.throttle = 0.0
+        self.supply = _DEAD_V
+        self.edges: list[list[float]] = []
+        """Changes of its signal that come straight from the code, not through the circuit: time, and 1 for
+        up. The circuit then has only the average voltage, and needn't calculate every pulse."""
+
+    def emf(self, source: int, angle: float, speed: float) -> float:
+        whole = self.k * self.ratio * speed
+        if source < len(self.shape):
+            return whole * self.shape[source]
+        if self.throttle:
+            return self.throttle
+        # Off, it lets go of the motor: no current flows with the voltage that the motor itself makes.
+        return min(max(whole * self.way, 0.0) / self.supply, 1.0) if self.supply > 1 else 0.0
+
+    def listen(self, t0: float, t1: float, old: dict, new: dict) -> None:
+        a, b = (v.get(self.signal, 0.0) - v.get(self.signal_minus, 0.0) for v in (old, new))
+        half = 1.5
+        if self.heard is not None and t1 - self.heard > _LIMP_S or self.supply < _DEAD_V:
+            self.throttle, self.armed, self.heard, self.quiet_since = 0.0, False, None, None
+        while self.edges and self.edges[0][0] <= t1:
+            at, high = self.edges.pop(0)
+            self.hears(at, high > 0)
+        if (a < half) == (b < half):
+            return
+        self.hears(t0 + (t1 - t0) * (half - a) / (b - a), b > a)
+
+    def hears(self, at: float, high: bool) -> None:
+        """The signal went up or down."""
+        if high:
+            self.high_since = at
+            return
+        if self.high_since is None:
+            return
+        width, self.high_since = at - self.high_since, None
+        none, full = self.pulses
+        if not 0.8 * none <= width <= 1.2 * full:
+            return
+        self.heard = at
+        share = min(max((width - none) / (full - none), 0.0), 1.0)
+        if share < _IDLE:
+            self.quiet_since = at if self.quiet_since is None else self.quiet_since
+            self.armed = self.armed or at - self.quiet_since >= self.arming
+        else:
+            self.quiet_since = None
+        self.throttle = share if self.armed and share >= _IDLE else 0.0
+
+    def drive(self, h: float, angle: float, speed: float, old: dict, new: dict, emf: list, shafts: Any):
+        self.supply = new.get(self.plus, 0.0) - new.get(self.minus, 0.0)
+        amps = (old[self.current], new[self.current]) if self.current else (0.0, 0.0)
+        self.electric += h * self.k * self.ratio * speed * self.way * (amps[0] + amps[1]) / 2
+        self.torque = self.way * self.k * (amps[0] + amps[1]) / 2
+        return self._through(self.torque)
+
+
 class Body:
     """A machine that stands on wheels and moves over a flat floor: forwards, sideways and turning.
 
@@ -313,7 +390,7 @@ class Body:
         }  # fmt: skip
 
 
-KINDS = {"dc": Motor, "stepper": Stepper, "servo": Servo}
+KINDS = {"dc": Motor, "stepper": Stepper, "servo": Servo, "brushless": Brushless}
 
 
 class Shafts:
@@ -354,6 +431,8 @@ class Shafts:
             if now["body"].get("put"):
                 self.v, self.a = [0.0] * len(self.x), [0.0] * len(self.x)
         self.damped = any(any(row) for row in self.damping)
+        for n, at, high in now.get("heard", ()):
+            self.motors[int(n)].edges.append([at, high])
         self.hands: list[list[float]] = now.get("hands", [])
         """Joints that somebody pushes: which, where to, how fast at most, and how strongly at most."""
 
@@ -385,7 +464,7 @@ class Shafts:
         plus, minus = list(self.friction), list(self.friction)
         for n, (motor, names, told) in enumerate(zip(self.motors, self.names, self.told, strict=True)):
             j = motor.joint
-            if isinstance(motor, Servo):
+            if isinstance(motor, Servo | Brushless):
                 motor.listen(self.t, t, old, new)
             felt = [(a[1], self.level(name, t)) for a, name in zip(told, names, strict=True)]
             force, towards, back = motor.drive(h, self.x[j], self.v[j], old, new, felt, self)
@@ -604,6 +683,8 @@ class Shafts:
             "electric": [m.electric for m in self.motors],
             "slipped": [getattr(m, "slipped", 0) for m in self.motors],
             "target": [getattr(m, "target", None) for m in self.motors],
+            "throttle": [getattr(m, "throttle", None) for m in self.motors],
+            "armed": [getattr(m, "armed", None) for m in self.motors],
             "rubbed": self.rubbed,
             "stopped": self.stopped,
             "hits": hits,

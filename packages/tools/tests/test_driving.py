@@ -215,6 +215,9 @@ def test_a_sensor_needs_a_floor_and_a_level_look(car: Car) -> None:
     made = car.floor()
     assert not made["problems"] and made["links"][0]["kind"] == "sight"
     assert "U3.distance" not in [c["id"] for c in made["controls"]]
+    # One that looks down is good for a drone. On a car it is told, and the rest goes on working.
+    made = car("machine_link", links=[link | {"direction": [0, 0, -1]}])
+    assert any("up or down" in p for p in made["problems"]) and made["floor"]["works"]
 
 
 def test_what_a_sensor_sees(car: Car) -> None:

@@ -78,3 +78,15 @@ it('leaves keys to fields, shortcuts and dialogs', () => {
   expect(belongsToPage(key('Space', at(['summary'])), false, false)).toBe(false)
   expect(belongsToPage(key('KeyW', at(['summary'])), true, false)).toBe(false)
 })
+
+it('flies with two sticks: the throttle stays, and the rest springs back', () => {
+  const stick = (name: string, value: number, low = -100) => control(`U4.${name}`, 'slider', value, { minimum: low, maximum: 100, reading: true })
+  const remote = [stick('roll', 0), stick('pitch', 0), stick('throttle', 20, 0), stick('yaw', 0), stick('switch_a', 0, 0), stick('knob', 0, 0)]
+  const keys = new Keys(remote, guess(remote))
+  expect([keys.press('ArrowUp'), keys.release('ArrowUp')]).toEqual([[['U4.pitch', 100]], [['U4.pitch', 0]]])
+  expect([keys.press('KeyA'), keys.release('KeyA')]).toEqual([[['U4.yaw', -100]], [['U4.yaw', 0]]])
+  expect([keys.press('KeyW'), keys.release('KeyW')]).toEqual([[['U4.throttle', 25]], []])
+  expect([keys.press('Digit1'), keys.release('Digit1')]).toEqual([[['U4.switch_a', 100]], []])
+  keys.controls = remote.map((c) => (c.id === 'U4.switch_a' ? { ...c, value: 100 } : c))
+  expect(keys.press('Digit1')).toEqual([['U4.switch_a', 0]])
+})

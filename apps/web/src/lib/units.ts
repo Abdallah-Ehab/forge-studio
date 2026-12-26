@@ -58,6 +58,7 @@ const TO_BASE: Record<string, number> = {
   m: 1, mm: 1e-3, cm: 1e-2, um: 1e-6, in: 0.0254,
   meter: 1, metre: 1, millimeter: 1e-3, centimeter: 1e-2,
   N: 1, mN: 1e-3, kN: 1e3, newton: 1,
+  'm/s': 1, 'km/h': 1 / 3.6,
   rad: 1, deg: Math.PI / 180, degree: Math.PI / 180, radian: 1,
   s: 1, ms: 1e-3, us: 1e-6,
   kg: 1, g: 1e-3, mg: 1e-6, gram: 1e-3, kilogram: 1,

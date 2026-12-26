@@ -511,6 +511,10 @@ parts:
   towerpro-sg90: *servo
   robotis-xl430-w250-t: {wires: [GND, VDD, DATA]}
   iflight-gm4108h-120t: {wires: [U, V, W]}
+  tmotor-air2216ii-kv920: {wires: [U, V, W], notes: ["Its current is far too strong for a small terminal and thin copper. Solder its wires to the speed controller instead."]}
+  tmotor-air-20a: {wires: [SIG, GND, BAT+, BAT-, A, B, C], notes: ["Only SIG and GND should go to this board. Lead the battery and the motor to it with thick wires."]}
+  lipo-3s-2200: {wires: [V+, V-], notes: ["Lead the thick wires straight to the speed controllers, and only a thin pair to this board."]}
+  flysky-fs-ia6b: {use: [header], wires: [PPM, VCC, GND], notes: ["These are the three pins of its PPM/CH1 row, with the signal on the inside. Compare it with the print on yours."]}
   actuonix-l16-100-63-12-p: {wires: [POT-, POTW, M+, M-, POT+]}
 
   # Small modules. Each gets a pin header with the names beside it, in the order that is printed on the usual module.

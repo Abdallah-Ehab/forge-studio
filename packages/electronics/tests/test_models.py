@@ -520,6 +520,24 @@ def test_supplies(run: Run, part: str) -> None:
     assert last(run(c), "V(A)") == pytest.approx(volts.m_as("V") * share, rel=0.001)
 
 
+def test_a_speed_controller_with_a_motor_that_is_held(run: Run) -> None:
+    """How they behave while the motor turns is in test_brushless.py. At rest, only the winding limits it."""
+    parts = {
+        "V1": supply("11.1 V"),
+        "U1": ("tmotor-air-20a", {"throttle": 0.1}),
+        "M1": ("tmotor-air2216ii-kv920", {}),
+    }
+    nets = {
+        "P": "V1.V+ U1.BAT+", "GND": "V1.V- U1.BAT- U1.GND",
+        "A": "U1.A M1.U", "B": "U1.B M1.V", "C": "U1.C M1.W",
+    }  # fmt: skip
+    waves = run(build(parts, nets))
+    amps = 0.1 * 11.1 / (0.253 + 2e-3)
+    assert last(waves, "I(M1.U)") == pytest.approx(amps, rel=0.01)
+    assert last(waves, "I(M1.W)") == pytest.approx(0, abs=0.01)
+    assert last(waves, "I(U1.BAT+)") == pytest.approx(0.1 * amps, rel=0.02)  # the power stays the same
+
+
 def test_library_models_are_all_covered() -> None:
     """A new model must be added to this file or the one for everyday parts."""
     used = {p.spice.name for p in all_parts() if p.spice and p.spice.path}

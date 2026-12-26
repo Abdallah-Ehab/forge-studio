@@ -261,6 +261,31 @@ class IrReceiver extends LineChip {
   remarks() { return this.calls ? [] : ['Nobody pressed a button on the remote control.'] }
 }
 
+/**
+ * Radio receiver with a PPM output (FlySky FS-iA6B). The time from one rising edge to the next is a channel, 1 to 2 ms. Between
+ * the channels the line is low for 0.3 ms, and it stays high for the rest of the 22.5 ms.
+ */
+class PpmReceiver extends LineChip {
+  reset() { this.drive('ppm', 1); this.round(this.now() + 0.005) }
+  round(t) {
+    this.at(t, () => {
+      this.calls++
+      this.answers++
+      const stick = (name) => 1500 + 5 * Math.max(-100, Math.min(100, this.value(name)))
+      const lever = (name) => 1000 + 10 * Math.max(0, Math.min(100, this.value(name)))
+      const all = [stick('roll'), stick('pitch'), lever('throttle'), stick('yaw'), lever('switch_a'), lever('knob'), 1500, 1500]
+      let at = t
+      for (const us of [...all, 0]) {
+        const low = at
+        this.at(low, () => this.drive('ppm', 0))
+        this.at(low + 300 * US, () => this.drive('ppm', 1))
+        at += us * US
+      }
+      this.round(t + 0.0225)
+    })
+  }
+}
+
 const CLICK = 0.02
 /** Rotary encoder KY-040. Clockwise, CLK goes low a quarter of a click before DT. */
 class Encoder extends LineChip {
@@ -439,6 +464,6 @@ class Buzzer extends LineChip {
 }
 
 export const SIGNALS = {
-  hcsr04: HcSr04, dht11: Dht11, dht22: Dht22, ds18b20: Ds18b20, irreceiver: IrReceiver, encoder: Encoder, keypad: Keypad,
+  hcsr04: HcSr04, dht11: Dht11, dht22: Dht22, ds18b20: Ds18b20, irreceiver: IrReceiver, ppmreceiver: PpmReceiver, encoder: Encoder, keypad: Keypad,
   ws2812: Ws2812, tm1637: Tm1637, buzzer: Buzzer,
 }

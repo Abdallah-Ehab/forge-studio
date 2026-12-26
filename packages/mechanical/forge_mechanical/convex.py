@@ -72,6 +72,12 @@ def _halves(solid: Solid, small: float) -> list[Solid] | None:
     return best[1] if best else None
 
 
+def hull_corners(shape: Shape) -> np.ndarray:
+    """The corners of the whole part as if it were wrapped tightly, in mm. Much quicker than the pieces, and
+    just as good against something flat, such as a floor."""
+    return _hull(_points(shape))[0]
+
+
 def convex_pieces(shape: Shape) -> tuple[list[np.ndarray], float]:
     """The corners of each piece in mm, and how much too large all of them are together, as a share of the
     part's volume."""

@@ -8,8 +8,9 @@ import { Transport } from '@/components/Transport'
 import { Empty, Icon, Segmented, VerdictMark, verdictText } from '@/components/ui'
 import { frameStore, type RunFrames } from '@/lib/frames'
 import { FloorScene, Track } from '@/components/FloorScene'
+import { FlightScene } from '@/components/Flying'
 import { ThingsScene } from '@/components/Things'
-import { floorBounds, pathBounds, placed, placesAt, type RecordedFloor } from '@/lib/floor'
+import { floorBounds, moves, pathBounds, placed, placesAt, type RecordedFloor } from '@/lib/floor'
 import { assemblyBounds, Kinematics, metres, toScene } from '@/lib/kinematics'
 import { humanize } from '@/lib/labels'
 import { shownFrom } from '@/lib/markers'
@@ -124,7 +125,8 @@ function MotionScope({ a, assembly, frames, version }: { a: Actuator; assembly: 
   return (
     <GraphStack id="motion">
       <Scope title={linear ? 'Force' : 'Torque'} unit={linear ? 'N' : 'N·m'} run={frames} version={version} traces={torque} playback={motionPlayback} zoom={zoom} onZoom={onZoom} />
-      <Scope title={linear ? 'Position' : 'Angle'} unit={linear ? 'm' : '°'} scale={linear ? 1 : 180 / Math.PI} run={frames} version={version} traces={position} playback={motionPlayback} zoom={zoom} onZoom={onZoom} />
+      {frames.index.has('flight(z)') ? <Scope title="Height" unit="cm" scale={100} run={frames} version={version} traces={[{ channel: 'flight(z)', slot: 3 }]} playback={motionPlayback} zoom={zoom} onZoom={onZoom} />
+        : <Scope title={linear ? 'Position' : 'Angle'} unit={linear ? 'm' : '°'} scale={linear ? 1 : 180 / Math.PI} run={frames} version={version} traces={position} playback={motionPlayback} zoom={zoom} onZoom={onZoom} />}
     </GraphStack>
   )
 }
@@ -214,7 +216,8 @@ function MotionScene({ assembly, r, frames, view, fitKey }: { assembly: Assembly
       <Driver kin={kin} assembly={assembly} frames={frames} groups={groups} />
       {!!things.length && <ThingsScene things={things} table={table} frames={frames} playback={motionPlayback} />}
       {floor && <RecordedScene floor={floor} />}
-      {frames.index.has('floor(x)') && <Track frames={frames} playback={motionPlayback} level={still.isEmpty() ? 0 : still.min.y} />}
+      {frames.index.has('flight(x)') && <FlightScene frames={frames} playback={motionPlayback} level={table} />}
+      {moves(frames) && <Track frames={frames} playback={motionPlayback} level={still.isEmpty() ? 0 : still.min.y} />}
     </Stage3D>
   )
 }

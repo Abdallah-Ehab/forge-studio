@@ -129,3 +129,16 @@ describe('the LCD', () => {
     expect([0x5c, 0x7e, 0xdf, 0x41].map(letterOf)).toEqual(['¥', '→', '°', 'A'])
   })
 })
+
+test('a radio receiver tells its channels as the time between rising edges', () => {
+  const values = { roll: 0, pitch: 100, throttle: 25, yaw: -100, switch_a: 100, knob: 0 }
+  const b = board([{ ref: 'U4', chip: 'ppmreceiver', lines: { ppm: [2, false] } }], [['U4', Object.fromEntries(Object.entries(values).map(([k, v]) => [k, [[0, v]]]))]])
+  b.wait(60_000)
+  const rises = b.log.filter(([, pin, high]) => pin === 2 && high).map(([t]) => t / US)
+  const between = rises.slice(1).map((t, i) => Math.round(t - rises[i]))
+  const pause = between.findIndex((us) => us > 3000)
+  const frame = between.slice(pause + 1, pause + 9)
+  expect(frame).toEqual([1500, 2000, 1250, 1000, 2000, 1000, 1500, 1500])
+  expect(between[pause + 9]).toBe(22_500 - frame.reduce((a, x) => a + x, 0))
+  expect(lengths(b.log, 2).filter(([level]) => level === 0).every(([, us]) => us === 300)).toBe(true)
+})

@@ -65,6 +65,11 @@ potentiometer-generic: knob dial turn volume pot
 resistor-generic: resistance ohm
 capacitor-electrolytic-generic: condenser elko
 tt-motor-1-48: motor dc gear gearbox yellow robot car wheel drive bo dg01d 130 tt
+tmotor-air2216ii-kv920: brushless drone quadcopter motor outrunner bldc 2216 fly plane
+tmotor-air-20a: esc electronic speed controller brushless drone quadcopter
+lipo-3s-2200: lipo battery drone quadcopter 3s rechargeable pack
+flysky-fs-ia6b: radio receiver remote control rc ppm drone transmitter sticks
+tmotor-t1045: propeller prop drone quadcopter rotor blade 1045
 wheel-tt-65mm: wheel tire tyre robot car rubber
 towerpro-sg90: servo motor arm small
 arduino-uno-r3: arduino board microcontroller

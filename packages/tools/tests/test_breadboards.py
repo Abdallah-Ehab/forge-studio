@@ -57,12 +57,16 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
         c.components, c.nets = circuit.components, circuit.nets
     out = call(store, "breadboard_make")
     plan = out["plan"]
-    large = example == "running-light"  # eight lights with their resistors
+    large = example == "running-light" or (example, board) == ("drone", "arduino-nano")  # many legs and wires
     assert out["check"]["ok"] and (plan["size"], plan["boards"]) == ("full" if large else "half", 1)
     assert compare(BreadboardPlan.model_validate(plan), circuit).ok
     assert {p["ref"] for p in plan["parts"]} | {b["ref"] for b in plan["beside"]} == set(source.parts)
     assert ("U1" in {p["ref"] for p in plan["parts"]}) == (bool(mcu) and board == "arduino-nano")
     assert len(plan["steps"]) == len(plan["parts"]) + len(plan["wires"])
+    if example == "drone":  # its four speed controllers may take 20 A each
+        assert any(
+            "80 A" in w and "BATTERY12V" in w and "around the breadboard" in w for w in plan["warnings"]
+        )
     assert len(plan["wires"]) <= {
         "running-light": 28,
         "robot-arm": 33,
@@ -70,6 +74,7 @@ def test_every_example_can_be_built(store: ProjectStore, example: str, board: st
         "robot-car": 21,
         "line-follower": 22,
         "joystick-car": 20,
+        "drone": 43,
     }.get(example, 15)
 
 

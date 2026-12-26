@@ -42,6 +42,8 @@ def _check_unit(unit: str) -> str:
 
 
 def _factor_convert(value: float, src: str, dst: str) -> float:
+    if src == dst:
+        return float(value)
     try:
         return float(ureg.Quantity(value, parse_unit(src)).to(parse_unit(dst)).magnitude)
     except pint.DimensionalityError as exc:
